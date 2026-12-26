@@ -41,9 +41,11 @@ function useTripSection<T>(path: string | null, options?: { skipAuth?: boolean }
     enabled: Boolean(path),
   });
 
+  // The query object is new after every render; its refetch is not.
+  const { refetch: refetchQuery } = query;
   const refetch = useCallback(async () => {
-    await query.refetch();
-  }, [query]);
+    await refetchQuery();
+  }, [refetchQuery]);
 
   return {
     data: query.data ?? null,
@@ -55,7 +57,7 @@ function useTripSection<T>(path: string | null, options?: { skipAuth?: boolean }
 }
 
 export function useTripRoute(tripId: string) {
-  return useTripSection<{ stops: unknown[]; legs: unknown[] }>(
+  return useTripSection<{ stops: unknown[]; legs: unknown[]; revision?: string }>(
     tripId ? `/trips/${tripId}/route` : null
   );
 }
@@ -174,9 +176,11 @@ export function useLocationCatalog(options?: {
     placeholderData: (previous) => previous,
   });
 
+  // The query object is new after every render; its refetch is not.
+  const { refetch: refetchQuery } = query;
   const refetch = useCallback(async () => {
-    await query.refetch();
-  }, [query]);
+    await refetchQuery();
+  }, [refetchQuery]);
 
   return {
     data: query.data ?? null,

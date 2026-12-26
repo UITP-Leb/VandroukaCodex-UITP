@@ -27,6 +27,7 @@ export const createTripsSlice: TripsSlice<
     const isGuest = getIsGuest();
     if (isGuest) return; // гостям нечего загружать
     set({ isLoading: true });
+    const savedBefore = new Set(get().trips.filter((t) => t.ownerId).map((t) => t.id));
     try {
       const apiTrips = await api.get<any[]>("/trips");
       const trips = apiTrips.map(mapApiTrip);
@@ -65,8 +66,10 @@ export const createTripsSlice: TripsSlice<
             : { ...t, creationState: mergedCreationState };
         });
         const serverIds = new Set(mergedServerTrips.map((t) => t.id));
+        // A trip saved while the list was loading stays. One that was saved before and is no longer
+        // listed was deleted, or this person is not in it any more.
         const pendingLocalTrips = state.trips.filter(
-          (t) => t.ownerId && !serverIds.has(t.id),
+          (t) => t.ownerId && !serverIds.has(t.id) && !savedBefore.has(t.id),
         );
         const allTrips = [...mergedServerTrips, ...pendingLocalTrips];
         const keepTripId = state.activeTrip;
