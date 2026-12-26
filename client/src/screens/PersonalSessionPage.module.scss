@@ -765,6 +765,11 @@
   border-radius: 10px;
   background: var(--c-plum-surface);
 
+  &:focus-within {
+    border-color: var(--c-brand);
+    box-shadow: 0 0 0 3px var(--c-brand-ring);
+  }
+
   input {
     width: 100%;
     border: 0;
@@ -1308,6 +1313,11 @@
     outline: 0;
     background: var(--c-plum-bg);
     color: var(--c-plum-text);
+
+    &:focus {
+      border-color: var(--c-brand);
+      box-shadow: 0 0 0 3px var(--c-brand-ring);
+    }
   }
 }
 

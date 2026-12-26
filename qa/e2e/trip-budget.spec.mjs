@@ -88,8 +88,6 @@ test("an expense saved again after a lost answer is counted once", async ({ page
     await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
     await expect.poll(() => answers).toBe(1);
     // The page hears about the saved expense from the server before the person tries again.
-    const tripId = trip.url.split("/").at(-2);
-    await page.evaluate((id) => window.dispatchEvent(new CustomEvent("trip-budget-updated", { detail: { tripId: id } })), tripId);
     await expect(total).toContainText("20 BYN");
     await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
     await expect(dialog).toHaveCount(0);

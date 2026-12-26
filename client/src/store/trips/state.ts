@@ -27,7 +27,8 @@ export interface TripsState {
   // Group Chat
   addGroupMessage: (tripId: string, message: GroupMessage) => void;
   updateGroupMessage: (tripId: string, messageId: string, updates: Partial<GroupMessage>) => void;
-  fetchGroupMessages: (tripId: string) => Promise<void>;
+  /** `false` when it is worth trying again: the server did not answer. */
+  fetchGroupMessages: (tripId: string) => Promise<boolean>;
   loadMoreGroupMessages: (tripId: string) => Promise<boolean>;
   markChatRead: (tripId: string, lastReadMessageId: string) => Promise<void>;
   removeGroupMessage: (tripId: string, messageId: string) => void;

@@ -8,6 +8,7 @@ import { TripWorkspaceShell } from "@/components/trip-workspace/TripWorkspaceShe
 import { ensureTripWorkspaceTripInStore } from "@/lib/ensureTripWorkspaceTrip";
 import { useTripCreationState } from "@/hooks/useTripCreationState";
 import { useTripItinerarySync } from "@/hooks/useTripItinerarySync";
+import { useTripRealtime } from "@/hooks/useTripRealtime";
 import { useTripSync } from "@/hooks/useTripSync";
 import { prefetchTripWorkspaceSections } from "@/lib/tripQueryKeys";
 import { ApiError } from "@/lib/apiClient";
@@ -29,6 +30,7 @@ export function TripWorkspaceLayoutClient({
   useTripCreationState(tripId);
   useTripItinerarySync(tripId);
   useTripSync(tripId);
+  useTripRealtime(tripId);
 
   useLayoutEffect(() => {
     ensureTripWorkspaceTripInStore(tripId);

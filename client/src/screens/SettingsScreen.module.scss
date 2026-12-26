@@ -586,8 +586,11 @@
 .eyeBtn {
   position: absolute;
   right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
+  /* Not centred with a transform: the pressed state of every button sets its own. */
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  margin-block: auto;
   background: none;
   border: none;
   cursor: pointer;

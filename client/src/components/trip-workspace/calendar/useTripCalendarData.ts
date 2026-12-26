@@ -4,10 +4,12 @@ import { addWeeks, format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { useTripCalendar, useTripLocations, useTripRoute } from "@/hooks/useTripWorkspaceSections";
 import { toDateInputValue } from "@/lib/dateUtils";
+import type { SavedRoute } from "@/lib/routeEdits";
 import { resolveTripEndDate, resolveTripStartDate } from "@/lib/tripTravelDates";
+import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
 import type { CalendarDay } from "@/types/tripCalendar";
-import type { RouteLeg, RouteStop } from "@/types/tripRoute";
+import type { RouteStop } from "@/types/tripRoute";
 import {
   buildCalendarDaysFromLocalRoute,
   buildEmptyWeek,
@@ -19,13 +21,14 @@ import {
 /** Loads the week on screen and keeps an editable copy of its days. */
 export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset: number) {
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
+  const userId = useAuthStore((s) => s.user?.id);
+  const currentMembershipId = trip?.members?.find((member) => member.id === userId)?.membershipId ?? null;
 
   const baseWeekStart = resolveTripWeekStart(trip);
   const configuredTripEndDate = resolveTripEndDate(trip) || undefined;
   const { data: apiRoute, refetch: refetchRoute } = useTripRoute(isGuest ? "" : tripId);
   const { data: apiLocations, refetch: refetchLocations } = useTripLocations(isGuest ? "" : tripId);
   const routeStops = useMemo(() => (apiRoute?.stops ?? []) as RouteStop[], [apiRoute]);
-  const routeLegs = useMemo(() => (apiRoute?.legs ?? []) as RouteLeg[], [apiRoute]);
   const routeEndDate = useMemo(() => {
     const dateKey = toDateInputValue(baseWeekStart);
     if (!dateKey || routeStops.length === 0) return undefined;
@@ -54,6 +57,7 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
     data: apiCalendar,
     isLoading,
     hasLoaded,
+    error: calendarError,
     refetch,
   } = useTripCalendar(tripId, format(weekStart, "yyyy-MM-dd"), queryWeekEnd);
   const routePickerCoordinates = useMemo(
@@ -71,15 +75,7 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
         ),
     [routeStops],
   );
-  const selectedLocations = useMemo(
-    () =>
-      (apiLocations?.selected ?? []) as Array<{
-        selectionId: string;
-        id: string;
-        revision: number;
-      }>,
-    [apiLocations],
-  );
+  const selectedLocations = useMemo(() => apiLocations?.selected ?? [], [apiLocations]);
   const [days, setDays] = useState<CalendarDay[]>(() =>
     clampCalendarDays(buildEmptyWeek(baseWeekStart, 0), baseWeekStart, tripEndDate),
   );
@@ -147,19 +143,26 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
 
   return {
     baseWeekStart,
+    currentMembershipId,
     days,
     hasLoaded,
     isLoading,
+    /** The week did not load: its events are unknown, which is not the same as an empty week. */
+    loadFailed: !isGuest && !apiCalendar && Boolean(calendarError),
+    /** The route as the server sent it, the base for a saved change. Null while it is unknown. */
+    loadedRoute: apiRoute as SavedRoute | null,
+    locationsLoaded: Boolean(apiLocations),
+    preferredTransport: routeEnhancementOptions.preferredTransport,
     refetch,
     refetchLocations,
     refetchRoute,
-    routeLegs,
     routePickerCoordinates,
     routeStops,
     selectedDate,
     selectedLocations,
     setDays,
     setSelectedDate,
+    trip,
     tripEndDate,
     weekEnd,
     weekStart,

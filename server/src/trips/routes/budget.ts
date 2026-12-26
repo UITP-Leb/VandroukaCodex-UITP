@@ -9,6 +9,7 @@ import { loadBudgetForRole } from "../sectionLoaders.js";
 import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
 import { conversionStamp, convertCurrency } from "../../lib/currency.js";
+import { MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
 import {
   budgetCurrencySchema,
   changeBudgetCurrencyInTx,
@@ -218,7 +219,7 @@ const expenseSchema = z.object({
   id: z.string().uuid().optional(),
   category_id: z.string().optional(),
   categoryId: z.string().optional(),
-  title: z.string().min(1),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
   amount: z.number().finite().positive(),
   currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
@@ -331,7 +332,7 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
 
 const expensePatchSchema = z.object({
   revision: z.number().int().positive().optional(),
-  title: z.string().min(1).optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH).optional(),
   amount: z.number().finite().positive().optional(),
   currency: budgetCurrencySchema.optional(),
   category_id: z.string().optional(),

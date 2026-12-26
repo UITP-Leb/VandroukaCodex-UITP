@@ -59,6 +59,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
 
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(user?.name ?? "");
+  const [savingName, setSavingName] = useState(false);
   const totalBudget = useMemo(
     () => Math.round(trips.reduce((s, tr) => s + convertCurrency(tr.totalBudget ?? 0, tr.currency ?? "BYN", "BYN"), 0)),
     [trips]
@@ -109,11 +110,18 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
     [trips]
   );
 
-  const handleSave = () => {
-    if (!editName.trim()) return;
-    updateProfile({ name: editName });
-    setIsEditing(false);
-    showToast.success(t("profile.updated"));
+  const handleSave = async () => {
+    if (!editName.trim() || savingName) return;
+    setSavingName(true);
+    try {
+      await updateProfile({ name: editName.trim() });
+      setIsEditing(false);
+      showToast.success(t("profile.updated"));
+    } catch {
+      showToast.error(t("common.saveFailed"));
+    } finally {
+      setSavingName(false);
+    }
   };
 
   const handleStartEdit = () => {
@@ -166,7 +174,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
               <div className={styles.avatarWrapper}>
                 <SafeImage
                   variant="avatar"
-                  src={user?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.email ?? "user"}`}
+                  src={user?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.id ?? "user"}`}
                   name={user?.name}
                   alt={user?.name ?? t("auth.profile")}
                   className={styles.avatar}
@@ -255,6 +263,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                         <input
                           type="text"
                           value={editName}
+                          maxLength={80}
                           onChange={(e) => setEditName(e.target.value)}
                           className={styles.nameInput}
                           aria-label={t("auth.name")}
@@ -278,7 +287,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                   </div>
                   {isEditing ? (
                     <div className={styles.editActions}>
-                      <Button size="sm" onClick={handleSave}>
+                      <Button size="sm" disabled={savingName} onClick={() => void handleSave()}>
                         <Save size={16} /> {t("common.save")}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setIsEditing(false)}>

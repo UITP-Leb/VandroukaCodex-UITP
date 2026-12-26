@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
-import { analyticsIdentify, analyticsReset, analyticsTrack, startAnalytics } from "@/analytics/posthog-client";
-import { firstTouchSource, safePathname } from "@/analytics/privacy";
+import { useProfileStore } from "@/store/profileStore";
+import { analyticsIdentify, analyticsReset, analyticsTrack, setAnalyticsOptOut, startAnalytics } from "@/analytics/posthog-client";
+import { addressHoldsSecret, firstTouchSource, safePathname } from "@/analytics/privacy";
 
 const CONSENT_KEY = "vandrouka.cookie-consent";
 function hasConsent() { return typeof window !== "undefined" && localStorage.getItem(CONSENT_KEY) === "accepted"; }
@@ -13,8 +14,15 @@ export function AnalyticsProvider() {
   const pathname = usePathname() || "/";
   const user = useAuthStore((state) => state.user);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const optedOut = useProfileStore((state) => state.privacy.analytics === false) && isAuthenticated && !user?.isGuest;
+  const [secretPage, setSecretPage] = useState(false);
   const previous = useRef<string | null>(null);
   const [consentVersion, setConsentVersion] = useState(0);
+  useEffect(() => {
+    setAnalyticsOptOut(optedOut);
+    if (optedOut) analyticsReset();
+  }, [optedOut]);
+  useEffect(() => { setSecretPage(addressHoldsSecret(window.location.href)); }, [pathname]);
   useEffect(() => {
     const sync = () => { if (hasConsent()) void startAnalytics(); else analyticsReset(); setConsentVersion((value) => value + 1); };
     sync(); window.addEventListener("vandrouka:cookie-consent", sync); return () => window.removeEventListener("vandrouka:cookie-consent", sync);
@@ -31,6 +39,6 @@ export function AnalyticsProvider() {
     if (!hasConsent()) return;
     if (isAuthenticated && user && !user.isGuest) analyticsIdentify(user.id, { locale: document.documentElement.lang || "ru", onboarding_status: user.profileComplete ? "completed" : "in_progress" });
     else analyticsReset();
-  }, [isAuthenticated, user, consentVersion]);
+  }, [isAuthenticated, user, consentVersion, secretPage, optedOut]);
   return null;
 }

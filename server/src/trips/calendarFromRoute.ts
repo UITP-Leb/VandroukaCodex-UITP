@@ -1,12 +1,12 @@
 import type { DbClient } from "../db/pool.js";
 import { lockTrip, query, queryOne, withTransaction } from "../db.js";
-import { hub } from "../ws/hub.js";
 import {
   calendarDateFromTripDay,
   chronologySortKey,
   parseTimeMinutes,
   toDateKey,
 } from "../lib/dates.js";
+import { inclusiveTripDays } from "../lib/strictTripDates.js";
 import { loadTripTravelDates } from "../lib/tripTravelDates.js";
 import { catalogPhotoPublicPath } from "../catalog/photos.js";
 
@@ -269,7 +269,8 @@ export async function rebuildCalendarFromRouteInTx(
     });
   }
 
-  timeline.sort((a, b) => a.sortKey - b.sortKey || a.id.localeCompare(b.id));
+  // Points that start at the same time keep their order in the route: the sort is stable.
+  timeline.sort((a, b) => a.sortKey - b.sortKey);
 
   let highlightedDate: string | null = null;
 
@@ -307,23 +308,29 @@ export async function rebuildCalendarFromRouteInTx(
   }
 }
 
+/** Runs while somebody reads the calendar, so it announces nothing: every announcement would cause new reads. */
 export async function rebuildCalendarFromRoute(tripId: string): Promise<void> {
   await withTransaction(async (client) => {
     if (!(await lockTrip(client, tripId))) return;
     await rebuildCalendarFromRouteInTx(client, tripId);
   });
-  hub.broadcast(tripId, { type: "calendar_updated" });
 }
 
 export async function ensureCalendarMatchesRoute(tripId: string): Promise<boolean> {
+  const travelDates = await withTransaction((client) => loadTripTravelDates(client, tripId));
+  // Without dates there is no calendar to rebuild.
+  if (!travelDates) return false;
+  // The calendar never shows a stop outside the trip dates, so counting it would rebuild on every read.
+  const lastDay = inclusiveTripDays(travelDates.startDate, travelDates.endDate);
   const [routeRow, calendarRow] = await Promise.all([
     queryOne<{ count: number }>(
       `SELECT COUNT(*)::int AS count
        FROM route_stops
        WHERE trip_id = $1
+         AND day <= $2
          AND stop_type <> 'free-day'
          AND requires_user_choice = false`,
-      [tripId]
+      [tripId, lastDay]
     ),
     queryOne<{ count: number }>(
       `SELECT COUNT(*)::int AS count
@@ -331,9 +338,10 @@ export async function ensureCalendarMatchesRoute(tripId: string): Promise<boolea
        JOIN route_stops rs
          ON ce.id = ('cal-stop-' || $1::text || '-' || rs.id::text)
        WHERE rs.trip_id = $1
+         AND rs.day <= $2
          AND rs.stop_type <> 'free-day'
          AND rs.requires_user_choice = false`,
-      [tripId]
+      [tripId, lastDay]
     ),
   ]);
 

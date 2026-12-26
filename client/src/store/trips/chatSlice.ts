@@ -1,7 +1,7 @@
 /** Messages of the group chat and what the visitor has read. */
 import { ApiError, api, getAccessToken, tryRefreshTokens } from "../../lib/apiClient";
 import { countUnreadMessages } from "../../lib/tripUnread";
-import { mapApiMessage, mergeGroupMessages } from "./mapping";
+import { applyLatestPage, mapApiMessage } from "./mapping";
 import { getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
 
@@ -17,7 +17,7 @@ export const createChatSlice: TripsSlice<
 > = (set, get) => ({
   fetchGroupMessages: async (tripId) => {
     const isGuest = getIsGuest();
-    if (isGuest) return;
+    if (isGuest) return true;
     // Холодная перезагрузка дашборда поездки: persisted isAuthenticated=true,
     // но модульный access-токен в apiClient ещё не восстановлен initializeAuth.
     // Без этого фетч уйдёт без Authorization, упадёт на 401 и сообщения Алеси
@@ -27,9 +27,10 @@ export const createChatSlice: TripsSlice<
     }
     set((state) => ({
       trips: state.trips.map((t) =>
-        t.id === tripId ? { ...t, groupMessagesLoading: true } : t
+        t.id === tripId ? { ...t, groupMessagesLoading: t.chatNextCursor === undefined } : t
       ),
     }));
+    const known = new Set(get().trips.find((t) => t.id === tripId)?.groupMessages.map((m) => m.id));
     try {
       const [res, readRes] = await Promise.all([
         api.get<{ items?: Record<string, unknown>[]; next_cursor?: string | null } | Record<string, unknown>[]>(
@@ -47,17 +48,17 @@ export const createChatSlice: TripsSlice<
           t.id === tripId
             ? {
                 ...t,
-                groupMessages: mergeGroupMessages(mapped, t.groupMessages),
-                chatNextCursor: nextCursor,
-                chatHasMore: Boolean(nextCursor),
+                ...applyLatestPage(t, mapped, nextCursor, known),
                 lastReadMessageId: readRes.last_read_message_id ?? t.lastReadMessageId,
               }
             : t
         ),
       }));
+      return true;
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return;
+      if (err instanceof ApiError && err.status === 401) return true;
       console.error("[trips] fetchGroupMessages error:", err);
+      return err instanceof ApiError && err.status >= 400 && err.status < 500;
     } finally {
       set((state) => ({
         trips: state.trips.map((t) =>
@@ -104,6 +105,7 @@ export const createChatSlice: TripsSlice<
 
   markChatRead: async (tripId, lastReadMessageId) => {
     const isGuest = getIsGuest();
+    if (get().trips.find((t) => t.id === tripId)?.lastReadMessageId === lastReadMessageId) return;
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId ? { ...t, lastReadMessageId } : t

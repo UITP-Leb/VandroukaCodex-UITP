@@ -8,6 +8,7 @@ import { getUser } from "../onboarding.js";
 import { taskToApi } from "../mapper.js";
 import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
+import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
 
 export const tasksRouter = Router({ mergeParams: true });
 
@@ -35,8 +36,8 @@ tasksRouter.get("/", async (req: AuthedRequest, res) => {
 });
 
 const taskCreateSchema = z.object({
-  title: z.string().min(1),
-  description: z.string().optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
   assigneeId: z.string().optional().nullable(),
   assignee_id: z.string().optional().nullable(),
 });
@@ -84,8 +85,8 @@ tasksRouter.post("/", async (req: AuthedRequest, res) => {
 });
 
 const taskPatchSchema = z.object({
-  title: z.string().optional(),
-  description: z.string().optional(),
+  title: z.string().max(MAX_TITLE_LENGTH).optional(),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
   assigneeId: z.string().optional().nullable(),
   assignee_id: z.string().optional().nullable(),
   completed: z.boolean().optional(),

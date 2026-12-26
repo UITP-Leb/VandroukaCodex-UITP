@@ -10,14 +10,18 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [unreadSinceScroll, setUnreadSinceScroll] = useState(0);
+  /** The visitor is at the end of the chat, which then follows everything that is added below. */
   const nearBottomRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
   const lastMessageIdRef = useRef<string | null>(null);
+  const smoothUntilRef = useRef(0);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   const scrollMessagesToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const container = messagesContainerRef.current;
     if (!container) return;
+    if (behavior === "smooth") smoothUntilRef.current = performance.now() + 600;
     requestAnimationFrame(() => {
       container.scrollTo({ top: container.scrollHeight, behavior });
     });
@@ -27,11 +31,12 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
     if (isSearching) return;
     const lastMessage = messages.at(-1);
     const lastId = lastMessage?.id ?? null;
+    const isFirstView = lastMessageIdRef.current === null;
     const isNewMessage = lastId !== null && lastId !== lastMessageIdRef.current;
     lastMessageIdRef.current = lastId;
 
-    if (!isNewMessage) {
-      // Initial mount or unrelated re-render: snap to bottom without animation.
+    if (!isNewMessage || isFirstView) {
+      // Opened chat or unrelated re-render: snap to bottom without animation.
       const container = messagesContainerRef.current;
       if (container && nearBottomRef.current) {
         container.scrollTop = container.scrollHeight;
@@ -61,7 +66,11 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
 
     const handleScroll = () => {
       const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
-      const isNear = distanceFromBottom < 120;
+      // The end also moves away when the rows of a long chat get their real height: only a visitor who
+      // scrolls up leaves it.
+      const hasMovedUp = container.scrollTop < lastScrollTopRef.current;
+      lastScrollTopRef.current = container.scrollTop;
+      const isNear = distanceFromBottom < 120 || (nearBottomRef.current && !hasMovedUp);
       nearBottomRef.current = isNear;
       setShowScrollToBottom(!isNear);
       if (isNear && unreadSinceScroll !== 0) {
@@ -127,6 +136,13 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
     showScrollToBottom,
     unreadSinceScroll,
     scrollToBottom,
+    /** Stays at the end when the rows above it change their height. */
+    holdEnd: useCallback(() => {
+      const container = messagesContainerRef.current;
+      if (!container || !nearBottomRef.current) return;
+      const isScrollingToNew = performance.now() < smoothUntilRef.current;
+      container.scrollTo({ top: container.scrollHeight, behavior: isScrollingToNew ? "smooth" : "auto" });
+    }, []),
     /** Follows new content only while the visitor is at the end of the chat. */
     followIfNearBottom: useCallback(() => {
       if (nearBottomRef.current) scrollMessagesToBottom();
