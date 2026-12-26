@@ -247,15 +247,6 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
   const [draftCategoryLimit, setDraftCategoryLimit] = useState("");
   const [draftAllocation, setDraftAllocation] = useState({ transport: 30, stay: 45, food: 15, fun: 10 });
 
-  useEffect(() => {
-    const onBudgetUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ tripId?: string }>).detail;
-      if (detail?.tripId === tripId) void refetch();
-    };
-    window.addEventListener("trip-budget-updated", onBudgetUpdated);
-    return () => window.removeEventListener("trip-budget-updated", onBudgetUpdated);
-  }, [refetch, tripId]);
-
   // Extract 4 main category percentages from current limits
   const initAllocationFromLimits = useCallback((total: number, limits: Record<string, string>) => {
     const cats = ["transport", "accommodation", "food", "activities"] as const;

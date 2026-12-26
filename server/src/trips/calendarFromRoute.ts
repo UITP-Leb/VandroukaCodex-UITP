@@ -1,6 +1,5 @@
 import type { DbClient } from "../db/pool.js";
 import { lockTrip, query, queryOne, withTransaction } from "../db.js";
-import { hub } from "../ws/hub.js";
 import {
   calendarDateFromTripDay,
   chronologySortKey,
@@ -305,12 +304,12 @@ export async function rebuildCalendarFromRouteInTx(
   }
 }
 
+/** Runs while somebody reads the calendar, so it announces nothing: every announcement would cause new reads. */
 export async function rebuildCalendarFromRoute(tripId: string): Promise<void> {
   await withTransaction(async (client) => {
     if (!(await lockTrip(client, tripId))) return;
     await rebuildCalendarFromRouteInTx(client, tripId);
   });
-  hub.broadcast(tripId, { type: "calendar_updated" });
 }
 
 export async function ensureCalendarMatchesRoute(tripId: string): Promise<boolean> {

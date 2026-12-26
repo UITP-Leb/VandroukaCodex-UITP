@@ -7,6 +7,8 @@ import { useAuthStore } from "../store/authStore";
 import { api } from "../lib/apiClient";
 import { ALESYA_ID } from "../lib/alesyaMentions";
 import { playMessageSound } from "../lib/sound";
+import { LEAVE_MS, leaveEndedTrip } from "../lib/endedTrip";
+import { RECONNECTED, holdTripConnection, publishTripEvent } from "../lib/tripRealtime";
 
 import { getPublicWsUrl } from "../lib/backendUrl";
 
@@ -136,6 +138,7 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
     ws.current = socket;
 
     socket.onopen = () => {
+      if (attemptsRef.current > 0) publishTripEvent(currentTripId, { type: RECONNECTED });
       attemptsRef.current = 0;
       setConnectionState("connected");
     };
@@ -146,6 +149,8 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
         const uid = currentUserIdRef.current;
         const tid = tripIdRef.current;
         const store = useTripsStore.getState();
+        // The pages of the trip listen to the changes of their own parts.
+        if (tid) publishTripEvent(tid, msg);
 
         switch (msg.type) {
           case "online_users":
@@ -267,48 +272,20 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
           case "member_joined":
           case "member_left":
           case "member_removed":
+          case "group_status_changed":
+          case "group_invites_updated":
+          case "trip_updated":
           case "route_updated":
-            if (msg.type === "route_updated" && tid && typeof window !== "undefined") {
-              window.dispatchEvent(
-                new CustomEvent("trip-route-updated", { detail: { tripId: tid } })
-              );
-            }
-            if (tid) {
-              store.syncTrip(tid).catch((err) =>
-                console.error("[WS] syncTrip after member/route event:", err)
-              );
-            }
-            break;
-          case "calendar_updated":
-            if (tid && typeof window !== "undefined") {
-              window.dispatchEvent(
-                new CustomEvent("trip-calendar-updated", { detail: { tripId: tid } })
-              );
-            }
-            break;
-          case "budget_updated":
-            if (tid && typeof window !== "undefined") {
-              window.dispatchEvent(new CustomEvent("trip-budget-updated", { detail: { tripId: tid } }));
-            }
-            break;
           case "activity_selections_updated":
-            if (tid && typeof window !== "undefined") {
-              window.dispatchEvent(new CustomEvent("trip-route-updated", { detail: { tripId: tid } }));
-              window.dispatchEvent(new CustomEvent("trip-calendar-updated", { detail: { tripId: tid } }));
-              window.dispatchEvent(new CustomEvent("trip-budget-updated", { detail: { tripId: tid } }));
-            }
             if (tid) {
               store.syncTrip(tid).catch((err) =>
-                console.error("[WS] syncTrip after activity selection event:", err)
+                console.error("[WS] syncTrip after a change of the trip:", err)
               );
             }
             break;
-          case "participant_transport_updated":
-            if (tid && typeof window !== "undefined") {
-              window.dispatchEvent(
-                new CustomEvent("trip-participant-transport-updated", { detail: { tripId: tid } })
-              );
-            }
+          case "trip_deleted":
+          case "access_revoked":
+            if (tid) setTimeout(() => void leaveEndedTrip(tid), LEAVE_MS);
             break;
           case "pong":
             break;
@@ -345,6 +322,7 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
 
     cancelledRef.current = false;
     attemptsRef.current = 0;
+    const releaseConnection = holdTripConnection(tripId);
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     const startChat = (attempt = 0) => {
@@ -412,6 +390,7 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
 
     return () => {
       cancelledRef.current = true;
+      releaseConnection();
       if (retryTimer) clearTimeout(retryTimer);
       clearInterval(pingInterval);
       clearReconnectTimer();

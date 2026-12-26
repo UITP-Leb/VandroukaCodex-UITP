@@ -1,7 +1,6 @@
 /** The saved route of a trip, its live updates and the state the editor changes. */
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParticipantTransportRealtime } from "@/hooks/useParticipantTransportRealtime";
 import { useParticipantTransport, useTripLocations, useTripRoute } from "@/hooks/useTripWorkspaceSections";
 import {
   buildOriginLegSegments,
@@ -10,6 +9,7 @@ import {
   type OriginLegSegment,
 } from "@/lib/routeLegRouting";
 import { onTripSyncMany } from "@/lib/tripSyncBus";
+import type { SavedRoute } from "@/lib/routeEdits";
 import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
 import type { ParticipantTransportSnapshot } from "@/types/participantTransport";
@@ -24,7 +24,7 @@ export function useTripRouteData(tripId: string) {
     () => trip?.members?.find((member) => member.id === user?.id)?.membershipId ?? null,
     [trip?.members, user?.id]
   );
-  const { data: apiRoute, isLoading, hasLoaded, refetch } = useTripRoute(tripId);
+  const { data: apiRoute, isLoading, hasLoaded, error: routeError, refetch } = useTripRoute(tripId);
   const {
     data: tripLocations,
     isLoading: locationsLoading,
@@ -32,15 +32,11 @@ export function useTripRouteData(tripId: string) {
     error: locationsError,
     refetch: refetchLocations,
   } = useTripLocations(isGuest ? "" : tripId);
-  const {
-    data: participantTransportData,
-    refetch: refetchParticipantTransport,
-  } = useParticipantTransport(isGuest ? "" : tripId);
+  const { data: participantTransportData } = useParticipantTransport(isGuest ? "" : tripId);
   const [participantSnapshot, setParticipantSnapshot] = useState<ParticipantTransportSnapshot | null>(null);
   useEffect(() => {
     setParticipantSnapshot(participantTransportData);
   }, [participantTransportData]);
-  useParticipantTransportRealtime(isGuest ? null : tripId, refetchParticipantTransport);
   useEffect(() => {
     const onRouteUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ tripId?: string }>).detail;
@@ -80,8 +76,8 @@ export function useTripRouteData(tripId: string) {
   const [activeStopId, setActiveStopId] = useState<string | null>(null);
   const [stopTimes, setStopTimes] = useState<Record<string, string>>({});
   // ── Set stops/legs from persisted server data (trusted source of truth) ──
-  // Server recalculates the route when locations are added/removed via
-  // rebuildRouteFromLocationSelectionsInTx, so we never need to rebuild client-side.
+  // The server changes the route together with the chosen places, so we never
+  // need to rebuild it client-side.
   // Only legacy fallback for very old trips that used route.points format.
   useEffect(() => {
     if (isGuest) return;
@@ -179,6 +175,10 @@ export function useTripRouteData(tripId: string) {
     currentMembershipId,
     /** True until the first answer about the route has arrived. */
     isFirstLoad: !isGuest && ((isLoading && !hasLoaded) || waitingForLocationsFallback),
+    /** The route did not load: what is saved is unknown, which is not the same as an empty route. */
+    loadFailed: !isGuest && !apiRoute && Boolean(routeError),
+    /** The route as the server sent it: the base for every saved change. */
+    loadedRoute: apiRoute as SavedRoute | null,
     refetch,
     refetchLocations,
     tripLocations,
