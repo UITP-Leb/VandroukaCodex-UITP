@@ -8,9 +8,11 @@ import { authorizeTrip } from "../access.js";
 import {
   ParticipantTransportError,
   loadParticipantTransport,
+  normalizeTransportCurrency,
   resolveParticipantTravelPlace,
   saveParticipantTransport,
 } from "../participantTransport.js";
+import { exceedsBudgetCap } from "../budgetCurrency.js";
 import { resolveTripBudgetCurrency, syncParticipantTransportCostsToBudget } from "../budgetSync.js";
 
 export const participantTransportRouter = Router({ mergeParams: true });
@@ -28,7 +30,7 @@ const saveSchema = z.object({
   returnAt: z.string().datetime({ offset: true }),
   mode: z.enum(["car", "bus", "train", "flight", "transit", "walking"]),
   currency: z.string().trim().max(3).optional(),
-  estimatedCost: z.number().finite().min(0).max(1_000_000).nullable().optional(),
+  estimatedCost: z.number().finite().min(0).max(100_000_000).nullable().optional(),
   confirm: z.boolean().default(false),
 }).refine((value) => Boolean(value.destinationQuery || value.destinationStopId), {
   message: "Arrival city is required",
@@ -80,6 +82,12 @@ participantTransportRouter.put("/:membershipId", async (req: AuthedRequest, res)
       error: "Invalid participant travel plan",
       code: "INVALID_PARTICIPANT_TRAVEL_PLAN",
       issues: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+    });
+  }
+  if (exceedsBudgetCap(parsed.data.estimatedCost ?? 0, normalizeTransportCurrency(parsed.data.currency))) {
+    return res.status(400).json({
+      error: "Transport cost exceeds 1,000,000 BYN equivalent",
+      code: "PARTICIPANT_TRANSPORT_COST_TOO_HIGH",
     });
   }
   try {
