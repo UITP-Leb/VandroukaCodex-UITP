@@ -9,6 +9,7 @@ import {
   syncTripRouteFromCalendar,
 } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { showToast } from "@/lib/toast";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import {
@@ -160,9 +161,9 @@ export function useCreateCalendarEvent({
       dispatchItineraryUpdated(tripId);
       void refetch();
       showToast.success(t("tripWorkspace.calendar.eventCreated"));
-    } catch {
+    } catch (error) {
       setDays(previousDays);
-      showToast.error(t("tripWorkspace.calendar.createEventError"));
+      showToast.error(routeSaveErrorText(error, t, "tripWorkspace.calendar.createEventError"));
     } finally {
       setSavingEvent(false);
     }

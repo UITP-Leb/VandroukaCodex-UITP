@@ -27,7 +27,7 @@ import {
 } from "@/types/tripLocationsCatalog";
 import { showToast } from "@/lib/toast";
 import { api } from "@/lib/apiClient";
-import { routePointLimitFromError } from "@/lib/routePointLimit";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { cn } from "@/lib/utils";
 import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { useTripsStore } from "@/store/tripsStore";
@@ -651,12 +651,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       } catch (error) {
         skipServerSyncRef.current = false;
         applyRoutePoints(previousIds);
-        const maxRoutePoints = routePointLimitFromError(error);
-        showToast.error(
-          maxRoutePoints
-            ? t("tripWorkspace.locations.freeRoutePointLimit", { max: maxRoutePoints })
-            : t("tripWorkspace.locations.saveError")
-        );
+        showToast.error(routeSaveErrorText(error, t, "tripWorkspace.locations.saveError"));
       } finally {
         setSavingRoute(false);
         skipServerSyncRef.current = false;
