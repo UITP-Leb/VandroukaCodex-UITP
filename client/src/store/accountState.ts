@@ -5,8 +5,9 @@
 const resets = new Set<() => void>();
 let epoch = 0;
 
-export function onAccountChange(reset: () => void): void {
+export function onAccountChange(reset: () => void): () => void {
   resets.add(reset);
+  return () => { resets.delete(reset); };
 }
 
 /** Compare before and after a request: a late answer belongs to the previous account. */
