@@ -2239,6 +2239,7 @@
       "dropHere": "Drop here",
       "dragHint": "Drag the card to another day to reschedule",
       "saveError": "Could not save calendar changes",
+      "staleError": "Another member has already changed the calendar. It is up to date now, please try again.",
       "saveTime": "Save time",
       "timeUpdated": "Event time updated",
       "timeEditHint": "Changing the time is synchronized with the route stop when the event is linked to the route.",

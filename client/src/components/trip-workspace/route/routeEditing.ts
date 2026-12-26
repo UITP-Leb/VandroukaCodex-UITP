@@ -4,7 +4,9 @@ import { arrayMove } from "@dnd-kit/sortable";
 import { catalogCleanName } from "@/lib/catalogLocations";
 import { ORIGIN_STOP_ID } from "@/lib/routeLegRouting";
 import { haversineDistanceKm, type RouteNearbySuggestion } from "@/lib/routeNearbySuggestions";
+import type { TripLocationSelection } from "@/hooks/useTripWorkspaceSections";
 import type { TripGoal } from "@/onboarding/onboardingTypes";
+import type { Trip } from "@/store/tripsStore";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 
 const VALID_TRIP_GOALS = new Set<TripGoal>([
@@ -187,6 +189,30 @@ export function stopChronologyValue(stop: RouteStop, timeOverride?: string): num
   const minutes = parseClockMinutes(timeOverride ?? stop.time);
   if (minutes == null) return null;
   return stop.day * 24 * 60 + minutes;
+}
+
+/**
+ * What removing a chosen place means for one member. A place chosen by several people loses only
+ * the choice of this member; `null` means that it belongs to others and has to stay.
+ */
+export function ownChoiceRemoval(
+  selection: Pick<TripLocationSelection, "addedBy" | "assignedMembershipIds">,
+  trip: Pick<Trip, "members" | "permissions"> | undefined,
+  currentMembershipId: string | null,
+): { remaining: string[] } | null {
+  const legacyMembershipId = selection.addedBy
+    ? trip?.members?.find((member) => member.id === selection.addedBy)?.membershipId
+    : undefined;
+  const assigned = selection.assignedMembershipIds.length > 0
+    ? selection.assignedMembershipIds
+    : legacyMembershipId
+      ? [legacyMembershipId]
+      : [];
+  if (currentMembershipId && assigned.includes(currentMembershipId)) {
+    return { remaining: assigned.filter((membershipId) => membershipId !== currentMembershipId) };
+  }
+  // Nobody is named in an old selection: the organizer may still remove it.
+  return trip?.permissions?.role === "organizer" && assigned.length === 0 ? { remaining: [] } : null;
 }
 
 /** Places and events that are already in the route or selected for the trip. */

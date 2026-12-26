@@ -77,7 +77,15 @@ export function SortableEventCard({
   const didDragRef = useRef(false);
 
   useEffect(() => {
-    if (isDragging) didDragRef.current = true;
+    if (isDragging) {
+      didDragRef.current = true;
+      return;
+    }
+    // The browser may send a click right after the drop, or none at all: only an immediate one is ignored.
+    const timer = window.setTimeout(() => {
+      didDragRef.current = false;
+    }, 100);
+    return () => window.clearTimeout(timer);
   }, [isDragging]);
 
   const style = {
