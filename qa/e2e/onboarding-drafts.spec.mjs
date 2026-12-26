@@ -140,6 +140,40 @@ test("past dates of a draft are asked again and a failed route can be repeated",
   }
 });
 
+test("places above the plan limit are refused in the open and none of the chosen ones is lost", async ({ page, request }) => {
+  const me = await person(request, "ORGANIZER_B");
+  try {
+    const { body: catalog } = await me.call("GET", "/locations/catalog?limit=6");
+    const places = catalog.items.slice(0, 6).map((place, order) => ({ placeId: place.id, order }));
+    const answers = (count) => ({
+      travelDates: { departureDate: isoDay(20), returnDate: isoDay(23), flexibleDates: false },
+      routePlanning: { routeInitialized: true, selectedRouteStops: places.slice(0, count) },
+    });
+    const limit = "На бесплатном тарифе можно добавить не более 5 локаций в маршрут.";
+    const tripId = await createDraft(me, { step: "routePlanning", ...answers(5) });
+    const chosen = async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.routePlanning.selectedRouteStops.length;
+
+    await openWizard(page, me);
+    await page.getByRole("button", { name: "Добавить в маршрут", exact: true }).first().click();
+    await expect(page.getByText(limit)).toBeVisible();
+    await press(page, "Продолжить");
+    await expect.poll(async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.step).toBe("transport");
+    expect(await chosen()).toBe(5);
+
+    // A route chosen while more was allowed stays in the wizard until it fits the plan.
+    await me.call("PATCH", `/trips/${tripId}/creation`, { step: "transport", ...answers(6) });
+    await page.evaluate((key) => localStorage.removeItem(key), DRAFT_KEY);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await press(page, "Следующий шаг");
+    await press(page, "Перейти в планировщик");
+    await expect(page.getByText(limit)).toBeVisible({ timeout: 30_000 });
+    expect((await me.call("GET", `/trips/${tripId}/creation`)).body.onboardingCompleted).toBe(false);
+    expect(await chosen()).toBe(6);
+  } finally {
+    await me.cleanUp();
+  }
+});
+
 test("the budget survives a change of currency and a skipped step sets no limit", async ({ page, request }) => {
   const me = await person(request, "ORGANIZER_B");
   try {
