@@ -378,12 +378,16 @@ try {
     await call("GET", `/trips/${tripId}/budget`, undefined, organizer.bearer);
     const own = await post(`/trips/${tripId}/budget/expenses`, { title: "own", amount: 40, currency: "BYN", categoryId: "food" }, organizer.bearer);
     assert.ok(own.status < 300, JSON.stringify(own.body));
+    const stays = await post(`/trips/${tripId}/budget/expenses`, { title: "of the successor", amount: 15, currency: "BYN", categoryId: "food" }, member.bearer);
+    assert.ok(stays.status < 300, JSON.stringify(stays.body));
+    const room = await post(`/trips/${tripId}/bookings`, { type: "hotel", category: "accommodation", title: "room", amount: 300, currency: "BYN", status: "confirmed" }, organizer.bearer);
+    assert.ok(room.status < 300, JSON.stringify(room.body));
     await query(
       `INSERT INTO budget_expenses (id, trip_id, category_id, title, amount, currency, paid_by, split_with, created_at)
        VALUES ($1, $2, 'food', 'shared', 60, 'BYN', $3, ARRAY[$3, $4], now())`,
       [`expense-${randomUUID()}`, tripId, organizer.id, member.id]
     );
-    await query("UPDATE budget_categories SET spent_amount = 100 WHERE trip_id = $1 AND id = 'food'", [tripId]);
+    await query("UPDATE budget_categories SET spent_amount = 115 WHERE trip_id = $1 AND id = 'food'", [tripId]);
     await query("INSERT INTO trip_personal_budgets (trip_id, user_id, total_limit) VALUES ($1, $2, 100)", [tripId, organizer.id]);
     await query(
       "INSERT INTO messages (id, trip_id, user_id, user_name, user_avatar, text) VALUES ($1, $2, $3, 'Leaving', $4, 'hello')",
@@ -403,8 +407,15 @@ try {
     );
     assert.equal((await queryOne<{ owner_id: string }>("SELECT owner_id FROM trips WHERE id = $1", [tripId]))!.owner_id, member.id);
     const budget = await call("GET", `/trips/${tripId}/budget`, undefined, member.bearer);
-    assert.deepEqual(budget.body.expenses.map((item: { title: string }) => item.title), ["shared"]);
-    assert.equal(Number((await queryOne<{ spent_amount: string }>("SELECT spent_amount FROM budget_categories WHERE trip_id = $1 AND id = 'food'", [tripId]))!.spent_amount), 60);
+    assert.deepEqual(budget.body.expenses.map((item: { title: string }) => item.title), ["of the successor"]);
+    assert.equal(budget.body.total_spent, 15);
+    // The trip keeps the shared costs, but nobody who stays is said to have spent them.
+    assert.deepEqual(
+      await query("SELECT title, paid_by::text AS paid_by FROM budget_expenses WHERE trip_id = $1 ORDER BY amount", [tripId]),
+      ["of the successor", "shared", "room"].map((title) => ({ title, paid_by: member.id }))
+    );
+    assert.equal(Number((await queryOne<{ spent_amount: string }>("SELECT spent_amount FROM budget_categories WHERE trip_id = $1 AND id = 'food'", [tripId]))!.spent_amount), 75);
+    assert.equal((await query("SELECT 1 FROM trip_bookings WHERE trip_id = $1 AND paid_by = $2", [tripId, member.id])).length, 1);
     assert.equal(await count("messages WHERE trip_id = $1 AND user_avatar IS NOT NULL", [tripId]), 0);
     assert.equal(await count("friend_invites WHERE inviter_id = $1", [organizer.id]), 0);
     assert.equal(await count("user_notifications WHERE user_id = $1", [member.id]), 0);
