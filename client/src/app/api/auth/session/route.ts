@@ -9,7 +9,15 @@ import { clientIpHeaders } from "@/lib/backendClientIp";
 
 const BACKEND = (process.env.BACKEND_URL ?? "http://localhost:4000").replace(/\/$/, "");
 
-const refreshInFlight = new Map<string, Promise<{ response: Response; body: Record<string, unknown> }>>();
+type BackendReply = { response: Response; body: Record<string, unknown> };
+
+/**
+ * A refresh token works once, but one browser can send it twice: from two tabs,
+ * or again when the answer was lost on the way. Such a request gets the pair that
+ * the first one received. Next.js runs as one process.
+ */
+const REFRESH_REUSE_MS = 30_000;
+const refreshes = new Map<string, { reply: Promise<BackendReply>; nextToken?: string }>();
 
 async function backendJson(url: string, init?: RequestInit) {
   const response = await fetch(url, { ...init, cache: "no-store" });
@@ -18,18 +26,40 @@ async function backendJson(url: string, init?: RequestInit) {
 }
 
 async function refreshOnce(refreshToken: string) {
-  const existing = refreshInFlight.get(refreshToken);
-  if (existing) return existing;
+  const existing = refreshes.get(refreshToken);
+  if (existing) return existing.reply;
 
-  const pending = backendJson(`${BACKEND}/api/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-  }).finally(() => {
-    refreshInFlight.delete(refreshToken);
-  });
-  refreshInFlight.set(refreshToken, pending);
-  return pending;
+  const entry: { reply: Promise<BackendReply>; nextToken?: string } = {
+    reply: backendJson(`${BACKEND}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    }),
+  };
+  refreshes.set(refreshToken, entry);
+  const forget = () => {
+    if (refreshes.get(refreshToken) === entry) refreshes.delete(refreshToken);
+  };
+  entry.reply.then(({ response, body }) => {
+    if (!response.ok || typeof body.refreshToken !== "string") return forget();
+    entry.nextToken = body.refreshToken;
+    setTimeout(forget, REFRESH_REUSE_MS).unref?.();
+  }, forget);
+  return entry.reply;
+}
+
+/** The tokens a sign-out must revoke: the browser may not have received the last one yet. */
+async function endRefreshChain(refreshToken: string): Promise<string[]> {
+  const tokens = [refreshToken];
+  for (let entry = refreshes.get(refreshToken); entry; entry = refreshes.get(tokens.at(-1)!)) {
+    await entry.reply.catch(() => undefined);
+    if (!entry.nextToken) break;
+    tokens.push(entry.nextToken);
+  }
+  for (const [used, entry] of refreshes) {
+    if (tokens.includes(used) || (entry.nextToken && tokens.includes(entry.nextToken))) refreshes.delete(used);
+  }
+  return tokens;
 }
 
 function unavailable(error = "Session service temporarily unavailable") {
@@ -142,11 +172,11 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
   if (refreshToken) {
-    await fetch(`${BACKEND}/api/auth/logout`, {
+    await Promise.all((await endRefreshChain(refreshToken)).map((token) => fetch(`${BACKEND}/api/auth/logout`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
-    }).catch(() => undefined);
+      body: JSON.stringify({ refreshToken: token }),
+    }).catch(() => undefined)));
   }
   const response = NextResponse.json({ ok: true });
   return clearAuthCookies(response);

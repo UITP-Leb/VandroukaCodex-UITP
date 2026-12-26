@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { stripLocaleFromPath } from "@/i18n/locales";
-import { needsProfileSetup } from "@/lib/postAuthRedirect";
+import { currentPath, needsProfileSetup } from "@/lib/postAuthRedirect";
 import { useAuthStore } from "@/store/authStore";
 
 const OPEN_PATHS = ["/auth", "/register", "/"];
@@ -25,7 +25,7 @@ export function ProfileGate({ children }: { children: React.ReactNode }) {
     const normalized = stripLocaleFromPath(pathname || "/").replace(/\/$/, "") || "/";
     if (isOpenPath(normalized)) return;
     if (isAuthenticated && !isGuest && needsProfileSetup(user)) {
-      router.replace("/register");
+      router.replace(`/register?redirect=${encodeURIComponent(currentPath())}`);
     }
   }, [isHydrated, isAuthenticated, isGuest, user, pathname, router]);
 
