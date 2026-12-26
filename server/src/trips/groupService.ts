@@ -168,15 +168,22 @@ export async function currentGroupCapacity(tripId: string) {
 export type CreatedInvite = {
   id: string;
   email: string | null;
-  status: "pending" | "already_member";
+  status: "pending" | "already_member" | "group_full";
+  /** Only a new or a renewed invitation has a token, and only that one is delivered. */
   token?: string;
   expiresAt?: string;
 };
 
+/**
+ * Invites every address that still fits into the group and reports the others as `group_full`.
+ * An address with an active invitation keeps it: its link stays valid and no second message is
+ * sent, unless the first one never arrived or the organizer asked to send it again.
+ */
 export async function createGroupInvites(
   tripId: string,
   actorId: string,
-  requestedEmails: Array<string | null>
+  requestedEmails: Array<string | null>,
+  options: { resend?: boolean } = {}
 ): Promise<{ tripName: string; invites: CreatedInvite[] }> {
   return withTransaction(async (client) => {
     const trip = await lockTrip(client, tripId);
@@ -206,16 +213,22 @@ export async function createGroupInvites(
       }
 
       const existing = email
-        ? await client.query<{ id: string }>(
-            `SELECT id FROM trip_group_invites
+        ? await client.query<{ id: string; expires_at: string; delivery_failed_at: string | null }>(
+            `SELECT id, expires_at, delivery_failed_at FROM trip_group_invites
              WHERE trip_id = $1 AND lower(email) = $2 AND status = 'pending'
              FOR UPDATE`,
             [tripId, email]
           )
-        : { rows: [] as Array<{ id: string }> };
+        : { rows: [] };
+      const active = existing.rows[0];
 
-      if (!existing.rows[0] && capacity.blocked) {
-        throw new GroupServiceError(409, "GROUP_FULL", "All 8 participant slots are occupied or reserved");
+      if (active && !active.delivery_failed_at && !options.resend) {
+        results.push({ id: active.id, email, status: "pending", expiresAt: active.expires_at });
+        continue;
+      }
+      if (!active && capacity.blocked) {
+        results.push({ id: "", email, status: "group_full" });
+        continue;
       }
 
       const token = generateInviteToken();
@@ -260,12 +273,24 @@ export async function createGroupInvites(
       results.push({ id, email, status: "pending", token, expiresAt });
     }
 
+    if (results.every((invite) => invite.status === "group_full")) {
+      throw new GroupServiceError(409, "GROUP_FULL", "All 8 participant slots are occupied or reserved");
+    }
     await client.query(
       "UPDATE trips SET workspace_mode = 'group', updated_at = now() WHERE id = $1",
       [tripId]
     );
     return { tripName: trip.name, invites: results };
   });
+}
+
+/** Remembers whether the message left, so that the next attempt repeats only the failed ones. */
+export async function recordInviteDelivery(inviteId: string, token: string, delivered: boolean): Promise<void> {
+  await query(
+    `UPDATE trip_group_invites SET delivery_failed_at = CASE WHEN $3 THEN NULL ELSE now() END
+     WHERE id = $1 AND token_hash = $2`,
+    [inviteId, hashInviteToken(token), delivered]
+  );
 }
 
 async function inviteTripByToken(token: string): Promise<{ trip_id: string } | undefined> {
