@@ -24,6 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Card, Button, SafeImage } from "./ui";
 import { Badge } from "./ui";
+import { convertCurrency } from "../lib/currencyRates";
 import { showToast } from "../lib/toast";
 import { useAuthStore, type User } from "../store/authStore";
 import { useTripsStore } from "../store/tripsStore";
@@ -59,7 +60,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(user?.name ?? "");
   const totalBudget = useMemo(
-    () => trips.reduce((s, tr) => s + (tr.totalBudget ?? 0), 0),
+    () => Math.round(trips.reduce((s, tr) => s + convertCurrency(tr.totalBudget ?? 0, tr.currency ?? "BYN", "BYN"), 0)),
     [trips]
   );
   const totalMembers = useMemo(
