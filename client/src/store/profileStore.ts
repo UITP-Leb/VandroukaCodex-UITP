@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { api } from "@/lib/apiClient";
 import { SubscriptionTier } from "@/types/subscription";
 import { isSupportedLocale, type AppLocale } from "@/i18n/locales";
+import { accountEpoch, onAccountChange } from "./accountState";
 
 export type ProfileSection =
   | "overview"
@@ -190,8 +191,10 @@ export const useProfileStore = create<ProfileStoreState>()(
     (set, get) => ({
       ...defaults,
       loadRemoteProfile: async () => {
+        const account = accountEpoch();
         try {
           const remote = normalizeRemotePayload(await api.get<RemoteProfilePayload>("/profile"));
+          if (account !== accountEpoch()) return;
           set((state) => ({
             profile: { ...state.profile, ...(remote.profile ?? {}) },
             security: { ...state.security, ...(remote.security ?? {}) },
@@ -330,3 +333,5 @@ export const useProfileStore = create<ProfileStoreState>()(
     },
   ),
 );
+
+onAccountChange(() => useProfileStore.setState(defaults));

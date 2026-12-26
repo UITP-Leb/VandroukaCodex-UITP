@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "@/lib/apiClient";
 import { SubscriptionTier, getFeatureAccess, type FeatureAccess } from "@/types/subscription";
+import { accountEpoch, onAccountChange } from "./accountState";
 import type {
   BillingMe,
   BillingPayment,
@@ -61,9 +62,11 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     return limit === null;
   },
   loadSubscription: async () => {
+    const account = accountEpoch();
     set({ isLoading: true });
     try {
       const data = await api.get<BillingMe>("/billing/me");
+      if (account !== accountEpoch()) return;
       const tier = data.tier ?? SubscriptionTier.FREE;
       set({
         subscription: data.subscription,
@@ -99,3 +102,5 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
   },
   reset: () => set(initial),
 }));
+
+onAccountChange(() => useSubscriptionStore.getState().reset());
