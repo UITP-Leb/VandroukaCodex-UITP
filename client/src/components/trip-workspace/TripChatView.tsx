@@ -3,10 +3,11 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
-import { LockKeyhole, MapPin, Menu } from "lucide-react";
+import { MapPin, Menu } from "lucide-react";
 import { AvatarGroup, Avatar } from "@/components/ui";
 import { GroupChatProvider } from "@/contexts/GroupChatContext";
 import { GroupChat } from "@/components/GroupChat";
+import { TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
 import { TripChatParticipantsPanel } from "@/components/trip-workspace/TripChatParticipantsPanel";
 import panelStyles from "@/components/trip-workspace/TripChatParticipantsPanel.module.scss";
 import { useTripsStore } from "@/store/tripsStore";
@@ -15,7 +16,6 @@ import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTranslation } from "react-i18next";
 import { useTripWorkspaceMobile } from "@/contexts/TripWorkspaceMobileContext";
 import { cn } from "@/lib/utils";
-import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { postAlesyaQuickReply } from "@/lib/alesyaChatReply";
 import { handleTripChatCardAction } from "@/lib/tripChatCardActions";
 import messengerStyles from "@/components/groups/GroupMessenger.module.scss";
@@ -34,7 +34,6 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   const fetchGroupMessages = useTripsStore((s) => s.fetchGroupMessages);
   const { user, isGuest, isAuthenticated, isHydrated } = useAuthStore();
   const { loadTripAccess, canUseForTrip } = useSubscriptionStore();
-  const tripBilling = useSubscriptionStore((state) => state.tripAccess[tripId]);
   const mobile = useTripWorkspaceMobile();
   const [toolbarPortal, setToolbarPortal] = useState<HTMLElement | null>(null);
   const [participantsOpen, setParticipantsOpen] = useState(false);
@@ -45,7 +44,6 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   const liveLocations = trip?.liveLocations ?? [];
   const mockMode = isGuest || !isAuthenticated;
   const liveChat = isAuthenticated && !isGuest;
-  const locale = getLocaleFromPath(pathname) ?? DEFAULT_LOCALE;
   const canAccessGroupChat = mockMode || canUseForTrip(tripId, "canAccessGroupChat");
 
   useEffect(() => {
@@ -56,9 +54,9 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   useEffect(() => {
     // Ждём isHydrated — иначе на холодной перезагрузке fetch уходит с пустым
     // access-токеном и сообщения Алеси не подтягиваются.
-    if (!isHydrated || !liveChat || !tripId) return;
+    if (!isHydrated || !liveChat || !tripId || !canAccessGroupChat) return;
     void fetchGroupMessages(tripId);
-  }, [isHydrated, liveChat, tripId, fetchGroupMessages]);
+  }, [isHydrated, liveChat, tripId, canAccessGroupChat, fetchGroupMessages]);
 
   const handleCardAction = useCallback(
     async (label: string) => {
@@ -182,23 +180,7 @@ export function TripChatView({ tripId }: TripChatViewProps) {
           )}
           <div className={messengerStyles.chatArea}>
             {!canAccessGroupChat && liveChat ? (
-              <div className={styles.paywall}>
-                <div className={styles.paywallIcon}><LockKeyhole size={24} /></div>
-                <h2>{t("subscription.upgradeRequired")}</h2>
-                <p>
-                  {tripBilling?.billingMode === "organizer"
-                    ? t("subscription.groupPaymentPending")
-                    : t("subscription.alesyaPaidDesc")}
-                </p>
-                {tripBilling?.billingMode !== "organizer" || tripBilling?.isOrganizer ? (
-                  <button
-                    type="button"
-                    onClick={() => router.push(withLocale(`/dashboard/profile/billing?tripId=${encodeURIComponent(tripId)}`, locale))}
-                  >
-                    {t("subscription.goToBilling")}
-                  </button>
-                ) : null}
-              </div>
+              <TripChatPaywall tripId={tripId} />
             ) : (
               <GroupChat
                 groupId={tripId}

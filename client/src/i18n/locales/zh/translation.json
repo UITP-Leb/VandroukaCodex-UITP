@@ -222,6 +222,7 @@
     "alesyaPaidOnly": "Alesya 仅在付费套餐中可用。",
     "alesyaPaidTitle": "Alesya 仅在付费套餐中可用",
     "alesyaPaidDesc": "购买订阅后即可在此行程中使用 Alesya AI 导游。",
+    "chatPaidDesc": "购买订阅后即可在此行程中使用群组聊天。",
     "groupPaymentPending": "组织者选择为整个团队付款。组织者付款确认后将开放访问。",
     "goToBilling": "前往支付",
     "tiers": {
