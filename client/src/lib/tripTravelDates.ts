@@ -132,7 +132,7 @@ export function scheduleRouteSlots(
   let day = 1;
   let cursor = startMinutes;
 
-  return points.map((point, index) => {
+  const planned = points.map((point, index) => {
     const previous = points[index - 1];
     const move = index === 0 ? 0 : travelMinutes(previous?.coordinates, point.coordinates, transportMode);
     const visit = Math.max(45, Math.min(240, point.durationMinutes ?? 120));
@@ -158,11 +158,19 @@ export function scheduleRouteSlots(
 
     const slot = {
       day,
-      time: toTime(Math.min(cursor, latestStart)),
+      start: cursor,
       travelMinutesFromPrevious: move,
       visitMinutes: visit,
     };
-    cursor = Math.min(dayEnd, cursor + visit + 30);
+    cursor += visit + 30;
     return slot;
+  });
+
+  // The last day takes every place that is left. When they do not fit, the day is squeezed
+  // evenly, so that each place keeps its turn and a time of its own.
+  const lastStart = new Map(planned.map((slot) => [slot.day, slot.start]));
+  return planned.map(({ start, ...slot }) => {
+    const squeeze = Math.min(1, (latestStart - startMinutes) / (lastStart.get(slot.day)! - startMinutes));
+    return { ...slot, time: toTime(startMinutes + (start - startMinutes) * squeeze) };
   });
 }

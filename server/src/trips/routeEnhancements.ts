@@ -208,6 +208,16 @@ function travelMinutes(
   return estimate?.durationMinutes ?? 15;
 }
 
+/** Transport for two stops nobody has linked yet: a short hop on foot, the rest as the trip prefers. */
+export function defaultLegModeBetween(
+  from: Pick<RoutePlaceInput, "lat" | "lng">,
+  to: Pick<RoutePlaceInput, "lat" | "lng">,
+  preferredTransport?: string | null
+): PlannedRouteLegMode {
+  const km = distanceKm(from, to);
+  return km > 0 && km <= WALKABLE_LEG_KM ? "walk" : preferredTransportToLegMode(preferredTransport);
+}
+
 function scheduleAttractions(
   places: RoutePlaceInput[],
   tripDays: number,
@@ -220,7 +230,7 @@ function scheduleAttractions(
   let day = 1;
   let cursor = startMinutes;
 
-  return places.map((place, index) => {
+  const planned = places.map((place, index) => {
     const move = travelMinutes(places[index - 1], place, defaultMode);
     const visit = 120;
     const proposed = cursor + (index === 0 ? 0 : move);
@@ -230,9 +240,17 @@ function scheduleAttractions(
     } else {
       cursor = proposed;
     }
-    const slot = { day, time: formatTime(Math.min(cursor, latestStart)), visitMinutes: visit };
-    cursor = Math.min(dayEnd, cursor + visit + 30);
+    const slot = { day, start: cursor, visitMinutes: visit };
+    cursor += visit + 30;
     return slot;
+  });
+
+  // The last day takes every place that is left. When they do not fit, the day is squeezed
+  // evenly, so that each place keeps its turn and a time of its own.
+  const lastStart = new Map(planned.map((slot) => [slot.day, slot.start]));
+  return planned.map(({ day, start, visitMinutes }) => {
+    const squeeze = Math.min(1, (latestStart - startMinutes) / (lastStart.get(day)! - startMinutes));
+    return { day, time: formatTime(startMinutes + (start - startMinutes) * squeeze), visitMinutes };
   });
 }
 
@@ -516,7 +534,8 @@ export function buildEnhancedRoutePlanFromPlaces(
   const slots = scheduleAttractions(places, tripDays, defaultLegMode);
   const orderedStops = places
     .map((place, index) => attractionStop(place, index, slots[index]!))
-    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time) || a.id.localeCompare(b.id))
+    // Equal times keep the traveller's order: the sort is stable.
+    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time))
     .map((stop, position) => ({
       ...stop,
       position,

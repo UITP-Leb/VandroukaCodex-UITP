@@ -521,7 +521,8 @@ export function buildRoutePlanFromPlaces(
   }
 
   const orderedStops = stops
-    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time) || a.id.localeCompare(b.id))
+    // Equal times keep the traveller's order: the sort is stable.
+    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time))
     .map((stop, position) => ({
       ...stop,
       showStart: position === 0,
