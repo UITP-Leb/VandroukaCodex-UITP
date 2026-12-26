@@ -3,9 +3,11 @@ import { lockTrip, withTransaction } from "../db.js";
 import { uuid } from "../lib/ids.js";
 import { hub } from "../ws/hub.js";
 import { applyActivitySelectionDiffInTx } from "./activitySelections.js";
-import { toDateKey } from "../lib/dates.js";
+import { parseTimeMinutes, toDateKey } from "../lib/dates.js";
 import { loadTripTravelDates } from "../lib/tripTravelDates.js";
+import { parseCreationState } from "./creationState.js";
 import { safeJSON } from "./mapper.js";
+import { defaultLegModeBetween } from "./routeEnhancements.js";
 import { estimateLocalTransportBetweenCoordinates, type RouteTransportMode } from "./transportEstimator.js";
 
 type CalendarEventRow = {
@@ -89,7 +91,7 @@ export async function syncRouteFromCalendarInTx(
     [tripId]
   );
 
-  const stopOrder: Array<{ stopId: string; day: number; time: string }> = [];
+  const stopOrder: Array<{ stopId: string; day: number; time: string; position: number }> = [];
   for (const event of eventsRes.rows) {
     const stopId = stopIdFromCalendarEventId(event.id, tripId);
     if (!stopId) continue;
@@ -97,8 +99,13 @@ export async function syncRouteFromCalendarInTx(
       stopId,
       day: dayNumberFromTripStart(tripStartDate, toDateKey(event.date)),
       time: parseEventTime(event.lines_json, event.start_time),
+      position: event.position,
     });
   }
+  // The route follows the clock. A position may belong to one day or to the whole trip, so it only breaks ties.
+  stopOrder.sort(
+    (a, b) => a.day - b.day || parseTimeMinutes(a.time) - parseTimeMinutes(b.time) || a.position - b.position
+  );
 
   if (stopOrder.length === 0) return false;
 
@@ -132,14 +139,27 @@ export async function syncRouteFromCalendarInTx(
 
   await client.query("DELETE FROM route_legs WHERE trip_id = $1", [tripId]);
 
+  const tripRow = await client.query<{ creation_state_json: unknown }>(
+    "SELECT creation_state_json FROM trips WHERE id = $1",
+    [tripId]
+  );
+  const preferredTransport = parseCreationState(tripRow.rows[0]?.creation_state_json)?.transport?.preferredTransport;
+
   const orderedIds = validStops.map((s) => s.stopId);
   for (let i = 0; i < orderedIds.length - 1; i += 1) {
     const fromId = orderedIds[i]!;
     const toId = orderedIds[i + 1]!;
     const prev = legByPair.get(`${fromId}:${toId}`) ?? null;
-    const mode = routeMode(prev?.mode);
     const fromMeta = stopMeta.get(fromId);
     const toMeta = stopMeta.get(toId);
+    const mode =
+      !prev && fromMeta && toMeta
+        ? defaultLegModeBetween(
+            { lat: Number(fromMeta.lat), lng: Number(fromMeta.lng) },
+            { lat: Number(toMeta.lat), lng: Number(toMeta.lng) },
+            preferredTransport
+          )
+        : routeMode(prev?.mode);
     const estimate =
       fromMeta && toMeta && fromMeta.stop_type !== "free-day" && toMeta.stop_type !== "free-day"
         ? estimateLocalTransportBetweenCoordinates(
@@ -173,74 +193,43 @@ export async function syncRouteFromCalendarInTx(
   return true;
 }
 
+/**
+ * The calendar may change only the order of the places the travellers chose.
+ * A place is recognised by the id stored in its stop: a neighbour a few streets
+ * away is a different place. Selections without a stop keep their positions.
+ */
 async function syncLocationSelectionsFromRouteStops(
   client: DbClient,
   tripId: string,
   userId: string,
   orderedStopIds: string[]
 ): Promise<void> {
-  const stops = await client.query<{
-    id: string;
-    lat: string;
-    lng: string;
-    name: string;
-    description: string;
-  }>(
-    `SELECT id, lat, lng, name, description
-     FROM route_stops WHERE trip_id = $1 AND id = ANY($2::text[])`,
+  const stops = await client.query<{ id: string; place_id: string | null }>(
+    "SELECT id, place_id FROM route_stops WHERE trip_id = $1 AND id = ANY($2::text[])",
     [tripId, orderedStopIds]
   );
-  const stopById = new Map(stops.rows.map((s) => [s.id, s]));
+  const placeByStopId = new Map(stops.rows.map((stop) => [stop.id, stop.place_id]));
 
-  const catalog = await client.query<{
-    id: string;
-    lat: string;
-    lng: string;
-    name: string;
-    description: string;
-  }>(
-    `SELECT id, lat, lng, name, description FROM location_catalog
-     WHERE is_active = true
-        OR id IN (SELECT catalog_location_id FROM trip_location_selections WHERE trip_id = $1)`,
+  const selections = await client.query<{ catalog_location_id: string }>(
+    `SELECT catalog_location_id FROM trip_location_selections
+     WHERE trip_id = $1 ORDER BY position ASC, selection_id ASC`,
     [tripId]
   );
+  const selectedIds = selections.rows.map((row) => row.catalog_location_id);
 
-  const existingSelections = await client.query<{
-    catalog_location_id: string;
-    lat: string;
-    lng: string;
-    name: string;
-    description: string;
-  }>(
-    `SELECT catalog_location_id, lat, lng, name, description
-     FROM trip_location_selections WHERE trip_id = $1`,
-    [tripId]
+  const scheduledIds = [...new Set(orderedStopIds.map((stopId) => placeByStopId.get(stopId)))].filter(
+    (placeId): placeId is string => Boolean(placeId && selectedIds.includes(placeId))
   );
-  const catalogIds: string[] = [];
-  for (const stopId of orderedStopIds) {
-    const stop = stopById.get(stopId);
-    if (!stop) continue;
-    const lat = Number(stop.lat);
-    const lng = Number(stop.lng);
-    const match = catalog.rows.find(
-      (c) => Math.abs(Number(c.lat) - lat) < 0.02 && Math.abs(Number(c.lng) - lng) < 0.02
-    );
-    if (match) catalogIds.push(match.id);
-  }
-
-  if (catalogIds.length === 0) return;
-
-  const matched = new Set(catalogIds);
-  const preserved = existingSelections.rows
-    .map((row) => row.catalog_location_id)
-    .filter((id) => !matched.has(id));
-  const finalIds = [...catalogIds, ...preserved];
+  const scheduled = new Set(scheduledIds);
+  let next = 0;
+  const orderedCatalogIds = selectedIds.map((id) => (scheduled.has(id) ? scheduledIds[next++]! : id));
+  if (orderedCatalogIds.every((id, index) => id === selectedIds[index])) return;
 
   await applyActivitySelectionDiffInTx(client, {
     tripId,
     actorUserId: userId,
     source: "manual",
-    orderedCatalogIds: finalIds,
+    orderedCatalogIds,
   });
 }
 

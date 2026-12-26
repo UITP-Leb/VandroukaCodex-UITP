@@ -12,6 +12,9 @@ import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import { estimateLocalTransportBetweenCoordinates } from "../transportEstimator.js";
 import { routeGraphIssues } from "../routeGraphValidation.js";
+import type { DbClient } from "../../db.js";
+import { inclusiveTripDays } from "../../lib/strictTripDates.js";
+import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
 
 export const routeRouter = Router({ mergeParams: true });
 
@@ -109,6 +112,27 @@ function formatEstimatedDistance(km: number): string {
   return `≈${km < 10 ? km.toFixed(1) : Math.round(km)} км`;
 }
 
+/**
+ * True when the submitted route puts a stop on a day the trip does not have: the calendar
+ * could not show it. A stop saved there earlier may stay, so that such a route can still be edited.
+ */
+async function hasStopOutsideTrip(
+  client: DbClient,
+  tripId: string,
+  stops: z.infer<typeof stopSchema>[]
+): Promise<boolean> {
+  const dates = await loadTripTravelDates(client, tripId);
+  const tripDays = dates ? inclusiveTripDays(dates.startDate, dates.endDate) : 0;
+  const lastDay = tripDays > 0 ? tripDays : Number.POSITIVE_INFINITY;
+  const outside = stops.filter((stop) => stop.day < 1 || stop.day > lastDay);
+  if (outside.length === 0) return false;
+  const saved = await client.query<{ id: string; day: number }>("SELECT id, day FROM route_stops WHERE trip_id = $1", [
+    tripId,
+  ]);
+  const savedDay = new Map(saved.rows.map((stop) => [stop.id, stop.day]));
+  return outside.some((stop) => !stop.id || savedDay.get(stop.id) !== stop.day);
+}
+
 routeRouter.get("/", async (req: AuthedRequest, res) => {
   const tripId = req.params.tripId!;
   const access = await authorizeTrip(tripId, req.user!.sub, "route:read");
@@ -141,11 +165,12 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
   const stopIdMap = new Map<string, string>();
   const stopMetaById = new Map<string, { coordinates: [number, number]; type: string }>();
 
-  await withTransaction(async (client) => {
+  const saved = await withTransaction(async (client) => {
     // Serialize full route replacements for this trip. This prevents two requests
     // from interleaving DELETE/INSERT operations across their transactions.
     const locked = await client.query("SELECT id FROM trips WHERE id = $1 FOR UPDATE", [tripId]);
     if (!locked.rowCount) throw new Error("Trip not found during route save");
+    if (await hasStopOutsideTrip(client, tripId, parsed.data.stops)) return false;
     await client.query("DELETE FROM route_legs WHERE trip_id = $1", [tripId]);
     await client.query("DELETE FROM route_stops WHERE trip_id = $1", [tripId]);
 
@@ -233,7 +258,11 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
     }
 
     await rebuildCalendarFromRouteInTx(client, tripId);
+    return true;
   });
+  if (!saved) {
+    return res.status(409).json({ error: "A route stop is outside the trip dates", code: "ROUTE_DAY_OUT_OF_RANGE" });
+  }
 
   await touchTrip(tripId);
   hub.broadcast(tripId, { type: "route_updated" });
