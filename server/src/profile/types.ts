@@ -13,4 +13,5 @@ export type ProfileRow = {
   security_json: Record<string, unknown>;
   support_tickets_json: unknown;
   deleted_at: string | null;
+  has_password?: boolean;
 };

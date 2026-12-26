@@ -542,7 +542,7 @@ export function GroupManagement({
               <div className={styles.memberHeader}>
                 <div className={styles.avatarWrapper}>
                   <Avatar
-                    src={member.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${member.email}`}
+                    src={member.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${member.id}`}
                     name={member.name}
                     alt={member.name}
                     size="xl"

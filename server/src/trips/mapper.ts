@@ -212,7 +212,7 @@ export function tripToApi(row: TripRow, permissions?: TripPermissions) {
     created_at: row.created_at,
     updated_at: row.updated_at,
     total_budget: Number(row.total_budget ?? 0),
-    currency: row.currency ?? "USD",
+    currency: row.currency ?? "BYN",
     workspace_mode: row.workspace_mode ?? "solo",
     group_status: row.group_status ?? "active",
     route: safeJSON(row.route_json, null),

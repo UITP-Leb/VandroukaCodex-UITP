@@ -5,10 +5,17 @@ import type { TripRow } from "../../db/types.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { assertTripMember, authorizeTrip } from "../access.js";
 import { touchTrip } from "../onboarding.js";
-import { loadBudgetSection } from "../sectionLoaders.js";
+import { loadBudgetForRole } from "../sectionLoaders.js";
 import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
 import { conversionStamp, convertCurrency } from "../../lib/currency.js";
+import { MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
+import {
+  budgetCurrencySchema,
+  changeBudgetCurrencyInTx,
+  exceedsBudgetCap,
+  recalculateBudgetCategoriesInTx,
+} from "../budgetCurrency.js";
 import {
   BudgetAllocationError,
   loadBudgetParticipantsInTx,
@@ -19,12 +26,13 @@ import {
 
 export const budgetRouter = Router({ mergeParams: true });
 
-const budgetCurrencySchema = z.enum(["BYN", "RUB", "USD", "EUR"]);
+/** Only keeps numbers sane; the real limit is the same sum in every currency, see exceedsBudgetCap. */
+const MAX_AMOUNT = 100_000_000;
 const splitPolicySchema = z.enum(["equal", "exact", "percentage", "individual"]);
 const allocationSchema = z.object({
   membership_id: z.string().min(1).optional(),
   membershipId: z.string().min(1).optional(),
-  amount: z.number().min(0).max(1_000_000).optional(),
+  amount: z.number().min(0).max(MAX_AMOUNT).optional(),
   percentage: z.number().min(0).max(100).optional(),
 }).refine((value) => Boolean(value.membership_id ?? value.membershipId), {
   message: "membershipId is required",
@@ -38,25 +46,10 @@ function sendBudgetError(res: Response, error: unknown) {
   return res.status(500).json({ error: "Failed to update budget", code: "BUDGET_UPDATE_FAILED" });
 }
 
-async function recalculateBudgetCategoriesInTx(client: DbClient, tripId: string): Promise<void> {
-  await client.query(
-    `INSERT INTO budget_categories (trip_id, id, limit_amount, spent_amount)
-     SELECT $1, e.category_id, 0, 0
-     FROM budget_expenses e
-     WHERE e.trip_id = $1
-     GROUP BY e.category_id
-     ON CONFLICT (trip_id, id) DO NOTHING`,
-    [tripId]
-  );
-  await client.query(
-    `UPDATE budget_categories c
-     SET spent_amount = COALESCE((
-       SELECT SUM(e.amount) FROM budget_expenses e
-       WHERE e.trip_id = c.trip_id AND e.category_id = c.id
-     ), 0)
-     WHERE c.trip_id = $1`,
-    [tripId]
-  );
+function assertWithinBudgetCap(amount: number, currency: string): void {
+  if (exceedsBudgetCap(amount, currency)) {
+    throw new BudgetAllocationError(400, "BUDGET_CAP_EXCEEDED", "Amount exceeds 1,000,000 BYN equivalent");
+  }
 }
 
 async function appendBudgetAudit(
@@ -110,51 +103,15 @@ budgetRouter.get("/", async (req: AuthedRequest, res) => {
   const tripId = req.params.tripId!;
   const authorization = await authorizeTrip(tripId, req.user!.sub, "budget:read");
   if (!authorization.ok) return res.status(authorization.status).json({ error: authorization.error, code: authorization.code });
-  const payload = await loadBudgetSection(tripId, req.user!.sub, authorization.access.trip);
-  if (authorization.access.role === "curator") {
-    const { currency, total_budget, total_spent, traveler_count, warnings, categories } = payload;
-    return res.json({ currency, total_budget, total_spent, traveler_count, warnings, categories, read_only: true });
-  }
-
-  // Return only the requesting participant's manual expenses and personal limits.
-  // The shared ledger remains intact in storage but is not exposed to other participants.
-  const personalRows = await query<{ total_limit: string; category_limits_json: Record<string, number> }>(
-    "SELECT total_limit, category_limits_json FROM trip_personal_budgets WHERE trip_id = $1 AND user_id = $2",
-    [tripId, req.user!.sub]
-  );
-  const saved = personalRows[0];
-  const ownExpenses = payload.expenses.filter((expense) =>
-    expense.paid_by === req.user!.sub && expense.sourceKind === "manual"
-  );
-  const total = ownExpenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const ownCategories = payload.categories.map((category) => ({
-    ...category,
-    limit: saved ? Number(saved.category_limits_json?.[category.id] ?? 0) : category.limit,
-    spent: ownExpenses.filter((expense) => expense.categoryId === category.id)
-      .reduce((sum, expense) => sum + expense.amount, 0),
-  }));
-  return res.json({
-    currency: payload.currency,
-    // Until a person saves limits of their own, the budget the trip was created with applies.
-    total_budget: saved ? Number(saved.total_limit) : payload.total_budget,
-    total_spent: total,
-    my_total: total,
-    traveler_count: 1,
-    warnings: [],
-    categories: ownCategories,
-    balances: [],
-    expenses: ownExpenses,
-    participant_totals: [],
-    view: "member",
-    can_edit_shared: false,
-  });
+  const { trip, role } = authorization.access;
+  return res.json(await loadBudgetForRole(tripId, req.user!.sub, trip, role));
 });
 
 const personalBudgetSchema = z.object({
-  total_budget: z.number().finite().min(0).max(1_000_000),
+  total_budget: z.number().finite().min(0).max(MAX_AMOUNT),
   categories: z.array(z.object({
     id: z.string().min(1).max(70),
-    limit: z.number().finite().min(0).max(1_000_000),
+    limit: z.number().finite().min(0).max(MAX_AMOUNT),
   })).max(30),
 });
 
@@ -169,6 +126,9 @@ budgetRouter.patch("/personal", async (req: AuthedRequest, res) => {
     return res.status(400).json({ error: "Duplicate category limits" });
   }
   try {
+    for (const amount of [total_budget, ...categories.map((category) => category.limit)]) {
+      assertWithinBudgetCap(amount, access.trip.currency);
+    }
     await query(
       `INSERT INTO trip_personal_budgets (trip_id, user_id, total_limit, category_limits_json)
        VALUES ($1, $2, $3, $4::jsonb)
@@ -183,14 +143,14 @@ budgetRouter.patch("/personal", async (req: AuthedRequest, res) => {
 });
 
 const budgetPatchSchema = z.object({
-  total_budget: z.number().min(0).max(100_000_000).optional(),
-  totalBudget: z.number().min(0).max(100_000_000).optional(),
+  total_budget: z.number().min(0).max(MAX_AMOUNT).optional(),
+  totalBudget: z.number().min(0).max(MAX_AMOUNT).optional(),
   currency: budgetCurrencySchema.optional(),
   categories: z
     .array(
       z.object({
         id: z.string(),
-        limit: z.number().min(0).max(100_000_000).optional(),
+        limit: z.number().min(0).max(MAX_AMOUNT).optional(),
         spent: z.number().optional(),
       })
     )
@@ -216,84 +176,15 @@ budgetRouter.patch("/", async (req: AuthedRequest, res) => {
       if (!current) throw new BudgetAllocationError(404, "TRIP_NOT_FOUND", "Trip not found");
       const currentCurrency = current.currency ?? "BYN";
       const nextCurrency = parsed.data.currency ?? currentCurrency;
-      if (typeof totalBudget === "number" && convertCurrency(totalBudget, nextCurrency, "BYN") > 1_000_000) {
-        throw new BudgetAllocationError(400, "BUDGET_CAP_EXCEEDED", "Budget exceeds 1,000,000 BYN equivalent");
-      }
+      if (typeof totalBudget === "number") assertWithinBudgetCap(totalBudget, nextCurrency);
 
       if (nextCurrency !== currentCurrency) {
-        const conversion = conversionStamp();
-        const expenses = await client.query<{ id: string; amount: string; currency: string | null }>(
-          "SELECT id, amount, currency FROM budget_expenses WHERE trip_id = $1 FOR UPDATE",
-          [tripId]
-        );
-        for (const expense of expenses.rows) {
-          const expenseCurrency = expense.currency || currentCurrency;
-          const nextAmount = convertCurrency(Number(expense.amount), expenseCurrency, nextCurrency);
-          await client.query(
-            `UPDATE budget_expenses
-             SET amount = $1, currency = $2, conversion_source = $6,
-                 conversion_date = $7, updated_by = $3,
-                 updated_at = now(), revision = revision + 1
-             WHERE id = $4 AND trip_id = $5`,
-            [nextAmount, nextCurrency, req.user!.sub, expense.id, tripId, conversion.source, conversion.date]
-          );
-          const allocations = await client.query<{ participant_user_id: string; amount: string }>(
-            "SELECT participant_user_id, amount FROM budget_expense_allocations WHERE expense_id = $1 FOR UPDATE",
-            [expense.id]
-          );
-          const convertedAllocations = allocations.rows.map((allocation) => ({
-            ...allocation,
-            amount: convertCurrency(Number(allocation.amount), expenseCurrency, nextCurrency),
-          }));
-          const allocationDifference = Math.round(
-            (nextAmount - convertedAllocations.reduce((sum, allocation) => sum + allocation.amount, 0)) * 100
-          ) / 100;
-          if (convertedAllocations[0] && allocationDifference !== 0) {
-            convertedAllocations[0].amount = Math.round(
-              (convertedAllocations[0].amount + allocationDifference) * 100
-            ) / 100;
-          }
-          for (const allocation of convertedAllocations) {
-            await client.query(
-              `UPDATE budget_expense_allocations SET amount = $1, updated_at = now()
-               WHERE expense_id = $2 AND participant_user_id = $3`,
-              [allocation.amount, expense.id, allocation.participant_user_id]
-            );
-          }
-        }
-        // Convert personal caps atomically when the organizer changes currency.
-        const personalRows = await client.query<{
-          user_id: string; total_limit: string; category_limits_json: Record<string, number>;
-        }>(
-          "SELECT user_id, total_limit, category_limits_json FROM trip_personal_budgets WHERE trip_id = $1 FOR UPDATE",
-          [tripId]
-        );
-        for (const personal of personalRows.rows) {
-          const nextCategories = Object.fromEntries(
-            Object.entries(personal.category_limits_json ?? {}).map(([id, limit]) => [
-              id, convertCurrency(Number(limit), currentCurrency, nextCurrency),
-            ])
-          );
-          await client.query(
-            `UPDATE trip_personal_budgets
-             SET total_limit = $1, category_limits_json = $2::jsonb, updated_at = NOW()
-             WHERE trip_id = $3 AND user_id = $4`,
-            [convertCurrency(Number(personal.total_limit), currentCurrency, nextCurrency),
-              JSON.stringify(nextCategories), tripId, personal.user_id]
-          );
-        }
-        if (!parsed.data.categories) {
-          const categories = await client.query<{ id: string; limit_amount: string }>(
-            "SELECT id, limit_amount FROM budget_categories WHERE trip_id = $1 FOR UPDATE",
-            [tripId]
-          );
-          for (const category of categories.rows) {
-            await client.query(
-              "UPDATE budget_categories SET limit_amount = $1 WHERE trip_id = $2 AND id = $3",
-              [convertCurrency(Number(category.limit_amount), currentCurrency, nextCurrency), tripId, category.id]
-            );
-          }
-        }
+        await changeBudgetCurrencyInTx(client, {
+          tripId,
+          from: currentCurrency,
+          to: nextCurrency,
+          actorUserId: req.user!.sub,
+        });
       }
 
       if (typeof totalBudget === "number" || parsed.data.currency) {
@@ -319,7 +210,7 @@ budgetRouter.patch("/", async (req: AuthedRequest, res) => {
           [tripId, category.id, category.limit ?? 0]
         );
       }
-      await recalculateBudgetCategoriesInTx(client, tripId);
+      await recalculateBudgetCategoriesInTx(client, tripId, nextCurrency);
       const refreshed = await client.query<TripRow>("SELECT * FROM trips WHERE id = $1", [tripId]);
       return refreshed.rows[0]!;
     });
@@ -331,10 +222,12 @@ budgetRouter.patch("/", async (req: AuthedRequest, res) => {
 });
 
 const expenseSchema = z.object({
+  /** Chosen by the client, so that a repeated request records one expense. */
+  id: z.string().uuid().optional(),
   category_id: z.string().optional(),
   categoryId: z.string().optional(),
-  title: z.string().min(1),
-  amount: z.number().positive().max(1_000_000),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  amount: z.number().positive().max(MAX_AMOUNT),
   currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
   paidBy: z.string().optional(),
@@ -360,6 +253,7 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
     return res.status(403).json({ error: "You may only record your own expenses", code: "BUDGET_PAYER_FORBIDDEN" });
   }
   try {
+    assertWithinBudgetCap(parsed.data.amount, currency);
     const created = await withTransaction(async (client) => {
       const participants = await loadBudgetParticipantsInTx(client, tripId, true);
       if (!participants.some((participant) => participant.userId === paidBy)) {
@@ -378,15 +272,16 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
       const allocationInput = undefined;
       const membershipIds = [own.membershipId];
       const splitPolicy: BudgetSplitPolicy = "individual";
-      const id = uuid();
+      const id = parsed.data.id ?? uuid();
       const conversion = conversionStamp();
-      await client.query(
+      const inserted = await client.query(
         `INSERT INTO budget_expenses (
            id, trip_id, category_id, title, amount, currency, paid_by,
            estimated, source, source_kind, split_policy, normalized_amount_byn,
            conversion_source, conversion_date, created_by, updated_by, revision
          ) VALUES ($1, $2, $3, $4, $5, $6, $7,
-                   false, 'manual', 'manual', $8, $9, $11, $12, $10, $10, 1)`,
+                   false, 'manual', 'manual', $8, $9, $11, $12, $10, $10, 1)
+         ON CONFLICT (id) DO NOTHING`,
         [
           id,
           tripId,
@@ -402,6 +297,14 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
           conversion.date,
         ]
       );
+      if (inserted.rowCount === 0) {
+        const recorded = await client.query<{ revision: number }>(
+          "SELECT revision FROM budget_expenses WHERE id = $1 AND trip_id = $2 AND created_by = $3",
+          [id, tripId, req.user!.sub]
+        );
+        if (!recorded.rows[0]) throw new BudgetAllocationError(409, "BUDGET_EXPENSE_ID_TAKEN", "Expense id is taken");
+        return { id, revision: recorded.rows[0].revision };
+      }
       const allocations = await replaceBudgetAllocationsInTx(client, {
         tripId,
         expenseId: id,
@@ -414,7 +317,7 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
         "UPDATE budget_expenses SET split_with = $1 WHERE id = $2 AND trip_id = $3",
         [allocations.map((allocation) => allocation.userId), id, tripId]
       );
-      await recalculateBudgetCategoriesInTx(client, tripId);
+      await recalculateBudgetCategoriesInTx(client, tripId, access.trip.currency);
       const row = { id, revision: 1, allocations };
       await appendBudgetAudit(client, {
         tripId,
@@ -436,8 +339,8 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
 
 const expensePatchSchema = z.object({
   revision: z.number().int().positive().optional(),
-  title: z.string().min(1).optional(),
-  amount: z.number().positive().max(1_000_000).optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH).optional(),
+  amount: z.number().positive().max(MAX_AMOUNT).optional(),
   currency: budgetCurrencySchema.optional(),
   category_id: z.string().optional(),
   categoryId: z.string().optional(),
@@ -503,6 +406,7 @@ budgetRouter.patch("/expenses/:expenseId", async (req: AuthedRequest, res) => {
 
       const amount = parsed.data.amount ?? Number(existing.amount);
       const currency = parsed.data.currency ?? existing.currency;
+      assertWithinBudgetCap(amount, currency);
       const own = participants.find((person) => person.userId === req.user!.sub);
       if (!own) throw new BudgetAllocationError(403, "BUDGET_OWN_EXPENSE_ONLY", "Not an active member");
       const requested = normalizedAllocations(parsed.data.allocations);
@@ -574,7 +478,7 @@ budgetRouter.patch("/expenses/:expenseId", async (req: AuthedRequest, res) => {
           existing.id,
         ]);
       }
-      await recalculateBudgetCategoriesInTx(client, tripId);
+      await recalculateBudgetCategoriesInTx(client, tripId, access.trip.currency);
       const snapshot = { id: existing.id, revision: result.rows[0].revision, allocations };
       await appendBudgetAudit(client, {
         tripId,
@@ -636,7 +540,7 @@ budgetRouter.delete("/expenses/:expenseId", async (req: AuthedRequest, res) => {
         snapshot: existing,
       });
       await client.query("DELETE FROM budget_expenses WHERE id = $1 AND trip_id = $2", [existing.id, tripId]);
-      await recalculateBudgetCategoriesInTx(client, tripId);
+      await recalculateBudgetCategoriesInTx(client, tripId, access.trip.currency);
     });
     await touchTrip(tripId);
     hub.broadcast(tripId, { type: "budget_updated" });
