@@ -3,6 +3,8 @@ import type { TravelRoute } from "../../lib/ai";
 import type { GroupMessage, LiveLocation, MemberPreferences, Trip, TripBooking, TripTask } from "../../types/trip";
 import type { TripCreationState } from "../../types/tripCreationState";
 
+export type TripSyncResult = "synced" | "missing" | "failed";
+
 export interface TripsState {
   trips: Trip[];
   activeTrip: string | null;
@@ -10,7 +12,8 @@ export interface TripsState {
 
   // Sync with backend
   fetchTrips: () => Promise<void>;
-  syncTrip: (tripId: string) => Promise<void>;
+  /** Loads one trip, also one the list has not brought yet. "missing": deleted or closed to this person. */
+  syncTrip: (tripId: string) => Promise<TripSyncResult>;
 
   setCreationState: (tripId: string, state: TripCreationState) => void;
   patchCreationState: (tripId: string, partial: Partial<TripCreationState>) => Promise<TripCreationState>;

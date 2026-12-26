@@ -1349,7 +1349,6 @@
     "tripCreated": "Trip created — tell AI Guide about it!",
     "tripDeleted": "Trip deleted",
     "nameUpdated": "Name updated",
-    "describeTrip": "Describe your current trip to AI Guide",
     "qrCodeSaved": "QR code saved"
   },
   "groupsMessenger": {
@@ -2475,6 +2474,12 @@
       "apply": "Apply"
     },
     "backToTrips": "All trips"
+    "unavailable": {
+      "missingTitle": "Trip not found",
+      "missingText": "It was deleted, or you do not have access to it.",
+      "failedTitle": "Could not open the trip",
+      "failedText": "Check your connection and try again."
+    },
   },
   "calendar": {
     "title": "Event Calendar",

@@ -43,12 +43,13 @@ function daysUntilDate(endDate?: string): number | null {
 
 export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListProps) {
   const { t } = useTranslation();
-  const { trips, activeTrip, setActiveTrip, createTrip, deleteTrip } = useTripsStore(
+  const { trips, activeTrip, setActiveTrip, createTrip, patchCreationState, deleteTrip } = useTripsStore(
     useShallow((s) => ({
       trips: s.trips,
       activeTrip: s.activeTrip,
       setActiveTrip: s.setActiveTrip,
       createTrip: s.createTrip,
+      patchCreationState: s.patchCreationState,
       deleteTrip: s.deleteTrip,
     }))
   );
@@ -96,14 +97,11 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
 
   const handleCreate = async () => {
     if (creating) return;
-    const currentTrip = trips.find((tr) => tr.id === activeTrip);
-    if (currentTrip && currentTrip.routePoints.length === 0 && currentTrip.aiMessages.length <= 1) {
-      showToast.info(t("componentExtra.describeTrip"));
-      return;
-    }
     setCreating(true);
     try {
       const id = await createTrip(t("groupsMessenger.newGroup"));
+      // A group made here never goes through the wizard: without the mark every list hides it as a draft.
+      await patchCreationState(id, { tripType: "friends", onboardingCompleted: true });
       setActiveTrip(id);
       onSelectTrip?.(id);
       showToast.success(t("groupsMessenger.groupCreated"));

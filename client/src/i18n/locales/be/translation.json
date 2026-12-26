@@ -1349,7 +1349,6 @@
     "tripCreated": "Паездка створана — апішыце яе AI-гіду!",
     "tripDeleted": "Паездка выдалена",
     "nameUpdated": "Назва абноўлена",
-    "describeTrip": "Апішыце бягучую паездку AI-гіду",
     "qrCodeSaved": "QR-код захаваны"
   },
   "groupsMessenger": {
@@ -2475,6 +2474,12 @@
       "apply": "Ужыць"
     },
     "backToTrips": "Усе паездкі"
+    "unavailable": {
+      "missingTitle": "Паездка не знойдзена",
+      "missingText": "Яе выдалілі або ў вас няма да яе доступу.",
+      "failedTitle": "Не ўдалося адкрыць паездку",
+      "failedText": "Праверце злучэнне і паспрабуйце яшчэ раз."
+    },
   },
   "calendar": {
     "title": "Каляндар падзей",

@@ -1,11 +1,16 @@
 "use client";
 
-import { ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { emitTripSync } from "@/lib/tripSyncBus";
 import { PageTransition } from "@/components/PageTransition";
 import { TripWorkspaceShell } from "@/components/trip-workspace/TripWorkspaceShell";
-import { ensureTripWorkspaceTripInStore } from "@/lib/ensureTripWorkspaceTrip";
+import { TripUnavailable } from "@/components/trip-workspace/TripUnavailable";
+import { tripSectionHref } from "@/components/trip-workspace/tripWorkspaceNavConfig";
+import { Loader } from "@/components/ui";
+import { DEFAULT_LOCALE, getLocaleFromPath, stripLocaleFromPath, withLocale } from "@/i18n/locales";
+import { activateWorkspaceTrip } from "@/lib/ensureTripWorkspaceTrip";
 import { useTripCreationState } from "@/hooks/useTripCreationState";
 import { useTripItinerarySync } from "@/hooks/useTripItinerarySync";
 import { useTripSync } from "@/hooks/useTripSync";
@@ -13,6 +18,8 @@ import { prefetchTripWorkspaceSections } from "@/lib/tripQueryKeys";
 import { ApiError } from "@/lib/apiClient";
 import { useTripsStore } from "@/store/tripsStore";
 import { useAuthStore } from "@/store/authStore";
+import { useSubscriptionStore } from "@/store/subscriptionStore";
+import { getFeatureAccess } from "@/types/subscription";
 
 export function TripWorkspaceLayoutClient({
   tripId,
@@ -24,34 +31,60 @@ export function TripWorkspaceLayoutClient({
   const queryClient = useQueryClient();
   const { isGuest, isAuthenticated, isHydrated } = useAuthStore();
 
+  const router = useRouter();
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
+  const hasTrip = Boolean(trip);
+  const [unavailable, setUnavailable] = useState<"missing" | "failed" | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  useTripCreationState(tripId);
-  useTripItinerarySync(tripId);
-  useTripSync(tripId);
+  // The sections wait for the trip itself: a link may lead to a deleted or a closed one.
+  const openTripId = hasTrip ? tripId : "";
+  useTripCreationState(openTripId);
+  useTripItinerarySync(openTripId);
+  useTripSync(openTripId);
 
   useLayoutEffect(() => {
-    ensureTripWorkspaceTripInStore(tripId);
-  }, [tripId]);
-
-  useEffect(() => {
-    ensureTripWorkspaceTripInStore(tripId);
-    const unsub = useTripsStore.persist.onFinishHydration(() => {
-      ensureTripWorkspaceTripInStore(tripId);
-    });
-    return unsub;
-  }, [tripId]);
-
-  useEffect(() => {
-    if (!trip) {
-      ensureTripWorkspaceTripInStore(tripId);
-    }
-  }, [trip, tripId]);
+    activateWorkspaceTrip(tripId);
+  }, [tripId, isGuest]);
 
   useEffect(() => {
     if (!isHydrated || isGuest || !isAuthenticated) return;
-    void useTripsStore.getState().syncTrip(tripId);
-  }, [tripId, isHydrated, isGuest, isAuthenticated]);
+    let left = false;
+    setUnavailable(null);
+    void useTripsStore.getState().syncTrip(tripId).then((result) => {
+      if (left || result === "synced" || useTripsStore.getState().getTripById(tripId)) return;
+      setUnavailable(result);
+    });
+    return () => {
+      left = true;
+    };
+  }, [tripId, isHydrated, isGuest, isAuthenticated, attempt]);
+
+  // A later refresh may find the trip gone. After deleting it here nothing is active any more:
+  // the page is already on the way to the list and needs no message.
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (hasTrip) wasOpenRef.current = true;
+    else if (wasOpenRef.current && useTripsStore.getState().activeTrip === tripId) setUnavailable("missing");
+  }, [hasTrip, tripId]);
+
+  // The chat is the first section and belongs to the paid plan. Without it a person who enters the
+  // trip starts on the route; the chat tab still explains the plan.
+  const isEnteringRef = useRef(true);
+  useEffect(() => {
+    if (!hasTrip || !isEnteringRef.current || !isHydrated || isGuest || !isAuthenticated) return;
+    isEnteringRef.current = false;
+    const opensChat = () => {
+      const path = stripLocaleFromPath(window.location.pathname).replace(/\/$/, "");
+      return path === tripSectionHref(tripId) && !window.location.search;
+    };
+    if (!opensChat()) return;
+    void useSubscriptionStore.getState().loadTripAccess(tripId).then((access) => {
+      if (getFeatureAccess(access.tier).canAccessGroupChat || !opensChat()) return;
+      const locale = getLocaleFromPath(window.location.pathname) ?? DEFAULT_LOCALE;
+      router.replace(withLocale(tripSectionHref(tripId, "route"), locale));
+    }).catch(() => undefined);
+  }, [hasTrip, isAuthenticated, isGuest, isHydrated, router, tripId]);
 
   // Emit trip:dates-changed when the date range mutates so calendar/budget refresh.
   const lastDatesRef = useRef<{ start?: string; end?: string }>({});
@@ -79,6 +112,11 @@ export function TripWorkspaceLayoutClient({
       console.warn("[trip workspace] prefetch failed:", error);
     });
   }, [tripId, isHydrated, isGuest, isAuthenticated, queryClient]);
+
+  if (!hasTrip) {
+    if (!unavailable) return <Loader fullPage />;
+    return <TripUnavailable reason={unavailable} onRetry={() => setAttempt((value) => value + 1)} />;
+  }
 
   return (
     <PageTransition fullscreen>

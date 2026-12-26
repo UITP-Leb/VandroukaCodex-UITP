@@ -1349,7 +1349,6 @@
     "tripCreated": "旅行已创建 — 告诉 AI 向导 你的旅行！",
     "tripDeleted": "旅行已删除",
     "nameUpdated": "名称已更新",
-    "describeTrip": "向 AI 向导 描述当前旅行",
     "qrCodeSaved": "二维码已保存"
   },
   "groupsMessenger": {
@@ -2475,6 +2474,12 @@
       "apply": "申请"
     },
     "backToTrips": "所有行程"
+    "unavailable": {
+      "missingTitle": "未找到该行程",
+      "missingText": "该行程已被删除，或您没有访问权限。",
+      "failedTitle": "无法打开行程",
+      "failedText": "请检查网络连接后重试。"
+    },
   },
   "calendar": {
     "title": "活动日历",

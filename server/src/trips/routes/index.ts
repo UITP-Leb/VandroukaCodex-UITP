@@ -228,14 +228,17 @@ tripsRouter.post("/", async (req: AuthedRequest, res) => {
     const { name, description = "" } = parsed.data;
     const userId = req.user!.sub;
 
-    let id = parsed.data.id?.trim() || uuid();
+    const id = parsed.data.id?.trim() || uuid();
     const taken = await queryOne<{ owner_id: string }>(
       "SELECT owner_id FROM trips WHERE id = $1",
       [id]
     );
-    if (taken && taken.owner_id !== userId) id = uuid();
+    // Saving under another id would leave the caller with an empty trip nobody asked for.
+    if (taken && taken.owner_id !== userId) {
+      return res.status(409).json({ error: "This trip id is already in use", code: "TRIP_ID_TAKEN" });
+    }
 
-    if (taken && taken.owner_id === userId) {
+    if (taken) {
       const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
       if (!trip) return res.status(404).json({ error: "Trip not found" });
       const access = await assertTripMember(trip.id, userId);
