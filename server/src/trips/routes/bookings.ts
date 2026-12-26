@@ -8,6 +8,7 @@ import { safeJSON } from "../mapper.js";
 import { loadBookingsSection } from "../sectionLoaders.js";
 import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
+import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
 import {
   removeBookingBudgetExpense,
@@ -67,8 +68,8 @@ bookingsRouter.get("/", async (req: AuthedRequest, res) => {
 const bookingCreateSchema = z.object({
   type: z.enum(["ticket", "hotel", "transfer", "activity", "food", "other"]),
   category: z.string(),
-  title: z.string().min(1),
-  description: z.string().optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
   amount: z.number().finite().min(0).max(1_000_000),
   currency: z.string().optional(),
   paid_by: z.string().optional(),
@@ -190,8 +191,8 @@ const bookingPatchSchema = z.object({
   status: z.enum(["pending", "confirmed", "cancelled"]).optional(),
   type: z.enum(["ticket", "hotel", "transfer", "activity", "food", "other"]).optional(),
   category: z.string().optional(),
-  title: z.string().min(1).optional(),
-  description: z.string().optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH).optional(),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
   amount: z.number().finite().min(0).max(1_000_000).optional(),
   currency: z.string().optional(),
   paid_by: z.string().optional(),
