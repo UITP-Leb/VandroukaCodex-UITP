@@ -9,6 +9,7 @@ import { ensureTripWorkspaceTripInStore } from "@/lib/ensureTripWorkspaceTrip";
 import { useFinishListedDraft } from "@/hooks/useFinishListedDraft";
 import { useTripCreationState } from "@/hooks/useTripCreationState";
 import { useTripItinerarySync } from "@/hooks/useTripItinerarySync";
+import { useTripRealtime } from "@/hooks/useTripRealtime";
 import { useTripSync } from "@/hooks/useTripSync";
 import { prefetchTripWorkspaceSections } from "@/lib/tripQueryKeys";
 import { ApiError } from "@/lib/apiClient";
@@ -31,6 +32,7 @@ export function TripWorkspaceLayoutClient({
   useFinishListedDraft(tripId);
   useTripItinerarySync(tripId);
   useTripSync(tripId);
+  useTripRealtime(tripId);
 
   useLayoutEffect(() => {
     ensureTripWorkspaceTripInStore(tripId);

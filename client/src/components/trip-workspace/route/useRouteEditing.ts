@@ -1,9 +1,10 @@
 /** Changes the visitor makes to a saved route: order, transport, times and stops. */
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { removeLocationSelection, saveTripRoute, updateLocationSelection } from "@/hooks/useTripWorkspaceSections";
 import { catalogCleanName } from "@/lib/catalogLocations";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { saveOwnChoice } from "@/lib/ownPlaceChoice";
+import { requireStop, saveRouteEdit } from "@/lib/routeEdits";
 import {
   ORIGIN_STOP_ID,
   computeLegMetrics,
@@ -15,7 +16,7 @@ import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { showToast } from "@/lib/toast";
 import { estimateTransportMetrics } from "@/lib/transportEstimator";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
-import { getLegModeOptions, type RouteLegMode, type RouteStop } from "@/types/tripRoute";
+import { getLegModeOptions, type RouteLeg, type RouteLegMode, type RouteStop } from "@/types/tripRoute";
 import {
   ownChoiceRemoval,
   rebuildLegsForStops,
@@ -28,13 +29,21 @@ export function useRouteEditing(route: TripRouteData) {
   const { t, i18n } = useTranslation();
   const {
     tripId, trip, isGuest, currentMembershipId, tripLocations, refetch, refetchLocations,
-    stops, setStops, legs, setLegs, displayLegs, setDisplayLegs, stopTimes, setStopTimes,
+    loadedRoute, stops, setStops, legs, setLegs, displayLegs, setDisplayLegs, stopTimes, setStopTimes,
   } = route;
   const [reorderingStops, setReorderingStops] = useState(false);
   const [legPickerIndex, setLegPickerIndex] = useState<number | null>(null);
   const [updatingLegMode, setUpdatingLegMode] = useState(false);
   const [editTimeStop, setEditTimeStop] = useState<RouteStop | null>(null);
   const [draftTime, setDraftTime] = useState("");
+
+  const linkStops = useCallback(async (nextStops: RouteStop[], currentLegs: RouteLeg[]) => {
+    const nextLegs = rebuildLegsForStops(nextStops, currentLegs);
+    return {
+      stops: nextStops,
+      legs: await enrichRouteLegsWithRouting(nextStops, nextLegs, i18n.language).catch(() => nextLegs),
+    };
+  }, [i18n.language]);
 
   const persistReorderedStops = useCallback(async (activeId: string, overId: string) => {
     if (reorderingStops) return;
@@ -51,14 +60,21 @@ export function useRouteEditing(route: TripRouteData) {
     setStopTimes(Object.fromEntries(nextStops.map((stop) => [stop.id, stop.time])));
 
     try {
-      const nextLegs = await enrichRouteLegsWithRouting(nextStops, rebuiltLegs, i18n.language).catch(() => rebuiltLegs);
+      const { legs: nextLegs } = await linkStops(nextStops, legs);
       setLegs(nextLegs);
       setDisplayLegs(nextLegs);
       if (!isGuest) {
         await ensureTripOnServer(tripId);
         // Direct route write is canonical: the server rebuilds calendar in the
         // same transaction and broadcasts route/calendar update events.
-        await saveTripRoute(tripId, { stops: nextStops, legs: nextLegs });
+        await saveRouteEdit(tripId, loadedRoute, (current) => {
+          requireStop(current, activeId);
+          requireStop(current, overId);
+          return linkStops(
+            reorderStopsIntoExistingSchedule(current.stops, activeId, overId) ?? current.stops,
+            current.legs
+          );
+        });
         dispatchItineraryUpdated(tripId);
         await Promise.all([refetch(), refetchLocations()]);
       }
@@ -69,11 +85,12 @@ export function useRouteEditing(route: TripRouteData) {
       setDisplayLegs(previousLegs);
       setStopTimes(Object.fromEntries(previousStops.map((stop) => [stop.id, stop.time])));
       showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.orderSaveError"));
+      if (!isGuest) void refetch();
     } finally {
       setReorderingStops(false);
     }
   }, [
-    i18n.language, isGuest, legs, refetch, refetchLocations, reorderingStops,
+    isGuest, legs, linkStops, loadedRoute, refetch, refetchLocations, reorderingStops,
     setDisplayLegs, setLegs, setStopTimes, setStops, stops, t, tripId,
   ]);
 
@@ -114,8 +131,9 @@ export function useRouteEditing(route: TripRouteData) {
         mode,
         i18n.language
       );
-      const nextLegs = legs.map((item, itemIndex) =>
-        itemIndex === index
+      const isEdited = (item: RouteLeg) => item.fromStopId === fromStop.id && item.toStopId === toStop.id;
+      const withMode = (items: RouteLeg[]) => items.map((item) =>
+        isEdited(item)
           ? {
               ...item,
               mode,
@@ -126,6 +144,7 @@ export function useRouteEditing(route: TripRouteData) {
             }
           : item
       );
+      const nextLegs = withMode(legs);
 
       setLegs(nextLegs);
       setDisplayLegs(nextLegs);
@@ -133,7 +152,10 @@ export function useRouteEditing(route: TripRouteData) {
 
       if (!isGuest) {
         await ensureTripOnServer(tripId);
-        await saveTripRoute(tripId, { stops, legs: nextLegs });
+        await saveRouteEdit(tripId, loadedRoute, (current) => {
+          if (!current.legs.some(isEdited)) throw new Error("ROUTE_LEG_GONE");
+          return { stops: current.stops, legs: withMode(current.legs) };
+        });
         dispatchItineraryUpdated(tripId);
         await refetch();
       }
@@ -142,6 +164,7 @@ export function useRouteEditing(route: TripRouteData) {
       setLegs(legs);
       setDisplayLegs(displayLegs);
       showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.transportUpdateError"));
+      if (!isGuest) void refetch();
     } finally {
       setUpdatingLegMode(false);
     }
@@ -178,10 +201,10 @@ export function useRouteEditing(route: TripRouteData) {
 
     const previousStops = stops;
     const previousTime = stopTimes[editTimeStop.id] ?? editTimeStop.time;
-    const nextStops = stops.map((stop) =>
+    const withTime = (items: RouteStop[]) => items.map((stop) =>
       stop.id === editTimeStop.id ? { ...stop, time: normalized } : stop
     );
-    setStops(nextStops);
+    setStops(withTime(stops));
     setStopTimes((prev) => ({ ...prev, [editTimeStop.id]: normalized }));
     setEditTimeStop(null);
 
@@ -192,7 +215,10 @@ export function useRouteEditing(route: TripRouteData) {
 
     try {
       await ensureTripOnServer(tripId);
-      await saveTripRoute(tripId, { stops: nextStops, legs });
+      await saveRouteEdit(tripId, loadedRoute, (current) => {
+        requireStop(current, editTimeStop.id);
+        return { stops: withTime(current.stops), legs: current.legs };
+      });
       dispatchItineraryUpdated(tripId);
       void refetch();
       showToast.success(t("tripWorkspace.route.timeSaved"));
@@ -200,6 +226,7 @@ export function useRouteEditing(route: TripRouteData) {
       setStops(previousStops);
       setStopTimes((prev) => ({ ...prev, [editTimeStop.id]: previousTime }));
       showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.timeSaveError"));
+      void refetch();
     }
   };
 
@@ -237,14 +264,7 @@ export function useRouteEditing(route: TripRouteData) {
           }
 
           await ensureTripOnServer(tripId);
-          if (removal.remaining.length === 0) {
-            await removeLocationSelection(tripId, selection.selectionId, selection.revision);
-          } else {
-            await updateLocationSelection(tripId, selection.selectionId, {
-              revision: selection.revision,
-              assignedMembershipIds: removal.remaining,
-            });
-          }
+          await saveOwnChoice({ tripId, placeId: catalogId, membershipId: currentMembershipId, selection, trip }, false);
           dispatchItineraryUpdated(tripId);
           await refetch();
           await refetchLocations();
@@ -252,35 +272,41 @@ export function useRouteEditing(route: TripRouteData) {
         showToast.info(t("tripWorkspace.route.stopRemoved", { name: stop.name }));
       } catch {
         showToast.error(t("tripWorkspace.route.removeStopError"));
+        if (!isGuest) void Promise.all([refetch(), refetchLocations()]);
       }
       return;
     }
 
-    if (stop.type === "attraction") {
+    if (stop.type === "attraction" && !isGuest && !tripLocations) {
+      // Without the list of chosen places nobody knows whether others have chosen this one.
       showToast.error(t("tripWorkspace.route.removeStopError"));
+      void refetchLocations();
       return;
     }
 
-    // Service/custom rows are route-level choices. Removing them must not mutate
-    // the canonical catalog selection set; persist the remaining route directly.
-    const nextStops = stops.filter((item) => item.id !== stop.id);
-    const rebuiltLegs = rebuildLegsForStops(nextStops, legs);
+    // Service/custom rows and places of old trips that nobody has chosen exist only in the
+    // route. Removing them must not mutate the canonical catalog selection set; persist the
+    // remaining route directly.
+    const withoutStop = (items: RouteStop[]) => items.filter((item) => item.id !== stop.id);
 
     try {
-      const nextLegs = await enrichRouteLegsWithRouting(nextStops, rebuiltLegs, i18n.language).catch(() => rebuiltLegs);
-      setStops(nextStops);
-      setLegs(nextLegs);
-      setDisplayLegs(nextLegs);
+      const next = await linkStops(withoutStop(stops), legs);
+      setStops(next.stops);
+      setLegs(next.legs);
+      setDisplayLegs(next.legs);
       if (!isGuest) {
         await ensureTripOnServer(tripId);
-        await saveTripRoute(tripId, { stops: nextStops, legs: nextLegs });
+        await saveRouteEdit(tripId, loadedRoute, (current) => linkStops(withoutStop(current.stops), current.legs));
         dispatchItineraryUpdated(tripId);
         await refetch();
       }
       showToast.info(t("tripWorkspace.route.stopRemoved", { name: stop.name }));
     } catch {
-      await refetch();
+      setStops(stops);
+      setLegs(legs);
+      setDisplayLegs(displayLegs);
       showToast.error(t("tripWorkspace.route.removeStopError"));
+      if (!isGuest) void refetch();
     }
   };
 

@@ -64,15 +64,11 @@ creationRouter.put("/", async (req: AuthedRequest, res) => {
     return saveFailed(res, error);
   }
   await touchTrip(tripId);
-  hub.broadcast(
-    tripId,
-    {
-      type: "creation_state_updated",
-      creationState: saved,
-      updatedBy: req.user!.sub,
-    },
-    { exceptUser: req.user!.sub }
-  );
+  hub.broadcast(tripId, {
+    type: "creation_state_updated",
+    creationState: saved,
+    updatedBy: req.user!.sub,
+  });
   res.json(saved);
 });
 
@@ -93,14 +89,10 @@ creationRouter.patch("/", async (req: AuthedRequest, res) => {
     return saveFailed(res, error);
   }
   await touchTrip(tripId);
-  hub.broadcast(
-    tripId,
-    {
-      type: "creation_state_updated",
-      creationState: saved,
-      updatedBy: req.user!.sub,
-    },
-    { exceptUser: req.user!.sub }
-  );
+  hub.broadcast(tripId, {
+    type: "creation_state_updated",
+    creationState: saved,
+    updatedBy: req.user!.sub,
+  });
   res.json(saved);
 });

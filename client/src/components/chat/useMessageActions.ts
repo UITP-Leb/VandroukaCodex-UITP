@@ -5,7 +5,7 @@ import { showToast } from "../../lib/toast";
 import { useTripsStore, type GroupMessage } from "../../store/tripsStore";
 import type { GroupChatRoom } from "./useGroupChatRoom";
 
-export function useMessageActions(room: GroupChatRoom) {
+export function useMessageActions(room: GroupChatRoom, cancelReply: () => void) {
   const { t } = useTranslation();
   const { trip, messages, currentUserId, localOnly, connection } = room;
   const updateGroupMessage = useTripsStore((state) => state.updateGroupMessage);
@@ -86,6 +86,8 @@ export function useMessageActions(room: GroupChatRoom) {
   };
 
   const startEditMessage = (message: GroupMessage) => {
+    // Otherwise the next message would go out as an answer to the one chosen before.
+    cancelReply();
     setEditingMessage(message);
     setEditDraft(message.text);
   };

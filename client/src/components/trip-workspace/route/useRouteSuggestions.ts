@@ -1,7 +1,7 @@
 /** Places and events near the route: finding, adding and dismissing them. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addLocationSelection, saveTripRoute } from "@/hooks/useTripWorkspaceSections";
+import { addLocationSelection } from "@/hooks/useTripWorkspaceSections";
 import { allEvents } from "@/landing/data/eventsData";
 import { useCmsEvents } from "@/landing/lib/cmsContent";
 import { eventRouteSlot } from "@/lib/calendarEventRoute";
@@ -13,11 +13,12 @@ import {
   type RouteNearbySuggestion,
 } from "@/lib/routeNearbySuggestions";
 import { routeSaveErrorText } from "@/lib/routePointLimit";
+import { saveRouteEdit } from "@/lib/routeEdits";
 import { showToast } from "@/lib/toast";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { emitTripSync } from "@/lib/tripSyncBus";
 import { useTripsStore } from "@/store/tripsStore";
-import type { RouteStop } from "@/types/tripRoute";
+import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 import { normalizeTripGoals, placeIdsInRoute, rebuildLegsForStops, suggestionInsertionPlacement } from "./routeEditing";
 import type { TripRouteData } from "./useTripRouteData";
 
@@ -25,7 +26,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
   const { t, i18n } = useTranslation();
   const {
     tripId, trip, isGuest, currentMembershipId, tripLocations, refetch, refetchLocations,
-    stops, setStops, legs, setLegs, setDisplayLegs,
+    loadedRoute, stops, setStops, legs, setLegs, setDisplayLegs,
   } = route;
   const [routeSegments, setRouteSegments] = useState<RouteCorridorSegment[]>([]);
   const [nearbySuggestions, setNearbySuggestions] = useState<RouteNearbySuggestion[]>([]);
@@ -202,29 +203,37 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
           return Date.UTC(y!, m! - 1, d!);
         };
         const day = Math.max(1, Math.round((dayNumber(date) - dayNumber(tripStart)) / 86400000) + 1);
-        const slot = eventRouteSlot(stops, day, suggestion.eventTime, placement.stopIndex);
-        const newStop: RouteStop = {
-          id: `route-event-${suggestion.id}`,
-          type: "custom",
-          day,
-          time: slot.time,
-          name: suggestion.name,
-          description: suggestion.description,
-          coordinates: suggestion.coordinates,
-          image: suggestion.image,
-          tags: [{ id: `route-event:${suggestion.id}`, labelKey: "tripWorkspace.calendar.types.activity" }],
-          source: "user-choice",
+        const eventTag = `route-event:${suggestion.id}`;
+        const withEvent = (current: { stops: RouteStop[]; legs: RouteLeg[] }) => {
+          if (current.stops.some((stop) => stop.tags?.some((tag) => tag?.id === eventTag))) {
+            throw new Error("EVENT_ALREADY_ADDED");
+          }
+          const nearest = suggestionInsertionPlacement(current.stops, suggestion).stopIndex;
+          const slot = eventRouteSlot(current.stops, day, suggestion.eventTime, nearest);
+          const newStop: RouteStop = {
+            id: `route-event-${suggestion.id}`,
+            type: "custom",
+            day,
+            time: slot.time,
+            name: suggestion.name,
+            description: suggestion.description,
+            coordinates: suggestion.coordinates,
+            image: suggestion.image,
+            tags: [{ id: eventTag, labelKey: "tripWorkspace.calendar.types.activity" }],
+            source: "user-choice",
+          };
+          const nextStops = [...current.stops.slice(0, slot.index), newStop, ...current.stops.slice(slot.index)];
+          return { stops: nextStops, legs: rebuildLegsForStops(nextStops, current.legs) };
         };
         if (excludedSuggestionIds.includes(suggestion.id)) throw new Error("EVENT_ALREADY_ADDED");
-        const nextStops = [...stops.slice(0, slot.index), newStop, ...stops.slice(slot.index)];
-        const nextLegs = rebuildLegsForStops(nextStops, legs);
         if (isGuest) {
-          setStops(nextStops);
-          setLegs(nextLegs);
-          setDisplayLegs(nextLegs);
+          const next = withEvent({ stops, legs });
+          setStops(next.stops);
+          setLegs(next.legs);
+          setDisplayLegs(next.legs);
         } else {
           await ensureTripOnServer(tripId);
-          await saveTripRoute(tripId, { stops: nextStops, legs: nextLegs });
+          await saveRouteEdit(tripId, loadedRoute, withEvent);
           dispatchItineraryUpdated(tripId);
           await refetch();
         }
@@ -281,6 +290,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
       showToast.success(t("tripWorkspace.route.nearbySuggestion.added", { name: suggestion.name }));
     } catch (error) {
       showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.nearbySuggestion.addError"));
+      if (!isGuest) void Promise.all([refetch(), refetchLocations()]);
     } finally {
       setSuggestionBusyId(null);
     }
@@ -289,6 +299,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
     excludedSuggestionIds,
     isGuest,
     legs,
+    loadedRoute,
     refetch,
     refetchLocations,
     setDisplayLegs,

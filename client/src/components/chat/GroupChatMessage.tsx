@@ -255,7 +255,7 @@ function PersonMessage({
             <div className={styles.aiAvatar}>{alesyaBranding ? <Sparkles size={16} /> : <Bot size={16} />}</div>
           ) : (
             <Avatar
-              src={message.userAvatar ?? participant?.avatar}
+              src={participant ? participant.avatar : message.userAvatar}
               name={participantName}
               size="sm"
               presence={onlineUsers.some((onlineUser) => onlineUser.userId === message.userId) ? "online" : null}
@@ -397,7 +397,7 @@ function PersonMessage({
         </div>
         {isOwn && (
           <Avatar
-            src={message.userAvatar ?? participant?.avatar}
+            src={participant ? participant.avatar : message.userAvatar}
             name={participantName}
             size="sm"
             className={styles.avatar}
