@@ -682,7 +682,8 @@ function PersonalSessionPageView({
   }, [router]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    // Without a session nobody can say whether the link is valid: the visitor signs in first.
+    if (typeof window === "undefined" || !isAuthenticated) return;
     const params = new URLSearchParams(window.location.search);
     const invite = params.get("invite");
     if (!invite) {
@@ -702,7 +703,7 @@ function PersonalSessionPageView({
       setInviteStatus(t("personal.friends.inviteInvalidOrExpired"));
       clearFriendInviteQuery();
     });
-  }, [clearFriendInviteQuery, previewInvite, t]);
+  }, [clearFriendInviteQuery, isAuthenticated, previewInvite, t]);
 
   const visibleFriendRequests = useMemo(() => {
     if (!linkInviteRequest) return incomingRequests;
