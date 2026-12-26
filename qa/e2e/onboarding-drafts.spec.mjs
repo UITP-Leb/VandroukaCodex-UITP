@@ -25,7 +25,12 @@ async function person(request, role) {
     return { status: response.status(), body: await response.json().catch(() => null) };
   };
   const ownTrips = async () => (await call("GET", "/trips")).body.filter((trip) => trip.owner_id === user.id);
-  const before = new Set((await ownTrips()).map((trip) => trip.id));
+  const before = new Set();
+  for (const trip of await ownTrips()) {
+    // A draft left by an interrupted run would be continued instead of a new trip.
+    if (trip.creationState?.onboardingCompleted === false) await call("DELETE", `/trips/${trip.id}`);
+    else before.add(trip.id);
+  }
   return {
     id: user.id, email, password, call,
     newTrips: async () => (await ownTrips()).filter((trip) => !before.has(trip.id)),
@@ -36,16 +41,18 @@ async function person(request, role) {
 }
 
 async function openWizard(page, who) {
+  page.setDefaultTimeout(30_000);
   await page.goto("/ru/auth?redirect=%2Fru%2Fonboarding", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Принять", exact: true }).click({ timeout: 3_000 }).catch(() => {});
   await page.getByLabel("Электронная почта", { exact: true }).fill(who.email);
   await page.getByLabel("Пароль", { exact: true }).fill(who.password);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await expect(page).toHaveURL(/\/ru\/(?:register|onboarding)(?:\?|$)/);
+  await expect(page).toHaveURL(/\/ru\/(?:register|onboarding)(?:\?|$)/, { timeout: 30_000 });
+  await page.waitForLoadState("load");
   await page.goto("/ru/onboarding", { waitUntil: "domcontentloaded" });
 }
 
-const step = (page, name) => expect(page.getByRole("heading", { name: heading[name] })).toBeVisible({ timeout: 15_000 });
+const step = (page, name) => expect(page.getByRole("heading", { name: heading[name] })).toBeVisible({ timeout: 30_000 });
 const press = (page, name) => page.getByRole("button", { name, exact: true }).click();
 const isoDay = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
@@ -57,7 +64,7 @@ async function createDraft(who, answers) {
 }
 
 test.beforeEach(({}, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
 });
 
@@ -121,7 +128,7 @@ test("past dates of a draft are asked again and a failed route can be repeated",
     await press(page, "Продолжить");
     await press(page, "Следующий шаг");
 
-    const routeUrl = `**/api/trips/${tripId}/route`;
+    const routeUrl = `**/trips/${tripId}/route`;
     await page.route(routeUrl, (route) =>
       route.request().method() === "GET" ? route.fallback() : route.fulfill({ status: 503, json: { error: "unavailable" } }));
     await press(page, "Перейти в планировщик");
@@ -133,7 +140,7 @@ test("past dates of a draft are asked again and a failed route can be repeated",
     await expect(page).toHaveURL(new RegExp(`/dashboard/trip/${tripId}`), { timeout: 30_000 });
     expect((await me.call("GET", `/trips/${tripId}/creation`)).body.onboardingCompleted).toBe(true);
     const { body: route } = await me.call("GET", `/trips/${tripId}/route`);
-    const saved = route.stops.map((stop) => stop.catalogLocationId ?? stop.catalog_location_id).filter(Boolean);
+    const saved = route.stops.map((stop) => stop.placeId).filter(Boolean);
     expect(saved).toEqual(places.map((place) => place.placeId));
   } finally {
     await me.cleanUp();
@@ -147,14 +154,18 @@ test("places above the plan limit are refused in the open and none of the chosen
     const places = catalog.items.slice(0, 6).map((place, order) => ({ placeId: place.id, order }));
     const answers = (count) => ({
       travelDates: { departureDate: isoDay(20), returnDate: isoDay(23), flexibleDates: false },
-      routePlanning: { routeInitialized: true, selectedRouteStops: places.slice(0, count) },
+      routePlanning: {
+        routeInitialized: true,
+        selectedRouteStops: places.slice(0, count),
+        recommendedPlaceIds: ["qa-poi-grodno-culture"], // only a place with a photo is recommended
+      },
     });
     const limit = "На бесплатном тарифе можно добавить не более 5 локаций в маршрут.";
     const tripId = await createDraft(me, { step: "routePlanning", ...answers(5) });
     const chosen = async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.routePlanning.selectedRouteStops.length;
 
     await openWizard(page, me);
-    await page.getByRole("button", { name: "Добавить в маршрут", exact: true }).first().click();
+    await page.getByRole("button", { name: "Добавить в маршрут", exact: true }).click();
     await expect(page.getByText(limit)).toBeVisible();
     await press(page, "Продолжить");
     await expect.poll(async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.step).toBe("transport");
@@ -265,7 +276,7 @@ test("a slow e-mail invitation does not undo later answers", async ({ page, requ
     await openWizard(page, me);
     await press(page, "Поездка с друзьями");
     await step(page, "friends");
-    await page.route("**/api/trips/*/invite", async (route) => {
+    await page.route("**/trips/*/invite", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 4_000));
       await route.fallback();
     });

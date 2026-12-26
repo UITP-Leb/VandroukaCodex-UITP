@@ -451,12 +451,12 @@ export function OnboardingFlow() {
       if (draft) {
         const { travelDates, step } = draft.state;
         // A trip that waited too long would end up in the past.
-        const mustChooseDates = STEP_MAP[step].num > STEP_MAP.dates.num && !isTravelDateRangeValid(travelDates);
-        const restored = mustChooseDates ? { ...draft.state, step: "dates" as const } : draft.state;
+        const needsDates = STEP_MAP[step].num >= STEP_MAP.dates.num && !isTravelDateRangeValid(travelDates);
+        const restored = needsDates ? { ...draft.state, step: "dates" as const } : draft.state;
         draftTripIdRef.current = draft.tripId;
         setDraftTripId(draft.tripId);
         setState(restored);
-        setAreDatesPassed(mustChooseDates);
+        setAreDatesPassed(needsDates && Boolean(travelDates.departureDate ?? travelDates.startDate));
         if (draft.isSaved) lastSavedStateRef.current = JSON.stringify(draft.state);
         if (draft.trip) rememberInvited(draft.trip);
       }
