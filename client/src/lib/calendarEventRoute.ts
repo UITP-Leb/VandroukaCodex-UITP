@@ -1,8 +1,7 @@
 import type { AppEvent } from "@/landing/data/eventsData";
-import { api } from "@/lib/apiClient";
-import { saveTripRoute } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
 import { defaultLegMode } from "@/lib/routeLegRouting";
+import { saveRouteEdit } from "@/lib/routeEdits";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { useTripsStore } from "@/store/tripsStore";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
@@ -69,39 +68,40 @@ export async function addCalendarEventToTrip(event: AppEvent, tripId: string): P
   };
   const day = Math.max(1, Math.round((dayNumber(date) - dayNumber(tripStart)) / 86400000) + 1);
   await ensureTripOnServer(tripId);
-  const route = await api.get<{ stops: RouteStop[]; legs: RouteLeg[] }>(`/trips/${tripId}/route`);
-  const stops = route.stops ?? [];
-  if (stops.some((stop) => (stop.tags ?? []).some((tag) => tag?.id === `route-event:${event.id}`))) {
-    throw new Error("EVENT_ALREADY_ADDED");
-  }
-  const { index, time } = eventRouteSlot(stops, day, event.eventTime);
-  const stop: RouteStop = {
-    id: `route-event-${event.id}`,
-    type: "custom",
-    day,
-    time,
-    name: event.title,
-    description: event.description,
-    image: event.image,
-    coordinates: [Number(event.latitude), Number(event.longitude)],
-    tags: [{ id: `route-event:${event.id}`, labelKey: "tripWorkspace.calendar.types.activity" }],
-    source: "user-choice",
-  };
-  const nextStops = [...stops.slice(0, index), stop, ...stops.slice(index)];
-  const byPair = new Map((route.legs ?? []).map((leg) => [`${leg.fromStopId}:${leg.toStopId}`, leg]));
-  const preferredTransport = trip?.creationState?.transport?.preferredTransport;
-  const nextLegs: RouteLeg[] = nextStops.slice(0, -1).map((current, i) => {
-    const next = nextStops[i + 1]!;
-    return byPair.get(`${current.id}:${next.id}`) ?? {
-      id: `event-leg-${current.id}-${next.id}`,
-      fromStopId: current.id,
-      toStopId: next.id,
-      mode: defaultLegMode(current.coordinates, next.coordinates, preferredTransport),
-      duration: "—",
-      distance: "—",
+  await saveRouteEdit(tripId, null, (route) => {
+    const stops = route.stops ?? [];
+    if (stops.some((stop) => (stop.tags ?? []).some((tag) => tag?.id === `route-event:${event.id}`))) {
+      throw new Error("EVENT_ALREADY_ADDED");
+    }
+    const { index, time } = eventRouteSlot(stops, day, event.eventTime);
+    const stop: RouteStop = {
+      id: `route-event-${event.id}`,
+      type: "custom",
+      day,
+      time,
+      name: event.title,
+      description: event.description,
+      image: event.image,
+      coordinates: [Number(event.latitude), Number(event.longitude)],
+      tags: [{ id: `route-event:${event.id}`, labelKey: "tripWorkspace.calendar.types.activity" }],
+      source: "user-choice",
     };
+    const nextStops = [...stops.slice(0, index), stop, ...stops.slice(index)];
+    const byPair = new Map((route.legs ?? []).map((leg) => [`${leg.fromStopId}:${leg.toStopId}`, leg]));
+    const preferredTransport = trip?.creationState?.transport?.preferredTransport;
+    const nextLegs: RouteLeg[] = nextStops.slice(0, -1).map((current, i) => {
+      const next = nextStops[i + 1]!;
+      return byPair.get(`${current.id}:${next.id}`) ?? {
+        id: `event-leg-${current.id}-${next.id}`,
+        fromStopId: current.id,
+        toStopId: next.id,
+        mode: defaultLegMode(current.coordinates, next.coordinates, preferredTransport),
+        duration: "—",
+        distance: "—",
+      };
+    });
+    return { stops: nextStops, legs: nextLegs };
   });
-  await saveTripRoute(tripId, { stops: nextStops, legs: nextLegs });
   dispatchItineraryUpdated(tripId);
   await useTripsStore.getState().syncTrip(tripId).catch(() => undefined);
 }

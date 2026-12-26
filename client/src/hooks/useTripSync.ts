@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTripsStore } from "@/store/tripsStore";
 import { onTripSyncMany } from "@/lib/tripSyncBus";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { tripQueryKeys } from "@/lib/tripQueryKeys";
 
 function invalidateTripSections(
-  invalidate: (options: { queryKey: readonly unknown[]; exact?: boolean }) => Promise<void>,
+  invalidate: QueryClient["invalidateQueries"],
   tripId: string,
   sections: Array<"route" | "budget" | "calendar" | "bookings" | "locations">
 ) {
@@ -20,7 +20,10 @@ function invalidateTripSections(
         case "budget":
           return invalidate({ queryKey: tripQueryKeys.budget(tripId) });
         case "calendar":
-          return invalidate({ queryKey: ["api", `/trips/${tripId}/calendar`], exact: false });
+          // The calendar is stored under the address of the shown week.
+          return invalidate({
+            predicate: ({ queryKey }) => String(queryKey[1]).startsWith(`/trips/${tripId}/calendar`),
+          });
         case "bookings":
           return invalidate({ queryKey: tripQueryKeys.bookings(tripId) });
         case "locations":

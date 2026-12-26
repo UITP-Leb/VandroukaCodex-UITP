@@ -53,6 +53,44 @@ export function mergeGroupMessages(server: GroupMessage[], existing: GroupMessag
   );
 }
 
+/** Local notes ("the answer was not saved") have readable ids, everything the server stores has a UUID. */
+const isStoredMessage = (message: GroupMessage) => /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(message.id);
+
+/**
+ * Joins the newest page of the history with the messages on the screen.
+ * `known` are the messages that were there when the page was requested: what the page should contain
+ * and does not was deleted meanwhile.
+ */
+export function applyLatestPage(
+  trip: Pick<Trip, "groupMessages" | "chatNextCursor">,
+  page: GroupMessage[],
+  nextCursor: string | null,
+  known: ReadonlySet<string>,
+): Required<Pick<Trip, "groupMessages" | "chatHasMore">> & Pick<Trip, "chatNextCursor"> {
+  const onPage = new Set(page.map((message) => message.id));
+  const pageStart = nextCursor ? new Date(page[0]?.timestamp ?? 0).getTime() : -Infinity;
+  const isBeforePage = (message: GroupMessage) =>
+    !onPage.has(message.id) && new Date(message.timestamp).getTime() <= pageStart;
+  // More was missed than one page holds: older messages would hide the gap, so they are loaded again on demand.
+  const hasGap = Boolean(nextCursor) && !trip.groupMessages.some((message) => onPage.has(message.id));
+  const kept = trip.groupMessages
+    .filter((message) => !hasGap || !isBeforePage(message))
+    .map((message) =>
+      known.has(message.id) && !onPage.has(message.id) && !isBeforePage(message) && isStoredMessage(message)
+        ? { ...message, text: "", type: "system" as const, deleted: true }
+        : message,
+    );
+  const keepsOlder = trip.chatNextCursor !== undefined && kept.some(isBeforePage);
+  const cursor = keepsOlder ? trip.chatNextCursor : nextCursor;
+  return { groupMessages: mergeGroupMessages(page, kept), chatNextCursor: cursor, chatHasMore: Boolean(cursor) };
+}
+
+/** What a trip from the server does not contain: it comes from the chat. */
+export function keepChatState(trip: Trip) {
+  const { groupMessages, groupMessagesLoading, chatNextCursor, chatHasMore, lastReadMessageId, liveLocations } = trip;
+  return { groupMessages, groupMessagesLoading, chatNextCursor, chatHasMore, lastReadMessageId, liveLocations };
+}
+
 export function mapApiTrip(apiTrip: any): Trip {
   const rawMembers = (apiTrip.members ?? []).map(mapApiMember);
   const members = sanitizeTripMembers(rawMembers);

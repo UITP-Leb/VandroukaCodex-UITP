@@ -16,6 +16,15 @@ export const tripQueryKeys = {
     ["api", `/trips/${tripId}/workspace?sections=${sections}`] as const,
 };
 
+/** Loads the given parts of a trip again on every page that shows them, whatever their query string. */
+export function invalidateTripSections(queryClient: QueryClient, tripId: string, sections: Iterable<string>) {
+  const paths = [...sections].map((section) => `/trips/${tripId}/${section}`);
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey: [kind, path] }) =>
+      kind === "api" && typeof path === "string" && paths.includes(path.split("?")[0]!),
+  });
+}
+
 type WorkspacePrefetchResponse = {
   route?: { stops: unknown[]; legs: unknown[] };
   budget?: Record<string, unknown>;
