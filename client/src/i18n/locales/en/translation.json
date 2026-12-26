@@ -619,7 +619,7 @@
     "tourStart": "Start",
     "password": "Password",
     "passwordDesc": "Change your sign-in password",
-    "emailChangeNote": "Contact support to change email",
+    "emailChangeNote": "Change your email in the profile",
     "accentColor": "Accent color",
     "accentColorDesc": "Accent for buttons, links, statuses, and active elements",
     "accentCornflower": "Cornflower blue",
@@ -1257,6 +1257,8 @@
   },
   "settingsExtra": {
     "currentPassword": "Current password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "newPassword": "New password",
     "repeatPassword": "Repeat new password",
     "savePassword": "Save password",

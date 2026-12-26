@@ -619,7 +619,7 @@
     "tourStart": "Запусціць",
     "password": "Пароль",
     "passwordDesc": "Зменіце пароль для ўваходу",
-    "emailChangeNote": "Каб змяніць адрас электроннай пошты, звярніцеся ў службу падтрымкі",
+    "emailChangeNote": "Email змяняецца ў профілі",
     "accentColor": "Акцэнтны колер",
     "accentColorDesc": "Акцэнт на кнопках, спасылках, статусах і актыўных элементах",
     "accentCornflower": "Васільковы",
@@ -1257,6 +1257,8 @@
   },
   "settingsExtra": {
     "currentPassword": "Бягучы пароль",
+    "showPassword": "Паказаць пароль",
+    "hidePassword": "Схаваць пароль",
     "newPassword": "Новы пароль",
     "repeatPassword": "Паўтарыце новы пароль",
     "savePassword": "Захаваць пароль",
