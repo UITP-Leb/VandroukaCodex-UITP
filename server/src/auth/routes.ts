@@ -13,8 +13,11 @@ import { optionalAuth, requireAuth, type AuthedRequest } from "./middleware.js";
 import { authAttemptLimit } from "./rateLimit.js";
 import {
   EMAIL_VERIFICATION_CODE_TTL_MS,
+  EmailTakenError,
+  cancelEmailChange,
   completeEmailVerification,
   findPendingRegistration,
+  findRegistration,
   hashVerificationCode,
   reserveCodeAttempt,
   safeCompareHex,
@@ -69,7 +72,7 @@ async function issueTokens(u: UserRow) {
   return { accessToken, refreshToken };
 }
 
-function shouldVerifyEmail(): boolean {
+export function shouldVerifyEmail(): boolean {
   return process.env.EMAIL_VERIFICATION_REQUIRED !== "false";
 }
 
@@ -90,7 +93,7 @@ class EmailDeliveryUnavailableError extends Error {
   }
 }
 
-function emailDeliveryError(res: Response) {
+export function emailDeliveryError(res: Response) {
   return res.status(503).json({
     error: "Сервис отправки писем временно недоступен. Повторите попытку через минуту.",
     code: "EMAIL_SEND_FAILED",
@@ -286,8 +289,12 @@ authRouter.post("/login", authAttemptLimit, async (req, res) => {
   res.json({ user: publicUser(user), ...tokens });
 });
 
+/** Returned by register/login: tells which registration this browser made. */
+const registrationIdSchema = z.string().uuid().optional().catch(undefined);
+
 const emailCodeSchema = z.object({
   email: z.string().email(),
+  registrationId: registrationIdSchema,
 });
 
 authRouter.post("/email-code", authAttemptLimit, async (req, res) => {
@@ -300,7 +307,8 @@ authRouter.post("/email-code", authAttemptLimit, async (req, res) => {
   const user = await queryOne<UserRow>("SELECT * FROM users WHERE lower(email) = $1", [normalizedEmail]);
   const temporaryVerification = Boolean(temporaryCode && user && !user.is_verified);
   if (user) {
-    const verification = await storeVerificationCode(user.id, user.email, { allowTemporaryCode: temporaryVerification });
+    const pending = await findRegistration(user.id, parsed.data.registrationId);
+    const verification = await storeVerificationCode(user.id, user.email, { allowTemporaryCode: temporaryVerification, pending });
     try {
       if (!temporaryVerification) {
         await sendVerificationEmail(
@@ -415,10 +423,14 @@ authRouter.post("/reset-password", async (req, res) => {
   );
   if (!user) return res.status(400).json({ error: "Ссылка недействительна или истекла" });
   const hash = bcrypt.hashSync(parsed.data.password, 10);
+  // The link was read in the mailbox, so it also confirms the address, and older
+  // registration letters and address changes can no longer replace this password.
   await query(
-    "UPDATE users SET password_hash = $1, reset_token = NULL, reset_expires = NULL WHERE id = $2",
+    "UPDATE users SET password_hash = $1, reset_token = NULL, reset_expires = NULL, is_verified = true WHERE id = $2",
     [hash, user.id]
   );
+  await cancelEmailChange(user.id);
+  await completeEmailVerification(user.id);
   await query("DELETE FROM refresh_tokens WHERE user_id = $1", [user.id]);
   res.json({ ok: true, message: "Пароль изменён" });
 });
@@ -473,7 +485,8 @@ authRouter.post("/verification-code", optionalAuth, authAttemptLimit, async (req
   if (!user) return res.json({ ok: true, temporaryVerification: false });
   if (user.is_verified) return res.json({ ok: true, message: "Email already verified" });
 
-  const verification = await storeVerificationCode(user.id, user.email, { allowTemporaryCode: true });
+  const pending = await findRegistration(user.id, registrationIdSchema.parse(req.body?.registrationId));
+  const verification = await storeVerificationCode(user.id, user.email, { allowTemporaryCode: true, pending });
   try {
     const delivered = await deliverRegistrationVerification(user.email, verification, userMessageLocale((user as UserRow & { profile_json?: unknown }).profile_json, req.get("accept-language")));
     return res.json({
@@ -490,8 +503,7 @@ authRouter.post("/verification-code", optionalAuth, authAttemptLimit, async (req
 const verifyEmailCodeSchema = z.object({
   code: z.string().trim().regex(/^\d{6}$/),
   email: z.string().email().optional(),
-  /** Returned by register/login: tells which registration this browser made. */
-  registrationId: z.string().uuid().optional(),
+  registrationId: registrationIdSchema,
 });
 
 authRouter.post("/verify-email", optionalAuth, authAttemptLimit, async (req: AuthedRequest, res) => {
@@ -552,7 +564,7 @@ authRouter.post("/verify-email", optionalAuth, authAttemptLimit, async (req: Aut
     return res.status(400).json({ error: "Invalid verification code" });
   }
 
-  await completeEmailVerification(user.id, {
+  const { passwordCleared } = await completeEmailVerification(user.id, {
     registrationId: parsed.data.registrationId,
     challengeId: challenge?.id,
   });
@@ -560,15 +572,15 @@ authRouter.post("/verify-email", optionalAuth, authAttemptLimit, async (req: Aut
   const fullUser = await queryOne<UserRow>("SELECT * FROM users WHERE id = $1", [user.id]);
   if (!fullUser) return res.status(404).json({ error: "User not found" });
   const tokens = await issueTokens(fullUser);
-  res.json({ user: publicUser(fullUser), ...tokens });
+  res.json({ user: publicUser(fullUser), ...tokens, passwordCleared });
 });
 
-authRouter.get("/verify-email", async (req, res) => {
+authRouter.get("/verify-email", optionalAuth, async (req: AuthedRequest, res) => {
   const token = String(req.query.token ?? "").trim();
   if (!token) return res.status(400).json({ error: "Token required" });
 
-  const challenge = await queryOne<{ id: string; user_id: string; expires_at: string; consumed_at: string | null }>(
-    `SELECT id, user_id, expires_at, consumed_at
+  const challenge = await queryOne<{ id: string; user_id: string; expires_at: string; consumed_at: string | null; pending_email: string | null }>(
+    `SELECT id, user_id, expires_at, consumed_at, pending_email
      FROM email_verification_challenges
      WHERE token = $1`,
     [token]
@@ -589,13 +601,24 @@ authRouter.get("/verify-email", async (req, res) => {
     return res.status(400).json({ error: "Ссылка истекла. Запросите новую." });
   }
 
-  await completeEmailVerification(user.id, { challengeId: challenge?.id });
+  // A mistyped new address belongs to a stranger: only the account itself may confirm it.
+  if (challenge?.pending_email && req.user?.sub !== challenge.user_id) {
+    return res.status(401).json({ error: "Войдите в аккаунт, чтобы подтвердить новый email", code: "SIGN_IN_REQUIRED" });
+  }
+
+  let passwordCleared: boolean;
+  try {
+    ({ passwordCleared } = await completeEmailVerification(user.id, { challengeId: challenge?.id }));
+  } catch (err) {
+    if (!(err instanceof EmailTakenError)) throw err;
+    return res.status(409).json({ error: "Этот email уже зарегистрирован", code: "EMAIL_ALREADY_REGISTERED" });
+  }
 
   const fullUser = await queryOne<UserRow>("SELECT * FROM users WHERE id = $1", [user.id]);
   if (!fullUser) return res.status(404).json({ error: "User not found" });
 
   const tokens = await issueTokens(fullUser);
-  res.json({ user: publicUser(fullUser), ...tokens });
+  res.json({ user: publicUser(fullUser), ...tokens, passwordCleared });
 });
 
 const changePasswordSchema = z.object({
@@ -718,6 +741,8 @@ const oauthSchema = z.object({
   provider: z.enum(["google", "apple", "telegram"]),
   providerId: z.string().min(1),
   email: z.string().email(),
+  /** The provider's own statement about the address; missing means it makes none. */
+  emailVerified: z.boolean().optional(),
   name: z.string().min(1),
   avatar: z.string().optional(),
 });
@@ -753,6 +778,9 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
     );
 
     if (!user) {
+      if (parsed.data.emailVerified === false) {
+        return res.status(403).json({ error: "The provider has not confirmed this email", code: "OAUTH_EMAIL_UNVERIFIED" });
+      }
       const byEmail = await queryOne<UserRow>("SELECT * FROM users WHERE lower(email) = $1", [email]);
       if (byEmail) {
         await query(
@@ -791,6 +819,12 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
     }
 
     if (!user) return res.status(500).json({ error: "Failed to resolve user" });
+
+    if (!user.is_verified && parsed.data.emailVerified !== false && user.email.toLowerCase() === email) {
+      // The provider vouches for the mailbox, which confirms the account like a code does.
+      await completeEmailVerification(user.id);
+      user = (await queryOne<UserRow>("SELECT * FROM users WHERE id = $1", [user.id])) ?? user;
+    }
 
     if (hasCorruptedDisplayName(user.name)) {
       await query(
