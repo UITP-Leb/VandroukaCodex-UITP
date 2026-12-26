@@ -629,6 +629,7 @@ export function ProfileScreen({ section = "overview" }: { section?: ProfileSecti
               key={item.id}
               type="button"
               className={section === item.id ? styles.active : undefined}
+              aria-current={section === item.id ? "page" : undefined}
               onClick={() => router.push(withLocale(item.path, locale))}
             >
               {item.icon}<span>{t(item.shortLabelKey)}</span>

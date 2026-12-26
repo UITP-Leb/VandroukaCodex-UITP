@@ -33,7 +33,7 @@ for(const width of [320,360,390,600,768,820,1024,1025]){
   }
  });
 }
-for(const width of [390,768,820,1024,1025]){
+for(const width of [320,390,768,820,1024,1025]){
  test("personal navigation remains usable at "+width+"px",async({page})=>{
   test.skip(!email||!password,"Disposable QA account required");
   await page.setViewportSize({width,height:900});
@@ -45,10 +45,18 @@ for(const width of [390,768,820,1024,1025]){
    await expect(compact).toBeVisible();
    await expect(sidebar).toBeHidden();
    await expect(compact.locator("button")).toHaveCount(3);
+   // Without the sidebar the header is the way to the account.
+   await page.getByRole("button",{name:"Просмотреть профиль"}).filter({visible:true}).click();
+   await expect(page).toHaveURL(/\/ru\/dashboard\/profile$/,{timeout:20000});
+   await page.goto("/ru/dashboard/trips",{waitUntil:"domcontentloaded"});
   }else {
    await expect(compact).toBeHidden();
    await expect(sidebar).toBeVisible();
   }
+  const create=page.getByRole("button",{name:/Создать новую поездку/});
+  await expect(create).toBeVisible();
+  await create.click();
+  await expect(page).toHaveURL(/\/ru\/onboarding(?:\?|$)/,{timeout:20000});
  });
 }
 test("notifications are closable with Escape and focus restoration",async({page})=>{

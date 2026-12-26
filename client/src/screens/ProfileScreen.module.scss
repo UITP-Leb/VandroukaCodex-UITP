@@ -1209,6 +1209,8 @@
 @media (max-width: $bp-lg) {
   .page {
     grid-template-columns: 1fr;
+    // Spare height of a short section goes below the content, not into the header.
+    align-content: start;
   }
 
   .sidebar,
@@ -1485,8 +1487,14 @@
 }
 
 @media (max-width: 340px) {
+  // Only the icon fits, the name stays for screen readers.
   .mobileBottom button span {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .mobileBottom button {
