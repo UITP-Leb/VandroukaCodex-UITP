@@ -108,13 +108,18 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clearReconnectTimer]);
 
-  /** Reads what the server announced while nobody was listening. */
+  /**
+   * Reads what the server announced while nobody was listening. The history loaded before the first
+   * connection opened may lack a message too: it was sent when this browser was not in the room yet.
+   */
   const catchUp = useCallback(async (currentTripId: string) => {
     const session = sessionRef.current;
     const store = useTripsStore.getState();
+    if (interruptedRef.current) {
+      void store.fetchTasks(currentTripId);
+      void store.syncTrip(currentTripId);
+    }
     interruptedRef.current = false;
-    void store.fetchTasks(currentTripId);
-    void store.syncTrip(currentTripId);
     const loaded = await store.fetchGroupMessages(currentTripId);
     // The server may still be starting: the next ping tries again.
     if (!loaded && session === sessionRef.current) interruptedRef.current = true;
@@ -169,7 +174,7 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
       refusedRef.current = false;
       setConnectionState("connected");
       setTypingUsers([]);
-      if (interruptedRef.current) void catchUp(currentTripId);
+      void catchUp(currentTripId);
     };
 
     socket.onmessage = (event) => {

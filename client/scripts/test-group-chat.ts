@@ -108,6 +108,28 @@ assert.deepEqual(chatOf(trip()), expected);
 await store().fetchGroupMessages("trip");
 assert.deepEqual(chatOf(trip()), expected);
 
+// Of two overlapping requests the later one counts, whichever is answered first.
+{
+  const answer = globalThis.fetch;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const early = Response.json(answers["GET /trips/trip/messages"]);
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).includes("/messages?")) return answer(input, init);
+    await held;
+    return early;
+  }) as typeof fetch;
+  const first = store().fetchGroupMessages("trip");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  globalThis.fetch = answer;
+  answers["GET /trips/trip/messages"] = { items: [{ ...row(3), text: "edited" }], next_cursor: "before-3" };
+  await store().fetchGroupMessages("trip");
+  release();
+  await first;
+  assert.equal(trip().groupMessages.find((item) => item.id === idOf(3))?.text, "edited");
+  assert.equal(trip().groupMessages.find((item) => item.id === idOf(4))?.deleted, true);
+}
+
 // The answer to the author's request and the live event bring the same message.
 store().addGroupMessage("trip", message(5));
 store().addGroupMessage("trip", message(5, { userName: "Friend" }));

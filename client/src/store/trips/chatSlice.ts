@@ -5,6 +5,10 @@ import { applyLatestPage, mapApiMessage } from "./mapping";
 import { getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
 
+let historyRequests = 0;
+/** The newest answer that is on the screen: requests overlap, and an older one must not undo it. */
+const shownHistory = new Map<string, number>();
+
 export const createChatSlice: TripsSlice<
   | "fetchGroupMessages"
   | "loadMoreGroupMessages"
@@ -30,6 +34,7 @@ export const createChatSlice: TripsSlice<
         t.id === tripId ? { ...t, groupMessagesLoading: t.chatNextCursor === undefined } : t
       ),
     }));
+    const request = ++historyRequests;
     const known = new Set(get().trips.find((t) => t.id === tripId)?.groupMessages.map((m) => m.id));
     try {
       const [res, readRes] = await Promise.all([
@@ -40,6 +45,8 @@ export const createChatSlice: TripsSlice<
           last_read_message_id: null,
         })),
       ]);
+      if (request < (shownHistory.get(tripId) ?? 0)) return true;
+      shownHistory.set(tripId, request);
       const msgs = Array.isArray(res) ? res : (res.items ?? []);
       const mapped = msgs.map((m) => mapApiMessage(m as Record<string, unknown>));
       const nextCursor = Array.isArray(res) ? null : (res.next_cursor ?? null);

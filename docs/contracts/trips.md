@@ -60,7 +60,7 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 
 - An event goes to every connection of the trip, the author's own included: the chat may be open on their other device. The browser drops a repeat by message ID.
 - Events with chat content (`new_message`, `message_updated`, `message_deleted`, `reaction_updated`, `poll_voted`) follow the paid-plan rule of `GET /messages`. A member without it stays connected and gets the updates of the trip only. The right is read on connection and with every membership recheck.
-- The live connection does not replay anything. After a break the browser reads the newest page of messages, the tasks and the trip again, and joins the page with what is on the screen (`applyLatestPage`). A trip loaded again never replaces the chat state of the browser (`keepChatState`).
+- The live connection does not replay anything. The browser reads the newest page of messages again when the connection opens, after a break the tasks and the trip too, and joins the page with what is on the screen (`applyLatestPage`). A trip loaded again never replaces the chat state of the browser (`keepChatState`).
 - `POST /messages` and `POST /polls` accept `clientMessageKey` (up to 64 characters, unique per trip and author): a repeated request returns the stored message and is not announced again. The browser keeps the key while the same text is sent again after a failure.
 - `POST /messages/read` only moves the mark forward. The browser reports a message once.
 - Messages carry the present picture of their author; the stored copy is for authors without an account.
