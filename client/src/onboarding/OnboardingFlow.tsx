@@ -3,11 +3,14 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { convertCurrency, convertToEur, roundToBudgetStep } from "@/lib/currencyRates";
+import { convertBudgetAmount, convertToEur } from "@/lib/currencyRates";
 import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import type { TripCreationState } from "@/types/tripCreationState";
+import type { Trip } from "@/types/trip";
+import { Loader } from "@/components/ui";
+import { showToast } from "@/lib/toast";
 import { OnboardingLayout } from "./OnboardingLayout";
 import { TripTypeStep } from "./TripTypeStep";
 import { InviteFriendsStep } from "./InviteFriendsStep";
@@ -33,11 +36,19 @@ import type {
   TransportState,
 } from "./onboardingTypes";
 import { DEFAULT_DEPARTURE, DEFAULT_TRAVEL_DATES } from "./onboardingTypes";
-import { isDemoInviteEmail } from "@/lib/tripMembers";
-import { findIncompleteOnboardingDraft, isOnboardingCreationState } from "@/lib/tripList";
+import { useOnboardingInvites } from "./useOnboardingInvites";
+import { findIncompleteOnboardingDraft, isOnboardingCreationState, isTripListedInDashboard } from "@/lib/tripList";
+import {
+  clearOnboardingDraft,
+  isSameOnboardingVisit,
+  markOnboardingOpen,
+  readOnboardingDraft,
+  writeOnboardingDraft,
+} from "@/lib/onboardingDraft";
 import { categoryLimitsFromAllocation } from "@/lib/budgetAllocation";
-import { materializeOnboardingRoute } from "@/lib/materializeOnboardingRoute";
+import { saveOnboardingRoute } from "@/lib/materializeOnboardingRoute";
 import { saveTripBudget } from "@/hooks/useTripWorkspaceSections";
+import { routePointLimitFromError } from "@/lib/routePointLimit";
 import { tripDurationDays } from "@/lib/tripTravelDates";
 import { RoutePlanningStep } from "./RoutePlanningStep";
 import { loadPlaceNames, placeName } from "@/lib/placeDirectory";
@@ -46,7 +57,8 @@ import { track as trackAnalytics } from "@/analytics";
 import { api, ApiError } from "@/lib/apiClient";
 
 const TOTAL_STEPS = 9;
-const ONBOARDING_LOCAL_DRAFT_KEY = "vandrouka.onboarding.draft.v1";
+/** Without an answer about earlier drafts the wizard opens with what this browser knows. */
+const RESTORE_WAIT_MS = 10_000;
 
 const STEP_MAP: Record<OnboardingStep, { num: number; labelKey: string }> = {
   tripType:      { num: 1, labelKey: "onboarding.stepLabelTripType" },
@@ -77,6 +89,11 @@ function isTravelDateRangeValid(dates: TravelDates): boolean {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return start.getTime() >= today.getTime() && end.getTime() >= start.getTime();
 }
+
+const errorCode = (error: unknown) => (error instanceof ApiError ? error.body?.code : undefined);
+
+/** The trip was finished in another tab or on another device: nothing here may be saved into it. */
+const isAlreadyCompleted = (error: unknown) => errorCode(error) === "ONBOARDING_ALREADY_COMPLETED";
 
 const DEFAULT_ROUTE_PLANNING: RoutePlanningState = {
   routeInitialized: false,
@@ -202,41 +219,90 @@ function onboardingStateFromCreation(cs: TripCreationState): OnboardingState {
   };
 }
 
+const DEFAULT_STATE: OnboardingState = {
+  step: "tripType",
+  tripType: null,
+  selectedFriends: [],
+  emailInvites: [],
+  budgetMode: "use-budget",
+  budgetAmount: 3500,
+  budgetCurrency: "BYN",
+  budgetAllocation: { ...DEFAULT_ALLOCATION },
+  departureLocation: { ...DEFAULT_DEPARTURE },
+  selectedTripGoal: "culture",
+  selectedTripGoals: ["culture"],
+  customTripGoal: "",
+  travelDates: { ...DEFAULT_TRAVEL_DATES },
+  routePlanning: { ...DEFAULT_ROUTE_PLANNING },
+  transport: { ...DEFAULT_TRANSPORT },
+};
+
+function onboardingStateFromLocal(saved: Partial<OnboardingState>): OnboardingState {
+  return {
+    ...DEFAULT_STATE,
+    ...saved,
+    budgetAllocation: { ...DEFAULT_STATE.budgetAllocation, ...saved.budgetAllocation },
+    departureLocation: { ...DEFAULT_STATE.departureLocation, ...saved.departureLocation },
+    travelDates: { ...DEFAULT_STATE.travelDates, ...saved.travelDates },
+    routePlanning: { ...DEFAULT_STATE.routePlanning, ...saved.routePlanning },
+    transport: { ...DEFAULT_STATE.transport, ...saved.transport },
+    selectedTripGoals: saved.selectedTripGoals?.length
+      ? saved.selectedTripGoals
+      : [saved.selectedTripGoal ?? DEFAULT_STATE.selectedTripGoal],
+  };
+}
+
+/** Which unfinished trip the wizard continues for this person; null starts a new one. */
+function findDraftToContinue(userId: string, isSameVisit: boolean): {
+  trip: Trip | null;
+  tripId: string | null;
+  state: OnboardingState;
+  isSaved: boolean;
+} | null {
+  const { trips, getTripById } = useTripsStore.getState();
+  const local = readOnboardingDraft(userId);
+  if (local?.state.tripType != null) {
+    const trip = local.draftTripId ? getTripById(local.draftTripId) : null;
+    const isEnded = trip != null && (
+      (trip.ownerId != null && trip.ownerId !== userId) ||
+      trip.creationState?.onboardingCompleted === true ||
+      // It is already among the person's trips, so "new trip" means another one.
+      (isTripListedInDashboard(trip) && !isSameVisit)
+    );
+    if (!isEnded) {
+      // The saved copy may be newer: the draft can be continued on another device.
+      const server = local.saved && isOnboardingCreationState(trip?.creationState) ? trip?.creationState : undefined;
+      return {
+        trip,
+        tripId: local.draftTripId,
+        state: server ? onboardingStateFromCreation(server) : onboardingStateFromLocal(local.state),
+        isSaved: server != null,
+      };
+    }
+    clearOnboardingDraft();
+  }
+  const trip = findIncompleteOnboardingDraft(trips, userId);
+  if (!trip?.creationState) return null;
+  return { trip, tripId: trip.id, state: onboardingStateFromCreation(trip.creationState), isSaved: true };
+}
+
 export function OnboardingFlow() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isHydrated = useAuthStore((s) => s.isHydrated);
+  const userId = useAuthStore((s) => s.user?.id);
   const checkSessionExpiry = useAuthStore((s) => s.checkSessionExpiry);
   const initializeAuth = useAuthStore((s) => s.initializeAuth);
   const loginAsDevUser = useAuthStore((s) => s.loginAsDevUser);
   const createTrip = useTripsStore((s) => s.createTrip);
   const fetchTrips = useTripsStore((s) => s.fetchTrips);
-  const deleteTrip = useTripsStore((s) => s.deleteTrip);
-  const trips = useTripsStore((s) => s.trips);
   const updateTrip = useTripsStore((s) => s.updateTrip);
   const patchCreationState = useTripsStore((s) => s.patchCreationState);
-  const sendInvites = useTripsStore((s) => s.sendInvites);
   const canAccessAlesya = useSubscriptionStore((s) => s.features.canAccessAlesya);
   const loadSubscription = useSubscriptionStore((s) => s.loadSubscription);
 
-  const [state, setState] = useState<OnboardingState>({
-    step: "tripType",
-    tripType: null,
-    selectedFriends: [],
-    emailInvites: [],
-    budgetMode: "use-budget",
-    budgetAmount: 3500,
-    budgetCurrency: "BYN",
-    budgetAllocation: { ...DEFAULT_ALLOCATION },
-    departureLocation: { ...DEFAULT_DEPARTURE },
-    selectedTripGoal: "culture",
-    selectedTripGoals: ["culture"],
-    customTripGoal: "",
-    travelDates: { ...DEFAULT_TRAVEL_DATES },
-    routePlanning: { ...DEFAULT_ROUTE_PLANNING },
-    transport: { ...DEFAULT_TRANSPORT },
-  });
+  const [state, setState] = useState<OnboardingState>(DEFAULT_STATE);
   const [draftTripId, setDraftTripId] = useState<string | null>(null);
   const draftTripIdRef = useRef<string | null>(null);
   const createDraftPromiseRef = useRef<Promise<string> | null>(null);
@@ -244,12 +310,16 @@ export function OnboardingFlow() {
   const invalidDraftIdsRef = useRef<Set<string>>(new Set());
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastSavedStateRef = useRef("");
-  const invitedEmailsRef = useRef<Set<string>>(new Set());
-  const resumeAttemptedRef = useRef(false);
-  const tripsLoadedRef = useRef(false);
   const isCompletingRef = useRef(false);
-  const localDraftLoadedRef = useRef(false);
-  const hasLocalDraftRef = useRef(false);
+  /** The trip has left the wizard: this page only waits to be closed. */
+  const isFinishedRef = useRef(false);
+  const restoredForRef = useRef<string | null>(null);
+  const [isDraftReady, setIsDraftReady] = useState(false);
+  const [isSameVisit] = useState(isSameOnboardingVisit);
+  const [areDatesPassed, setAreDatesPassed] = useState(false);
+  const [maxRoutePoints, setMaxRoutePoints] = useState<number | null>(null);
+  /** The amount as the person typed it: every currency is converted from it, not from the last result. */
+  const typedBudgetRef = useRef<{ amount: number; currency: BudgetCurrency } | null>(null);
   const [isOpeningPlanner, setIsOpeningPlanner] = useState(false);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [subscriptionResolved, setSubscriptionResolved] = useState(false);
@@ -269,6 +339,9 @@ export function OnboardingFlow() {
     let cancelled = false;
     setSubscriptionResolved(false);
     void loadSubscription()
+      .then(() => {
+        if (!cancelled) setMaxRoutePoints(useSubscriptionStore.getState().features.maxRoutePoints);
+      })
       .catch(() => undefined)
       .finally(() => {
         if (!cancelled) setSubscriptionResolved(true);
@@ -277,70 +350,6 @@ export function OnboardingFlow() {
       cancelled = true;
     };
   }, [isAuthenticated, isHydrated, loadSubscription]);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(ONBOARDING_LOCAL_DRAFT_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw) as { state?: Partial<OnboardingState>; draftTripId?: string | null };
-        if (saved.state) {
-          hasLocalDraftRef.current = true;
-          setState((current) => ({
-            ...current,
-            ...saved.state,
-            budgetAllocation: { ...current.budgetAllocation, ...saved.state?.budgetAllocation },
-            departureLocation: { ...current.departureLocation, ...saved.state?.departureLocation },
-            travelDates: { ...current.travelDates, ...saved.state?.travelDates },
-            routePlanning: { ...current.routePlanning, ...saved.state?.routePlanning },
-            transport: { ...current.transport, ...saved.state?.transport },
-            selectedTripGoals: saved.state.selectedTripGoals?.length
-              ? saved.state.selectedTripGoals
-              : [saved.state.selectedTripGoal ?? current.selectedTripGoal],
-          }));
-        }
-        if (saved.draftTripId) {
-          draftTripIdRef.current = saved.draftTripId;
-          setDraftTripId(saved.draftTripId);
-        }
-      }
-    } catch (error) {
-      console.warn("[onboarding] local draft restore failed", error);
-    } finally {
-      localDraftLoadedRef.current = true;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!localDraftLoadedRef.current || isCompletingRef.current) return;
-    try {
-      localStorage.setItem(ONBOARDING_LOCAL_DRAFT_KEY, JSON.stringify({ state, draftTripId }));
-    } catch (error) {
-      console.warn("[onboarding] local draft save failed", error);
-    }
-  }, [draftTripId, state]);
-
-  useEffect(() => {
-    if (!isHydrated || !isAuthenticated) return;
-    void fetchTrips().finally(() => {
-      tripsLoadedRef.current = true;
-    });
-  }, [fetchTrips, isAuthenticated, isHydrated]);
-
-  useEffect(() => {
-    if (!isHydrated || !isAuthenticated || !tripsLoadedRef.current || resumeAttemptedRef.current) return;
-    resumeAttemptedRef.current = true;
-
-    if (hasLocalDraftRef.current) return;
-
-    const draft = findIncompleteOnboardingDraft(trips);
-    if (!draft?.creationState) return;
-
-    draftTripIdRef.current = draft.id;
-    setDraftTripId(draft.id);
-    const restored = onboardingStateFromCreation(draft.creationState);
-    setState(restored);
-    lastSavedStateRef.current = JSON.stringify(restored);
-  }, [isAuthenticated, isHydrated, trips]);
 
   useEffect(() => {
     checkSessionExpiry();
@@ -366,43 +375,36 @@ export function OnboardingFlow() {
     }
   }, []);
 
+  const openFinishedTrip = useCallback((tripId: string) => {
+    isFinishedRef.current = true;
+    clearOnboardingDraft();
+    showToast.info(t("onboarding.tripAlreadyCreated"));
+    router.push(`/dashboard/trip/${tripId}`);
+  }, [router, t]);
+
   const ensureDraftTrip = useCallback(async (snapshot: OnboardingState) => {
-    const existingDraft = findIncompleteOnboardingDraft(useTripsStore.getState().trips);
-    const candidateIds = [...new Set([draftTripIdRef.current, existingDraft?.id].filter(Boolean))] as string[];
-
-    for (const candidateId of candidateIds) {
-      if (invalidDraftIdsRef.current.has(candidateId)) continue;
-      if (!validatedDraftIdsRef.current.has(candidateId)) {
-        try {
-          const candidate = await api.get<{ creationState?: TripCreationState; creation_state?: TripCreationState }>(`/trips/${candidateId}`);
-          const serverCreation = candidate.creationState ?? candidate.creation_state;
-          // A completed/legacy trip must never be commandeered by a new wizard.
-          if (!isOnboardingCreationState(serverCreation)) {
-            invalidateDraftTrip(candidateId);
-            continue;
-          }
+    const candidateId = draftTripIdRef.current;
+    if (candidateId && !invalidDraftIdsRef.current.has(candidateId)) {
+      if (validatedDraftIdsRef.current.has(candidateId)) return candidateId;
+      try {
+        const candidate = await api.get<{
+          owner_id?: string;
+          creationState?: TripCreationState;
+          creation_state?: TripCreationState;
+        }>(`/trips/${candidateId}`);
+        const serverCreation = candidate.creationState ?? candidate.creation_state;
+        // Only an own unfinished draft may be written to: not a friend's trip, not an old one.
+        if (candidate.owner_id === userId && serverCreation?.onboardingCompleted === false) {
           validatedDraftIdsRef.current.add(candidateId);
-        } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 404) throw error;
-          invalidateDraftTrip(candidateId);
-          continue;
+          return candidateId;
         }
+        if (candidate.owner_id === userId && serverCreation?.onboardingCompleted === true) {
+          throw new ApiError(409, "The trip has already been created", { code: "ONBOARDING_ALREADY_COMPLETED" });
+        }
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
       }
-
-      draftTripIdRef.current = candidateId;
-      setDraftTripId(candidateId);
-
-      const staleDrafts = useTripsStore
-        .getState()
-        .trips.filter(
-          (trip) =>
-            trip.id !== candidateId &&
-            !invalidDraftIdsRef.current.has(trip.id) &&
-            isOnboardingCreationState(trip.creationState),
-        );
-      await Promise.all(staleDrafts.map((trip) => deleteTrip(trip.id).catch(() => undefined)));
-
-      return candidateId;
+      invalidateDraftTrip(candidateId);
     }
 
     if (!createDraftPromiseRef.current) {
@@ -418,7 +420,7 @@ export function OnboardingFlow() {
         });
     }
     return createDraftPromiseRef.current;
-  }, [createTrip, deleteTrip, invalidateDraftTrip]);
+  }, [createTrip, i18n.language, invalidateDraftTrip, t, userId]);
 
   const runWithDraftTrip = useCallback(async <T,>(
     snapshot: OnboardingState,
@@ -435,53 +437,91 @@ export function OnboardingFlow() {
     }
   }, [ensureDraftTrip, invalidateDraftTrip]);
 
-  const syncFriendInvites = useCallback(async (snapshot: OnboardingState, tripId: string) => {
-    if (snapshot.tripType !== "friends") return;
+  const invites = useOnboardingInvites({ state, setState, draftTripId, draftTripIdRef, runWithDraftTrip });
+  const { syncInvites, invitesSettled, rememberInvited, forgetInvites, removeFriends } = invites;
 
-    const friendEmails = [
-      ...snapshot.selectedFriends.map((friend) => friend.email).filter(Boolean),
-      ...snapshot.emailInvites.map((invite) => invite.email),
-    ]
-      .map((email) => email!.trim().toLowerCase())
-      .filter((email) => email && !isDemoInviteEmail(email));
-    const freshEmails = [...new Set(friendEmails)].filter((email) => !invitedEmailsRef.current.has(email));
-    if (freshEmails.length) {
-      await sendInvites(tripId, freshEmails);
-      freshEmails.forEach((email) => invitedEmailsRef.current.add(email));
+  useEffect(markOnboardingOpen, []);
+
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated || !userId || restoredForRef.current === userId) return;
+    restoredForRef.current = userId;
+    const waited = new Promise((resolve) => window.setTimeout(resolve, RESTORE_WAIT_MS));
+    void Promise.race([fetchTrips(), waited]).catch(() => undefined).then(() => {
+      const draft = findDraftToContinue(userId, isSameVisit);
+      if (draft) {
+        const { travelDates, step } = draft.state;
+        // A trip that waited too long would end up in the past.
+        const mustChooseDates = STEP_MAP[step].num > STEP_MAP.dates.num && !isTravelDateRangeValid(travelDates);
+        const restored = mustChooseDates ? { ...draft.state, step: "dates" as const } : draft.state;
+        draftTripIdRef.current = draft.tripId;
+        setDraftTripId(draft.tripId);
+        setState(restored);
+        setAreDatesPassed(mustChooseDates);
+        if (draft.isSaved) lastSavedStateRef.current = JSON.stringify(draft.state);
+        if (draft.trip) rememberInvited(draft.trip);
+      }
+      setIsDraftReady(true);
+    });
+  }, [fetchTrips, isAuthenticated, isHydrated, isSameVisit, rememberInvited, userId]);
+
+  const keepLocalDraft = useCallback((draft: OnboardingState, tripId: string | null) => {
+    if (!userId || isFinishedRef.current) return;
+    const saved = JSON.stringify(draft) === lastSavedStateRef.current;
+    writeOnboardingDraft({ userId, state: draft, draftTripId: tripId, saved });
+  }, [userId]);
+
+  const latestStateRef = useRef(state);
+  useEffect(() => {
+    latestStateRef.current = state;
+    if (isDraftReady && !isCompletingRef.current) keepLocalDraft(state, draftTripId);
+  }, [draftTripId, isDraftReady, keepLocalDraft, state]);
+
+  const updateDraftTrip = useCallback(async (tripId: string, updates: Partial<Trip>) => {
+    try {
+      await updateTrip(tripId, updates);
+    } catch (error) {
+      if (errorCode(error) !== "TRIP_DATES_ROUTE_CONFLICT") throw error;
+      // The route of an unsuccessful finish does not fit the new dates; the last step builds it again.
+      await api.put(`/trips/${tripId}/route`, { stops: [], legs: [] });
+      await updateTrip(tripId, updates);
     }
-  }, [sendInvites]);
+  }, [updateTrip]);
 
   const saveSnapshot = useCallback(async (snapshot: OnboardingState, options?: { completing?: boolean }) => {
     await loadTripNamePlace(snapshot);
-    if (!isAuthenticated || !shouldPersistOnboarding(snapshot) || (isCompletingRef.current && !options?.completing)) return null;
+    if (!isAuthenticated || !shouldPersistOnboarding(snapshot) || isFinishedRef.current) return null;
+    if (isCompletingRef.current && !options?.completing) return null;
+    // Changing to a solo trip cancels the invitations: the ones on their way have to arrive first.
+    if (snapshot.tripType === "solo") await invitesSettled();
     const startDate = snapshot.travelDates.departureDate ?? snapshot.travelDates.startDate ?? undefined;
     const endDate = snapshot.travelDates.returnDate ?? snapshot.travelDates.endDate ?? undefined;
-    const creationPatch = options?.completing
-      ? { ...toCreationState(snapshot), onboardingCompleted: true as const }
-      : toCreationState(snapshot);
-    const tripId = await runWithDraftTrip(snapshot, async (currentTripId) => {
-      await patchCreationState(currentTripId, creationPatch);
-      await updateTrip(currentTripId, {
-        name: buildTripName(snapshot, i18n.language, t),
-        description: buildTripDescription(snapshot),
-        startDate,
-        endDate,
-        totalBudget: snapshot.budgetAmount,
-        currency: snapshot.budgetCurrency,
-        ...(snapshot.tripType === "friends" ? { workspaceMode: "group" as const } : {}),
+    try {
+      const tripId = await runWithDraftTrip(snapshot, async (currentTripId) => {
+        await patchCreationState(currentTripId, toCreationState(snapshot));
+        await updateDraftTrip(currentTripId, {
+          name: buildTripName(snapshot, i18n.language, t),
+          description: buildTripDescription(snapshot),
+          startDate,
+          endDate,
+          totalBudget: snapshot.budgetMode === "no-limit" ? 0 : snapshot.budgetAmount,
+          currency: snapshot.budgetCurrency,
+          workspaceMode: snapshot.tripType === "friends" ? "group" : "solo",
+        });
+        return currentTripId;
       });
-      return currentTripId;
-    });
-    if (!options?.completing) {
-      void syncFriendInvites(snapshot, tripId).catch((error) => {
-        console.warn("[onboarding] friend invite sync failed", error);
-      });
+      if (!options?.completing) void syncInvites(tripId);
+      return tripId;
+    } catch (error) {
+      if (errorCode(error) === "WORKSPACE_MODE_GROUP_REQUIRED") {
+        setState((s) => (s.tripType === "solo" ? { ...s, tripType: "friends" } : s));
+        showToast.error(t("tripWorkspace.settings.soloModeMembersBlocked"));
+      }
+      throw error;
     }
-    return tripId;
-  }, [isAuthenticated, patchCreationState, runWithDraftTrip, syncFriendInvites, updateTrip]);
+  }, [i18n.language, invitesSettled, isAuthenticated, patchCreationState, runWithDraftTrip, syncInvites, t, updateDraftTrip]);
 
   useEffect(() => {
-    if (!isHydrated || !isAuthenticated || !shouldPersistOnboarding(state) || isCompletingRef.current) return;
+    if (!isDraftReady || !isAuthenticated || !shouldPersistOnboarding(state) || isCompletingRef.current) return;
     const serialized = JSON.stringify(state);
     if (serialized === lastSavedStateRef.current) return;
 
@@ -490,16 +530,23 @@ export function OnboardingFlow() {
         .then(async () => {
           await saveSnapshot(state);
           lastSavedStateRef.current = serialized;
+          if (!isCompletingRef.current) keepLocalDraft(latestStateRef.current, draftTripIdRef.current);
         })
         .catch((error) => {
           console.warn("[onboarding] autosave failed", error);
+          const isOpen = !isCompletingRef.current && !isFinishedRef.current;
+          if (isOpen && isAlreadyCompleted(error) && draftTripIdRef.current) openFinishedTrip(draftTripIdRef.current);
         });
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [isHydrated, isAuthenticated, saveSnapshot, state]);
+  }, [isAuthenticated, isDraftReady, keepLocalDraft, openFinishedTrip, saveSnapshot, state]);
 
   const currentStepInfo = STEP_MAP[state.step];
+
+  useEffect(() => {
+    setCompletionError(null);
+  }, [state.step]);
 
   useEffect(() => {
     trackAnalytics("onboarding_step_viewed", { step: state.step, step_number: currentStepInfo.num, total_steps: TOTAL_STEPS });
@@ -512,9 +559,9 @@ export function OnboardingFlow() {
     friendsCount: state.selectedFriends.length,
     friendNames: state.selectedFriends.map((f) => f.name),
     budgetMode: state.budgetMode,
-    budgetAmount: state.budgetAmount,
+    budgetAmount: state.budgetMode === "no-limit" ? undefined : state.budgetAmount,
     budgetCurrency: state.budgetCurrency,
-    budgetAmountEur: convertToEur(state.budgetAmount, state.budgetCurrency),
+    budgetAmountEur: state.budgetMode === "no-limit" ? undefined : convertToEur(state.budgetAmount, state.budgetCurrency),
     budgetAllocation: state.budgetAllocation,
     departureLocation: state.departureLocation.label,
     departureSource: state.departureLocation.source,
@@ -544,6 +591,7 @@ export function OnboardingFlow() {
       onboardingStartedRef.current = true;
       trackAnalytics("onboarding_started", { entry_point: "dashboard" });
     }
+    if (type === "solo") forgetInvites();
     setState((s) => {
       if (type === "solo") {
         return {
@@ -556,67 +604,32 @@ export function OnboardingFlow() {
       }
       return { ...s, tripType: "friends", step: "inviteFriends" };
     });
-  }, []);
+  }, [forgetInvites]);
 
   const handleRemoveFriend = useCallback((id: string) => {
-    setState((s) => ({
-      ...s,
-      selectedFriends: s.selectedFriends.filter((f) => f.id !== id),
-    }));
-  }, []);
-
-  const handleAddFriend = useCallback((friend: OnboardingParticipant) => {
-    setState((s) => ({
-      ...s,
-      selectedFriends: [...s.selectedFriends, friend],
-    }));
-  }, []);
-
-  const handleAddEmailInvite = useCallback(async (invite: OnboardingEmailInvite) => {
-    const exists = state.emailInvites.some(
-      (item) => item.email.toLowerCase() === invite.email.toLowerCase(),
-    );
-    if (exists) return;
-
-    const nextState = {
-      ...state,
-      emailInvites: [...state.emailInvites, invite],
-    };
-
-    if (isAuthenticated && !isDemoInviteEmail(invite.email)) {
-      await runWithDraftTrip(nextState, (tripId) => sendInvites(tripId, [invite.email]));
-      invitedEmailsRef.current.add(invite.email.trim().toLowerCase());
-    }
-
-    setState(nextState);
-  }, [isAuthenticated, runWithDraftTrip, sendInvites, state]);
+    removeFriends(state.selectedFriends.filter((friend) => friend.id === id));
+  }, [removeFriends, state.selectedFriends]);
 
   const handleClearAll = useCallback(() => {
-    setState((s) => ({
-      ...s,
-      selectedFriends: [],
-    }));
-  }, []);
+    removeFriends(state.selectedFriends);
+  }, [removeFriends, state.selectedFriends]);
 
   const handleBudgetModeChange = useCallback((mode: BudgetMode) => {
     setState((s) => ({ ...s, budgetMode: mode }));
   }, []);
 
   const handleBudgetAmountChange = useCallback((amount: number) => {
+    typedBudgetRef.current = null;
     setState((s) => ({ ...s, budgetAmount: amount }));
   }, []);
 
+  const { budgetAmount, budgetCurrency } = state;
   const handleBudgetCurrencyChange = useCallback((currency: BudgetCurrency) => {
-    setState((s) => {
-      if (s.budgetCurrency === currency) return s;
-      const converted = convertCurrency(s.budgetAmount, s.budgetCurrency, currency);
-      return {
-        ...s,
-        budgetCurrency: currency,
-        budgetAmount: roundToBudgetStep(converted, currency),
-      };
-    });
-  }, []);
+    if (currency === budgetCurrency) return;
+    const typed = (typedBudgetRef.current ??= { amount: budgetAmount, currency: budgetCurrency });
+    const amount = currency === typed.currency ? typed.amount : convertBudgetAmount(typed.amount, typed.currency, currency);
+    setState((s) => ({ ...s, budgetCurrency: currency, budgetAmount: amount }));
+  }, [budgetAmount, budgetCurrency]);
 
   const handleBudgetAllocationChange = useCallback((allocation: BudgetAllocation) => {
     setState((s) => ({ ...s, budgetAllocation: allocation }));
@@ -642,6 +655,7 @@ export function OnboardingFlow() {
   const handleTravelDatesChange = useCallback((dates: TravelDates) => {
     const startDate = dates.departureDate ?? dates.startDate;
     const endDate = dates.returnDate ?? dates.endDate;
+    setAreDatesPassed(false);
     setState((s) => ({
       ...s,
       travelDates: {
@@ -724,12 +738,13 @@ export function OnboardingFlow() {
       .finally(() => router.push("/dashboard/trips"));
   }, [router, saveSnapshot, state]);
 
-  const handleCreateInviteLink = useCallback(async () => {
-    return runWithDraftTrip(state, (tripId) => useTripsStore.getState().createInviteLink(tripId));
-  }, [runWithDraftTrip, state]);
-
   const handleOpenPlanner = useCallback(async () => {
     if (isOpeningPlanner || isCompletingRef.current) return;
+    if (!isTravelDateRangeValid(state.travelDates)) {
+      setAreDatesPassed(true);
+      setState((s) => ({ ...s, step: "dates" }));
+      return;
+    }
 
     const loaderStartedAt = Date.now();
     const waitForLoaderAnimation = async () => {
@@ -756,76 +771,54 @@ export function OnboardingFlow() {
     // Do not chain onto autosave queue — a hung POST /trips would block completion forever.
     saveQueueRef.current = Promise.resolve();
 
-    let tripId: string | null = null;
     try {
-      tripId = (await saveSnapshot(snapshot, { completing: true })) ?? draftTripIdRef.current;
+      const tripId = await saveSnapshot(snapshot, { completing: true });
+      if (!tripId) {
+        setCompletionError(t("onboarding.summaryCompleteNoTrip"));
+        return;
+      }
       lastSavedStateRef.current = JSON.stringify(snapshot);
 
-      if (tripId) {
-        const { setActiveTrip, syncTrip, setRoute, setRoutePoints } = useTripsStore.getState();
-        const routeStops = snapshot.routePlanning.selectedRouteStops;
-        if (routeStops.length > 0) {
-          const start = (snapshot.travelDates.departureDate ?? snapshot.travelDates.startDate)?.slice(0, 10) ?? "";
-          const end = (snapshot.travelDates.returnDate ?? snapshot.travelDates.endDate)?.slice(0, 10) ?? "";
-          const travelerCount = Math.max(
-            1,
-            1 + snapshot.selectedFriends.length + snapshot.emailInvites.length
-          );
-          const materializedRoute = await materializeOnboardingRoute(tripId, routeStops, {
-            tripDays: tripDurationDays(start, end),
-            locale: i18n.language,
-            travelerCount,
-            budgetAmount: snapshot.budgetAmount,
-            budgetCurrency: snapshot.budgetCurrency,
-            budgetAllocation: snapshot.budgetAllocation,
-            selectedServiceStops: [],
-            startDate: start || undefined,
-            endDate: end || undefined,
-            preferredTransport: snapshot.transport.preferredTransport,
-          }).catch((error) => {
-            console.warn("[onboarding] route materialize failed", error);
-            return null;
-          });
-          if (materializedRoute?.routePoints.length) {
-            setRoutePoints(tripId, materializedRoute.routePoints);
-            setRoute(tripId, {
-              destination: buildTripName(snapshot, i18n.language, t),
-              description: buildTripDescription(snapshot),
-              totalDuration: `${tripDurationDays(start, end)} ${t("onboarding.days")}`,
-              points: materializedRoute.routePoints.map((point) => ({
-                name: point.name,
-                description: point.description,
-                coordinates: point.coordinates,
-                category: "sight",
-                estimatedTime: point.estimatedTime,
-              })),
-            });
-          }
-        }
-        if (snapshot.budgetMode === "use-budget" && snapshot.budgetAmount > 0) {
-          await saveTripBudget(tripId, {
-            total_budget: snapshot.budgetAmount,
-            currency: snapshot.budgetCurrency,
-            categories: categoryLimitsFromAllocation(
-              snapshot.budgetAmount,
-              snapshot.budgetAllocation
-            ),
-          }).catch((error) => {
-            console.warn("[onboarding] budget seed failed", error);
-          });
-        }
-        setActiveTrip(tripId);
-        await syncTrip(tripId).catch((error) => {
-          console.warn("[onboarding] post-complete sync failed", error);
+      const route = await saveOnboardingRoute(tripId, toCreationState(snapshot), i18n.language);
+      if (snapshot.budgetMode === "use-budget" && snapshot.budgetAmount > 0) {
+        await saveTripBudget(tripId, {
+          total_budget: snapshot.budgetAmount,
+          currency: snapshot.budgetCurrency,
+          categories: categoryLimitsFromAllocation(
+            snapshot.budgetAmount,
+            snapshot.budgetAllocation
+          ),
+        }).catch((error) => {
+          console.warn("[onboarding] budget seed failed", error);
         });
-        void syncFriendInvites(snapshot, tripId).catch((error) => {
-          console.warn("[onboarding] friend invite sync failed", error);
-        });
-      } else {
-        throw new Error(t("onboarding.summaryCompleteNoTrip"));
       }
+      // The last step: until everything is saved the trip stays a draft and the button can be pressed again.
+      await patchCreationState(tripId, { onboardingCompleted: true });
+      isFinishedRef.current = true;
+      clearOnboardingDraft();
 
-      localStorage.removeItem(ONBOARDING_LOCAL_DRAFT_KEY);
+      const { setActiveTrip, syncTrip, setRoute, setRoutePoints } = useTripsStore.getState();
+      if (route?.routePoints.length) {
+        const start = (snapshot.travelDates.departureDate ?? snapshot.travelDates.startDate)?.slice(0, 10) ?? "";
+        const end = (snapshot.travelDates.returnDate ?? snapshot.travelDates.endDate)?.slice(0, 10) ?? "";
+        setRoutePoints(tripId, route.routePoints);
+        setRoute(tripId, {
+          destination: buildTripName(snapshot, i18n.language, t),
+          description: buildTripDescription(snapshot),
+          totalDuration: `${tripDurationDays(start, end)} ${t("onboarding.days")}`,
+          points: route.routePoints.map((point) => ({
+            name: point.name,
+            description: point.description,
+            coordinates: point.coordinates,
+            category: "sight",
+            estimatedTime: point.estimatedTime,
+          })),
+        });
+      }
+      setActiveTrip(tripId);
+      await syncTrip(tripId);
+      void syncInvites(tripId);
+
       trackAnalytics("onboarding_completed", {
         route_stop_count: snapshot.routePlanning.selectedRouteStops.length,
         trip_type: snapshot.tripType ?? "solo",
@@ -835,65 +828,16 @@ export function OnboardingFlow() {
       router.push(`/dashboard/trip/${tripId}`);
     } catch (error) {
       console.warn("[onboarding] complete onboarding failed", error);
-      const fallbackTripId = draftTripIdRef.current;
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : t("onboarding.summaryCompleteFailed");
-
-      if (fallbackTripId) {
-        try {
-          await patchCreationState(fallbackTripId, {
-            ...toCreationState(snapshot),
-            onboardingCompleted: true,
-          });
-          const routeStops = snapshot.routePlanning.selectedRouteStops;
-          if (routeStops.length > 0) {
-            const start = (snapshot.travelDates.departureDate ?? snapshot.travelDates.startDate)?.slice(0, 10) ?? "";
-            const end = (snapshot.travelDates.returnDate ?? snapshot.travelDates.endDate)?.slice(0, 10) ?? "";
-            const travelerCount = Math.max(
-              1,
-              1 + snapshot.selectedFriends.length + snapshot.emailInvites.length
-            );
-            const materializedRoute = await materializeOnboardingRoute(fallbackTripId, routeStops, {
-              tripDays: tripDurationDays(start, end),
-              locale: i18n.language,
-              travelerCount,
-              budgetAmount: snapshot.budgetAmount,
-              budgetCurrency: snapshot.budgetCurrency,
-              budgetAllocation: snapshot.budgetAllocation,
-              selectedServiceStops: [],
-              startDate: start || undefined,
-              endDate: end || undefined,
-              preferredTransport: snapshot.transport.preferredTransport,
-            }).catch(() => null);
-            if (materializedRoute?.routePoints.length) {
-              useTripsStore.getState().setRoutePoints(fallbackTripId, materializedRoute.routePoints);
-              useTripsStore.getState().setRoute(fallbackTripId, {
-                destination: buildTripName(snapshot, i18n.language, t),
-                description: buildTripDescription(snapshot),
-                totalDuration: `${tripDurationDays(start, end)} ${t("onboarding.days")}`,
-                points: materializedRoute.routePoints.map((point) => ({
-                  name: point.name,
-                  description: point.description,
-                  coordinates: point.coordinates,
-                  category: "sight",
-                  estimatedTime: point.estimatedTime,
-                })),
-              });
-            }
-          }
-          useTripsStore.getState().setActiveTrip(fallbackTripId);
-          localStorage.removeItem(ONBOARDING_LOCAL_DRAFT_KEY);
-          await waitForLoaderAnimation();
-          router.push(`/dashboard/trip/${fallbackTripId}`);
-          return;
-        } catch (patchError) {
-          console.warn("[onboarding] local completion patch failed", patchError);
-        }
+      const maxPoints = routePointLimitFromError(error);
+      if (isAlreadyCompleted(error) && draftTripIdRef.current) {
+        openFinishedTrip(draftTripIdRef.current);
+      } else if (maxPoints !== null) {
+        setCompletionError(t("tripWorkspace.locations.freeRoutePointLimit", { max: maxPoints }));
+      } else if (errorCode(error) === "WORKSPACE_MODE_GROUP_REQUIRED") {
+        setCompletionError(t("tripWorkspace.settings.soloModeMembersBlocked"));
+      } else {
+        setCompletionError(t("onboarding.summaryCompleteFailed"));
       }
-
-      setCompletionError(message);
     } finally {
       await waitForLoaderAnimation();
       isCompletingRef.current = false;
@@ -902,11 +846,12 @@ export function OnboardingFlow() {
   }, [
     isOpeningPlanner,
     i18n.language,
+    openFinishedTrip,
     patchCreationState,
     router,
     saveSnapshot,
     state,
-    syncFriendInvites,
+    syncInvites,
     t,
   ]);
 
@@ -914,7 +859,7 @@ export function OnboardingFlow() {
     if (state.step === "inviteFriends") {
       setState((s) => ({ ...s, step: "budget" }));
     } else if (state.step === "budget") {
-      setState((s) => ({ ...s, step: "departure" }));
+      setState((s) => ({ ...s, budgetMode: "no-limit", step: "departure" }));
     } else if (state.step === "routePlanning") {
       const nextState: OnboardingState = {
         ...state,
@@ -944,6 +889,9 @@ export function OnboardingFlow() {
   const isRoutePlanning = state.step === "routePlanning";
   const isTransport = state.step === "transport";
   const datesNextDisabled = isDates && !isTravelDateRangeValid(state.travelDates);
+
+  // Step 1 must not be offered while an earlier draft may still arrive.
+  if (!isDraftReady) return <Loader fullPage />;
 
   return (
     <OnboardingLayout
@@ -982,11 +930,13 @@ export function OnboardingFlow() {
         <InviteFriendsStep
           selectedFriends={state.selectedFriends}
           emailInvites={state.emailInvites}
-          onAddFriend={handleAddFriend}
-          onAddEmailInvite={handleAddEmailInvite}
+          onAddFriend={invites.addFriend}
+          onAddEmailInvite={invites.addEmailInvite}
           onRemoveFriend={handleRemoveFriend}
           onClearAll={handleClearAll}
-          onCreateInviteLink={handleCreateInviteLink}
+          onCreateInviteLink={invites.createInviteLink}
+          failedInvites={invites.failedInvites}
+          freePlaces={invites.freePlaces}
         />
       )}
 
@@ -1023,6 +973,7 @@ export function OnboardingFlow() {
         <DatesStep
           travelDates={state.travelDates}
           onTravelDatesChange={handleTravelDatesChange}
+          notice={areDatesPassed ? t("onboarding.datesPassed") : undefined}
         />
       )}
 
@@ -1034,6 +985,7 @@ export function OnboardingFlow() {
           customTripGoal={state.customTripGoal}
           paidAlesyaEnabled={canAccessAlesya}
           subscriptionResolved={subscriptionResolved}
+          maxRoutePoints={maxRoutePoints}
           travelDates={state.travelDates}
           budgetMode={state.budgetMode}
           budgetAmount={state.budgetAmount}

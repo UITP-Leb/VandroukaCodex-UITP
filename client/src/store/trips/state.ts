@@ -36,8 +36,9 @@ export interface TripsState {
   // Members
   removeMember: (tripId: string, memberId: string) => Promise<void>;
   removePendingInvite: (tripId: string, inviteIdOrEmail: string) => Promise<void>;
-  sendInvites: (tripId: string, emails: string[]) => Promise<void>;
-  createInviteLink: (tripId: string) => Promise<string>;
+  /** Throws `InviteDeliveryError` when some of the people were not invited. `resend` repeats sent invitations. */
+  sendInvites: (tripId: string, emails: string[], options?: { resend?: boolean }) => Promise<void>;
+  createInviteLink: (tripId: string) => Promise<{ id: string; url: string }>;
 
   // Route & Budget (local)
   setRoutePoints: (tripId: string, points: Trip["routePoints"]) => void;

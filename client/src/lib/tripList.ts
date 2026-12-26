@@ -45,9 +45,11 @@ export function isAbandonedTripShell(trip: Trip, now = Date.now()): boolean {
   return !(now - Date.parse(trip.updatedAt) < SHELL_GRACE_MS);
 }
 
-export function findIncompleteOnboardingDraft(trips: Trip[]): Trip | undefined {
+/** The newest own draft. A friend's unfinished trip belongs to the friend and is never continued here. */
+export function findIncompleteOnboardingDraft(trips: Trip[], userId: string): Trip | undefined {
   return trips
-    .filter((trip) => isOnboardingCreationState(trip.creationState) && !isTripListedInDashboard(trip))
+    .filter((trip) =>
+      trip.ownerId === userId && isOnboardingCreationState(trip.creationState) && !isTripListedInDashboard(trip))
     .sort(
       (a, b) =>
         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),

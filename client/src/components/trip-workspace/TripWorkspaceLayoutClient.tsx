@@ -6,6 +6,7 @@ import { emitTripSync } from "@/lib/tripSyncBus";
 import { PageTransition } from "@/components/PageTransition";
 import { TripWorkspaceShell } from "@/components/trip-workspace/TripWorkspaceShell";
 import { ensureTripWorkspaceTripInStore } from "@/lib/ensureTripWorkspaceTrip";
+import { useFinishListedDraft } from "@/hooks/useFinishListedDraft";
 import { useTripCreationState } from "@/hooks/useTripCreationState";
 import { useTripItinerarySync } from "@/hooks/useTripItinerarySync";
 import { useTripSync } from "@/hooks/useTripSync";
@@ -27,6 +28,7 @@ export function TripWorkspaceLayoutClient({
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
 
   useTripCreationState(tripId);
+  useFinishListedDraft(tripId);
   useTripItinerarySync(tripId);
   useTripSync(tripId);
 

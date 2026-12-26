@@ -4,10 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Link2, Loader2, Mail, Search, Send, X } from "lucide-react";
 import { Input, Avatar } from "@/components/ui";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import { showToast } from "@/lib/toast";
 import type { OnboardingEmailInvite, OnboardingParticipant } from "./onboardingTypes";
 import { useFriendsStore, type FriendModel } from "@/store/friendsStore";
 import styles from "./InviteFriendsStep.module.scss";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { isGroupFullError } from "./useOnboardingInvites";
 
 interface InviteFriendsStepProps {
   selectedFriends: OnboardingParticipant[];
@@ -16,7 +19,10 @@ interface InviteFriendsStepProps {
   onAddEmailInvite: (invite: OnboardingEmailInvite) => Promise<void>;
   onRemoveFriend: (id: string) => void;
   onClearAll: () => void;
-  onCreateInviteLink: () => Promise<string>;
+  onCreateInviteLink: () => Promise<{ url: string; reused: boolean }>;
+  /** Addresses whose invitation did not leave: the friend can be invited again. */
+  failedInvites: ReadonlySet<string>;
+  freePlaces: number;
 }
 
 export function InviteFriendsStep({
@@ -27,6 +33,8 @@ export function InviteFriendsStep({
   onRemoveFriend,
   onClearAll,
   onCreateInviteLink,
+  failedInvites,
+  freePlaces,
 }: InviteFriendsStepProps) {
   const { t } = useTranslation();
   const friends = useFriendsStore((state) => state.friends);
@@ -38,7 +46,7 @@ export function InviteFriendsStep({
   const [emailError, setEmailError] = useState("");
   const [emailSent, setEmailSent] = useState(false);
   const [emailSending, setEmailSending] = useState(false);
-  const [linkStatus, setLinkStatus] = useState("");
+  const [linkStatus, setLinkStatus] = useState<{ text: string; url?: string } | null>(null);
   const [isCreatingLink, setIsCreatingLink] = useState(false);
 
   useEffect(() => {
@@ -78,6 +86,15 @@ export function InviteFriendsStep({
   const totalSelected = selectedFriends.length;
   const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+  // The answer about an address may come when its window, or the whole step, is already closed.
+  const emailModalShownRef = useRef(false);
+  useEffect(() => {
+    emailModalShownRef.current = emailModalOpen;
+    return () => {
+      emailModalShownRef.current = false;
+    };
+  }, [emailModalOpen]);
+
   const openEmailModal = () => {
     setEmailModalOpen(true);
     setEmailSent(false);
@@ -101,11 +118,15 @@ export function InviteFriendsStep({
     if (isCreatingLink) return;
     setIsCreatingLink(true);
     try {
-      const url = await onCreateInviteLink();
-      await navigator.clipboard?.writeText(url);
-      setLinkStatus(t("onboarding.inviteLinkCopied"));
-    } catch {
-      setLinkStatus(t("onboarding.inviteLinkCopyFailed"));
+      const { url, reused } = await onCreateInviteLink();
+      await copyTextToClipboard(url).then(
+        () => setLinkStatus({ text: t(reused ? "onboarding.inviteLinkCopiedAgain" : "onboarding.inviteLinkCopied") }),
+        () => setLinkStatus({ text: t("onboarding.inviteLinkCopyManually"), url }),
+      );
+    } catch (error) {
+      setLinkStatus({
+        text: t(isGroupFullError(error) ? "tripWorkspace.group.groupFull" : "onboarding.inviteLinkCopyFailed"),
+      });
     }
     setIsCreatingLink(false);
   }, [onCreateInviteLink, t, isCreatingLink]);
@@ -126,12 +147,18 @@ export function InviteFriendsStep({
           email,
         });
       }
+      if (!emailModalShownRef.current) return;
       setEmailValue(email);
       setEmailError("");
       setEmailSent(true);
-    } catch {
-      setEmailError(t("onboarding.emailInviteFailed"));
-      setEmailSent(false);
+    } catch (error) {
+      const isFull = isGroupFullError(error);
+      if (emailModalShownRef.current) {
+        setEmailError(t(isFull ? "tripWorkspace.group.groupFull" : "onboarding.emailInviteFailed"));
+        setEmailSent(false);
+      } else {
+        showToast.error(isFull ? t("tripWorkspace.group.groupFull") : t("onboarding.inviteNotSent", { names: email }));
+      }
     } finally {
       setEmailSending(false);
     }
@@ -165,7 +192,15 @@ export function InviteFriendsStep({
           <span>{t("onboarding.inviteByEmail")}</span>
         </button>
       </div>
-      {linkStatus && <span className={styles.inlineStatus}>{linkStatus}</span>}
+      {linkStatus && (
+        <span className={styles.inlineStatus}>
+          {linkStatus.text}
+          {linkStatus.url && <span className={styles.inviteLinkText}>{linkStatus.url}</span>}
+        </span>
+      )}
+      {!linkStatus && freePlaces === 0 && (
+        <span className={styles.inlineStatus}>{t("tripWorkspace.group.groupFull")}</span>
+      )}
 
       <div className={styles.searchWrap}>
         <Input
@@ -185,7 +220,8 @@ export function InviteFriendsStep({
         </span>
         <div className={styles.friendList}>
           {filteredSuggestions.length ? filteredSuggestions.map((friend) => {
-            const alreadySelected = selectedIds.has(friend.id);
+            const isInvited = selectedIds.has(friend.id) && !failedInvites.has(friend.email?.toLowerCase() ?? "");
+            const hasNoPlace = !selectedIds.has(friend.id) && freePlaces === 0;
             return (
               <div key={friend.id} className={styles.friendRow}>
                 <div className={styles.friendRowLeft}>
@@ -197,12 +233,12 @@ export function InviteFriendsStep({
                 </div>
                 <button
                   type="button"
-                  className={`${styles.invitePill} ${alreadySelected ? styles.invitePillDone : ""}`}
-                  onClick={() => { if (!alreadySelected) onAddFriend(friend); }}
-                  disabled={alreadySelected}
-                  aria-label={alreadySelected ? t("onboarding.invited") : t("onboarding.invite")}
+                  className={`${styles.invitePill} ${isInvited ? styles.invitePillDone : ""}`}
+                  onClick={() => onAddFriend(friend)}
+                  disabled={isInvited || hasNoPlace}
+                  aria-label={isInvited ? t("onboarding.invited") : t("onboarding.invite")}
                 >
-                  {alreadySelected ? t("onboarding.invited") : t("onboarding.invite")}
+                  {isInvited ? t("onboarding.invited") : t("onboarding.invite")}
                 </button>
               </div>
             );

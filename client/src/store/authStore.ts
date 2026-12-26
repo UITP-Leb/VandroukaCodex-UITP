@@ -16,8 +16,10 @@ import {
   isDevAuthEnabled,
   loginDevUserViaBackend,
 } from "../lib/devAuth";
+import { clearOnboardingDraft } from "../lib/onboardingDraft";
 
 function clearPersistedTripsForAuth() {
+  clearOnboardingDraft();
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { useTripsStore } = require("./tripsStore");
