@@ -431,9 +431,22 @@ try {
     assert.equal((await call("PATCH", "/profile", { profile: { name: long } }, user.bearer)).status, 400);
     assert.equal((await call("PATCH", "/profile", { profile: { bio: "b".repeat(2001) } }, user.bearer)).status, 400);
     assert.equal((await call("PATCH", "/profile", { privacy: { friendDiscovery: "no" } }, user.bearer)).status, 400);
+    assert.equal((await call("PATCH", "/profile", { profile: { email: `${"n".repeat(255)}@example.test` } }, user.bearer)).body.code, "INVALID_EMAIL");
     assert.equal((await call("PATCH", "/auth/profile", { name: long }, user.bearer)).status, 400);
     assert.equal((await post("/auth/register", { email: address("long"), password: "long-password", name: long })).body.code, "NAME_TOO_LONG");
     assert.equal((await call("GET", "/profile", undefined, user.bearer)).body.profile.name, "New name");
+  });
+
+  await check("trip texts are bounded above what the interface lets a person type", async () => {
+    const user = await account("texts");
+    // The wizard names a trip "city — own wish"; the field of the wish takes 500 characters, like the one of a task.
+    const trip = await post("/trips", { name: `Minsk — ${"w".repeat(500)}`, description: "" }, user.bearer);
+    assert.equal(trip.status, 200, JSON.stringify(trip.body));
+    assert.equal((await call("PATCH", `/trips/${trip.body.id}`, { name: `Grodno — ${"w".repeat(500)}` }, user.bearer)).status, 200);
+    assert.equal((await post(`/trips/${trip.body.id}/tasks`, { title: "t".repeat(500) }, user.bearer)).status, 200);
+    assert.equal((await post(`/trips/${trip.body.id}/tasks`, { title: "t".repeat(1001) }, user.bearer)).status, 400);
+    assert.equal((await post("/trips", { name: "n".repeat(1001) }, user.bearer)).status, 400);
+    assert.equal((await call("PATCH", `/trips/${trip.body.id}`, { note: "n".repeat(10_001) }, user.bearer)).status, 400);
   });
 
   await check("a support request counts once the team's mailbox took it", async () => {
