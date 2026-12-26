@@ -1,13 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Calendar, CheckCircle2, LayoutGrid, MapPin, Plus, Receipt, Route, Users, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GroupChat } from "@/components/GroupChat";
+import { TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
 import { Avatar, AvatarGroup } from "@/components/ui";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useTripsStore } from "@/store/tripsStore";
 import { useAuthStore } from "@/store/authStore";
+import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { useOptionalGroupChatState } from "@/contexts/GroupChatContext";
 import { useTripEstimateSummary } from "@/hooks/useTripEstimateSummary";
@@ -60,7 +62,13 @@ function MessengerConnected({
 }: GroupMessengerProps & { tripId: string }) {
   const { t, i18n } = useTranslation();
   const activeTrip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId)!);
-  const { user } = useAuthStore();
+  const { user, isGuest } = useAuthStore();
+  const loadTripAccess = useSubscriptionStore((s) => s.loadTripAccess);
+  // Undefined until the server answers: the chat is closed only by its refusal.
+  const chatIsClosed = useSubscriptionStore((s) => Boolean(s.tripAccess[tripId]) && !s.canUseForTrip(tripId, "canAccessGroupChat"));
+  useEffect(() => {
+    if (!isGuest) void loadTripAccess(tripId).catch(() => undefined);
+  }, [isGuest, loadTripAccess, tripId]);
   const { ensureAuth } = useAuthGate(
     t("authGate.descGroup")
   );
@@ -224,17 +232,21 @@ function MessengerConnected({
       </div>
 
       <div className={styles.chatArea}>
-        <GroupChat
-          groupId={tripId}
-          currentUserId={user?.id ?? ""}
-          isOpen
-          onClose={() => {}}
-          variant="inline"
-          hideHeader
-          messengerMode
-          onRegisterSend={onRegisterAlisa}
-          toolbarPortal={toolbarPortal}
-        />
+        {chatIsClosed ? (
+          <TripChatPaywall tripId={tripId} />
+        ) : (
+          <GroupChat
+            groupId={tripId}
+            currentUserId={user?.id ?? ""}
+            isOpen
+            onClose={() => {}}
+            variant="inline"
+            hideHeader
+            messengerMode
+            onRegisterSend={onRegisterAlisa}
+            toolbarPortal={toolbarPortal}
+          />
+        )}
       </div>
     </div>
   );

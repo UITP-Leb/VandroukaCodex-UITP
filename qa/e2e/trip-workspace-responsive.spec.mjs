@@ -51,6 +51,21 @@ for(const width of [320,390,768,820,1024,1025]){
   }
  });
 }
+for(const width of [390,768,820,1024]){
+ test("trip chat keeps a way to the other sections at "+width+"px",async({page})=>{
+  test.skip(!email||!password||!tripId,"Disposable QA account and trip ID required");
+  await page.setViewportSize({width,height:844});
+  await auth(page);
+  await page.goto(`/ru/dashboard/trip/${encodeURIComponent(tripId)}`,{waitUntil:"domcontentloaded"});
+  const menu=page.getByRole("button",{name:"Меню",exact:true}).filter({visible:true});
+  await expect(menu).toHaveCount(1);
+  await menu.click();
+  const budget=page.locator("#trip-workspace-navigation").getByRole("link",{name:"Бюджет"});
+  await expect(budget).toBeInViewport();
+  await budget.click();
+  await expect(page).toHaveURL(/\/budget$/,{timeout:20000});
+ });
+}
 test("calendar has a keyboard-scrollable horizontal week region",async({page})=>{
  test.skip(!email||!password||!tripId,"Disposable QA account and trip ID required");
  await page.setViewportSize({width:390,height:844});

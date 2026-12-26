@@ -87,9 +87,17 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 - Every open trip page listens to `/ws` with one connection per tab. Events name the changed section and the page reloads it; `trip_deleted` and `access_revoked` close the trip for that person.
 - Regression: `npm --prefix server run test:trip-route`, `npm --prefix server run test:route`.
 
+## Trip list and opening a trip
+
+- The browser never deletes a trip on its own. `client/src/lib/tripList.ts` only leaves unfinished drafts out of the lists; a trip with other people or pending invitations is always listed. "My trips" shows every listed trip.
+- Opening `/dashboard/trip/:tripId` never creates a trip for a signed-in person. The workspace shows the trip once `GET /trips/:tripId` or the list has brought it; 403/404 shows "trip not found", any other failure offers a retry.
+- `POST /trips` with an id that belongs to another owner answers 409 `TRIP_ID_TAKEN`; repeating it with one's own id returns the existing trip.
+- Regression: `npm --prefix client run test:trips`, `npm run qa:db`, `qa/e2e/groups-invites-onboarding.spec.mjs`.
+
 ## Responsive shell
 
 - The global sidebar is hidden up to and including 1024px; the compact navigation and the More dialog must be available from 320px to 1024px.
-- The trip sidebar becomes an accessible off-canvas dialog up to and including 768px. The breakpoint of `TripWorkspaceMobileContext` must match the CSS.
+- The personal pages (`PersonalSessionPage`) have their own shell: up to and including 1024px the header holds notifications and the profile, the bottom bar has three sections, and the card that creates a trip is visible at every width.
+- The trip sidebar becomes an accessible off-canvas dialog up to and including 1024px. The breakpoint of `TripWorkspaceMobileContext` must match the CSS, also that of the menu button in the chat header: the chat hides the common mobile header.
 - Shared modal, drawer and compact navigation use `useAccessibleOverlay`: the topmost one owns Escape and Tab, locks body scroll and returns focus to its trigger.
-- Browser matrix: `qa/e2e/responsive-foundation.spec.mjs`, `qa/e2e/trip-workspace-responsive.spec.mjs`.
+- Browser matrix: `qa/e2e/responsive-foundation.spec.mjs`, `qa/e2e/dashboard-responsive.spec.mjs`, `qa/e2e/trip-workspace-responsive.spec.mjs`.
