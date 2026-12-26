@@ -126,3 +126,54 @@ test.describe("calendar on a touch screen",()=>{
   await expect(hint).toHaveCSS("opacity","1");
  });
 });
+test("a calendar changed by another member is shown as it is and never reported as saved",async({page,request})=>{
+ test.skip(!email||!password||!tripId,"Disposable QA account and trip ID required");
+ test.setTimeout(120000);
+ const api=`${process.env.QA_API_URL}/api`;
+ const headers={authorization:`Bearer ${(await (await request.post(`${api}/auth/login`,{data:{email,password}})).json()).accessToken}`};
+ const calendar=`${api}/trips/${encodeURIComponent(tripId)}/calendar`;
+ const {start_date:startDate}=await (await request.get(`${api}/trips/${encodeURIComponent(tripId)}`,{headers})).json();
+ const firstDay=String(startDate).slice(0,10);
+ const secondDay=new Date(Date.parse(`${firstDay}T00:00:00Z`)+86400000).toISOString().slice(0,10);
+ const event=(name,date,time)=>({id:`cal-manual-live-${name}`,type:"restaurant",title:`Live ${name}`,date,time,lines:[{key:"",fallback:time}]});
+ const save=async data=>expect((await request.put(`${calendar}/events`,{headers,data})).ok()).toBe(true);
+ const remove=name=>request.delete(`${calendar}/events/cal-manual-live-${name}`,{headers});
+ try{
+  await save(event("lunch",firstDay,"13:00"));
+  await save(event("dinner",firstDay,"19:00"));
+  await auth(page);
+  await page.goto(`/ru/dashboard/trip/${encodeURIComponent(tripId)}/calendar`,{waitUntil:"domcontentloaded"});
+  const card=(name,date)=>page.locator(`[data-date="${date}"]`).getByText(`Live ${name}`,{exact:true});
+  const dialog=page.getByRole("dialog");
+  const outdated=page.getByText("Календарь уже изменил другой участник",{exact:false});
+  const setTime=async time=>{
+   await dialog.locator('input[type="time"]').fill(time);
+   await dialog.getByRole("button",{name:"Сохранить время",exact:true}).click();
+  };
+  // Deleted while its window is open.
+  await card("lunch",firstDay).click();
+  await expect(dialog).toBeVisible();
+  await remove("lunch");
+  await expect(card("lunch",firstDay)).toHaveCount(0);
+  await setTime("14:00");
+  await expect(outdated).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(outdated).toHaveCount(0,{timeout:15000});
+  // Moved while the new time is on its way: the page has the move before the refusal comes.
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  await page.route("**/calendar/events/batch",async route=>{await held;await route.continue();});
+  await card("dinner",firstDay).click();
+  await setTime("20:00");
+  const refreshed=page.waitForResponse(response=>response.request().method()==="GET"&&/\/calendar(\?|$)/.test(response.url()));
+  await save(event("dinner",secondDay,"21:00"));
+  await refreshed;
+  release();
+  await expect(outdated).toBeVisible();
+  await expect(card("dinner",secondDay)).toBeVisible();
+  await expect(card("dinner",firstDay)).toHaveCount(0);
+ }finally{
+  await remove("lunch");
+  await remove("dinner");
+ }
+});
