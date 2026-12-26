@@ -51,6 +51,8 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 
 - Full `PUT /trips/:tripId/route` validates every leg endpoint against stop IDs in the same submitted graph; stop IDs must be unique. Foreign or dangling stop IDs are rejected with 400 *before* route deletion. Route replacement obtains a `trips` row `FOR UPDATE` lock inside its PostgreSQL transaction, serializing full replacements for the same trip. This prevents interleaved DELETE/INSERT; it does **not** implement stale-client revision conflict detection.
 - `PATCH /trips/:tripId/creation` merges against the latest state inside a row-locked transaction, protecting independent simultaneous partial edits. Lazy initial-state creation uses compare-and-set to avoid overwriting state saved by another request. Existing full `PUT` still needs revision-precondition design for stale snapshots.
+- Creation state belongs to the organizer. Other members may only add `routePlanning.dismissedSuggestedPlaceIds` and `dismissedSuggestedEventIds`; anything else is 403 `ORGANIZER_REQUIRED`. A completed trip never becomes a draft again: a write with `onboardingCompleted: false` returns 409 `ONBOARDING_ALREADY_COMPLETED`.
+- `GET /trips/:tripId/budget` shows the shared plan (`trips.total_budget` and the category limits) until the person saves personal limits. A new shared total also becomes the organizer's personal total. "No limit" is stored as a total of 0.
 - Authenticated `/trips/:tripId/workspace` hides SQL/internal exceptions behind sanitized section errors; details remain server-side. Responses use `private, no-store`.
 - Regression: `npm --prefix server run test:route`, `npm run qa:db`, `npm run qa:api`.
 

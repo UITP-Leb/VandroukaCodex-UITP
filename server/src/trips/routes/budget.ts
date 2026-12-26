@@ -126,17 +126,17 @@ budgetRouter.get("/", async (req: AuthedRequest, res) => {
   const ownExpenses = payload.expenses.filter((expense) =>
     expense.paid_by === req.user!.sub && expense.sourceKind === "manual"
   );
-  const limits = saved?.category_limits_json ?? {};
   const total = ownExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const ownCategories = payload.categories.map((category) => ({
     ...category,
-    limit: Number(limits[category.id] ?? 0),
+    limit: saved ? Number(saved.category_limits_json?.[category.id] ?? 0) : category.limit,
     spent: ownExpenses.filter((expense) => expense.categoryId === category.id)
       .reduce((sum, expense) => sum + expense.amount, 0),
   }));
   return res.json({
     currency: payload.currency,
-    total_budget: Number(saved?.total_limit ?? 0),
+    // Until a person saves limits of their own, the budget the trip was created with applies.
+    total_budget: saved ? Number(saved.total_limit) : payload.total_budget,
     total_spent: total,
     my_total: total,
     traveler_count: 1,
@@ -302,6 +302,13 @@ budgetRouter.patch("/", async (req: AuthedRequest, res) => {
                             currency = COALESCE($2, currency), updated_at = now()
            WHERE id = $3`,
           [typeof totalBudget === "number" ? totalBudget : null, parsed.data.currency ?? null, tripId]
+        );
+      }
+      if (typeof totalBudget === "number") {
+        // The budget page shows the organizer's own limit once it is saved: it follows the new plan.
+        await client.query(
+          "UPDATE trip_personal_budgets SET total_limit = $1, updated_at = now() WHERE trip_id = $2 AND user_id = $3",
+          [totalBudget, tripId, req.user!.sub]
         );
       }
       for (const category of parsed.data.categories ?? []) {
