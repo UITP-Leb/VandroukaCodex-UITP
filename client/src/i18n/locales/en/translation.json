@@ -222,8 +222,10 @@
     "alesyaPaidOnly": "Alesya is available on a paid plan.",
     "alesyaPaidTitle": "Alesya is available on a paid plan",
     "alesyaPaidDesc": "Purchase a subscription to use the Alesya AI guide on this trip.",
+    "chatPaidDesc": "Purchase a subscription to use the group chat on this trip.",
     "groupPaymentPending": "The organizer chose to pay for the whole group. Access will open after the organizer payment is confirmed.",
     "goToBilling": "Go to billing",
+    "accessCheckFailed": "Could not check your access to the chat.",
     "tiers": {
       "free": "Free",
       "paid": "Paid",

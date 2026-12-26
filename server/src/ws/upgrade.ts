@@ -3,7 +3,7 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer } from "ws";
 import { verifyAccess } from "../auth/jwt.js";
 import { isTripMember } from "../trips/access.js";
-import { attachHandlers } from "./handlers.js";
+import { attachHandlers, hasPaidChat } from "./handlers.js";
 
 function refuse(socket: Duplex, status: string, headers: string[] = []): void {
   if (socket.destroyed) return;
@@ -43,10 +43,11 @@ export function attachWebSocketServer(server: Server): WebSocketServer {
       const payload = verifyAccess(token);
       if (!payload) return refuse(socket, "401 Unauthorized");
       if (!(await isTripMember(tripId, payload.sub))) return refuse(socket, "403 Forbidden");
+      const canReadChat = await hasPaidChat(tripId, payload.sub);
       if (socket.destroyed) return;
 
       wss.handleUpgrade(request, socket, head, (ws) => {
-        attachHandlers(ws, { ws, userId: payload.sub, userName: payload.name, tripId });
+        attachHandlers(ws, { ws, userId: payload.sub, userName: payload.name, tripId, canReadChat });
       });
     } catch (err) {
       console.warn("[ws] upgrade authorization failed:", err instanceof Error ? err.message : err);

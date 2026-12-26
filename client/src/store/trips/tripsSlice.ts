@@ -7,7 +7,7 @@ import type { Trip } from "../../types/trip";
 import { DEFAULT_TRIP_CREATION_STATE } from "../../types/tripCreationState";
 import type { TripCreationState } from "../../types/tripCreationState";
 import { deleteAbandonedShells, prunePhantomMembers, shellTripIdsToPurge } from "./cleanup";
-import { WELCOME_MESSAGE, mapApiMember, mapApiTrip } from "./mapping";
+import { WELCOME_MESSAGE, keepChatState, mapApiMember, mapApiTrip } from "./mapping";
 import { getAuthUserId, getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
 
@@ -54,8 +54,11 @@ export const createTripsSlice: TripsSlice<
                 creationState: mergedCreationState,
                 aiMessages: existing.aiMessages,
                 route: mergedRoute,
-                groupMessages: existing.groupMessages,
+                ...keepChatState(existing),
+                // The list does not carry these either
+                routePoints: existing.routePoints ?? [],
                 bookings: existing.bookings ?? [],
+                tasks: existing.tasks ?? [],
                 // Preserve local activityVotes so votes don't reset on refetch
                 activityVotes: existing.activityVotes ?? {},
                 itinerary: existing.itinerary ?? {},
@@ -123,7 +126,7 @@ export const createTripsSlice: TripsSlice<
             aiMessages: t.aiMessages,
             // Always take server route to get latest memberSelections from all participants
             route: updated.route ?? t.route,
-            groupMessages: t.groupMessages,
+            ...keepChatState(t),
             activityVotes: t.activityVotes ?? {},
             itinerary: t.itinerary ?? {},
             creationState: updated.creationState ?? t.creationState,

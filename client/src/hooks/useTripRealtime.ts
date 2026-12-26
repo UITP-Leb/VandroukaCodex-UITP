@@ -71,6 +71,8 @@ export function useTripRealtime(tripId: string): void {
   }, [isEnabled, queryClient, tripId]);
 
   useEffect(() => {
+    // Between the end of the chat's connection and the start of this one an event may get lost.
+    if (isServedByChat) wasConnectedRef.current = tripId;
     if (!isEnabled || isServedByChat) return;
     let isClosed = false;
     let isOpening = false;
