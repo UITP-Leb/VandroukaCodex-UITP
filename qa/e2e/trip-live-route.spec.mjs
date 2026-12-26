@@ -1,0 +1,126 @@
+import { test, expect } from "./support.mjs";
+
+/** Two members of one trip: what the open page of the first shows while the second changes the trip. */
+const apiBase = (process.env.QA_API_URL || "http://127.0.0.1:4100").replace(/\/$/, "");
+
+test.describe.configure({ mode: "serial" });
+test.beforeEach(({}, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium-1440", "covered once in Chromium");
+  test.setTimeout(90_000);
+});
+
+let organizer;
+let member;
+let places;
+let tripId;
+
+async function api(person, method, path, data) {
+  const response = await fetch(`${apiBase}/api${path}`, {
+    method,
+    headers: { "content-type": "application/json", authorization: `Bearer ${person.token}` },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${JSON.stringify(body)}`);
+  return body;
+}
+
+async function signInByApi(email, password) {
+  const response = await fetch(`${apiBase}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  return { email, password, token: (await response.json()).accessToken };
+}
+
+const choose = (person, place) => api(person, "POST", `/trips/${tripId}/locations/selections`, { catalogLocationId: place.id });
+const savedRoute = () => api(organizer, "GET", `/trips/${tripId}/route`);
+const timeline = (page) => page.locator('[data-alesya-target="route-timeline"]');
+
+/** Signs the page in without the sign-in screen, which has its own tests, and follows its live connections. */
+async function enter(page, person, section) {
+  const live = { opened: 0, open: 0 };
+  page.on("websocket", (socket) => {
+    if (!socket.url().includes(`tripId=${tripId}`)) return;
+    live.opened += 1;
+    live.open += 1;
+    socket.on("close", () => (live.open -= 1));
+  });
+  await page.context().addInitScript(() => {
+    localStorage.setItem("vandrouka.cookie-consent", "accepted");
+    // The closed QA network makes Chromium report that it is offline.
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => true });
+  });
+  const response = await page.context().request.post("/api/auth/session", {
+    data: { action: "login", email: person.email, password: person.password },
+  });
+  expect(response.status()).toBe(200);
+  await page.goto(`/ru/dashboard/trip/${tripId}${section}`, { waitUntil: "domcontentloaded" });
+  return live;
+}
+
+test.beforeAll(async ({}, testInfo) => {
+  if (testInfo.project.name !== "chromium-1440") return;
+  organizer = await signInByApi(process.env.QA_ORGANIZER_EMAIL, process.env.QA_ORGANIZER_PASSWORD);
+  member = await signInByApi(process.env.QA_MEMBER_EMAIL, process.env.QA_MEMBER_PASSWORD);
+  places = (await api(organizer, "GET", "/locations/catalog?limit=3&q=QA")).items;
+  ({ id: tripId } = await api(organizer, "POST", "/trips", { name: "Live route" }));
+  await api(organizer, "PATCH", `/trips/${tripId}/creation`, { onboardingCompleted: true, tripType: "friends" });
+  await api(organizer, "PATCH", `/trips/${tripId}`, { startDate: "2027-03-01", endDate: "2027-03-05" });
+  const { url } = await api(organizer, "POST", `/trips/${tripId}/invite-link`, {});
+  await api(member, "POST", `/trips/invites/${encodeURIComponent(new URL(url).searchParams.get("token"))}/accept`, {});
+  await choose(organizer, places[0]);
+});
+
+test("a place of another member appears on the open route, one connection serves all pages", async ({ page }) => {
+  const live = await enter(page, organizer, "/route");
+  await expect(timeline(page).getByText(places[0].name).first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => live.open).toBe(1);
+
+  await choose(member, places[1]);
+  await expect(timeline(page).getByText(places[1].name).first()).toBeVisible();
+  expect(live.opened).toBe(1);
+
+  await page.getByRole("link", { name: "Календарь" }).first().click();
+  await expect(page.locator('[data-alesya-target="calendar-grid"]').getByText(places[1].name).first()).toBeVisible();
+  expect(live).toEqual({ opened: 1, open: 1 });
+
+  await page.getByRole("link", { name: "Чат" }).first().click();
+  await expect(page.locator("textarea, [contenteditable=true]").first()).toBeVisible();
+  await expect.poll(() => live).toEqual({ opened: 2, open: 1 });
+});
+
+test("an edit of an outdated route keeps the stop another member has added", async ({ page }) => {
+  await page.routeWebSocket(/\/ws\?/, () => {});
+  await enter(page, organizer, "/route");
+  await expect(timeline(page).getByText(places[1].name).first()).toBeVisible({ timeout: 30_000 });
+  // The page does not learn about the new stop.
+  await page.route(new RegExp(`/trips/${tripId}/route$`), (route) =>
+    route.request().method() === "GET" ? route.abort() : route.fallback());
+  await choose(member, places[2]);
+
+  const card = timeline(page).locator("article").filter({ hasText: places[0].name });
+  await card.getByRole("button", { name: "Ещё", exact: true }).dispatchEvent("click");
+  await page.getByRole("button", { name: "Изменить время" }).click();
+  await page.getByRole("dialog").locator("input").first().fill("08:15");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByText("Время обновлено")).toBeVisible();
+
+  const { stops } = await savedRoute();
+  expect(stops.find((stop) => stop.placeId === places[0].id).time).toBe("08:15");
+  expect(stops.map((stop) => stop.placeId)).toEqual(expect.arrayContaining(places.slice(0, 3).map(({ id }) => id)));
+});
+
+test("a route that did not load is not shown as empty and can be loaded again", async ({ page }) => {
+  let isBroken = true;
+  await page.route(new RegExp(`/trips/${tripId}/(route$|workspace)`), (route) =>
+    isBroken ? route.fulfill({ status: 500, json: { error: "unavailable" } }) : route.fallback());
+  await enter(page, organizer, "/route");
+  await expect(page.getByText("Не удалось загрузить маршрут")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Маршрут пока пуст")).toHaveCount(0);
+
+  isBroken = false;
+  await page.getByRole("button", { name: "Повторить" }).click();
+  await expect(timeline(page).getByText(places[0].name).first()).toBeVisible();
+});
