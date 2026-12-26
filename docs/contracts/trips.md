@@ -39,20 +39,39 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 ## Integrity safeguards
 
 - Calendar upsert IDs are globally unique but writes are **trip-scoped**. A foreign trip's event ID must produce a conflict without changing any row. Batch upserts must roll back atomically if any ID belongs to another trip.
+- Calendar events are ordered by date and start time everywhere; `position` only settles events that start together. `POST /calendar/sync-route` writes that order back to the route: it recognises a place by `route_stops.place_id`, reorders the existing location selections and never adds or removes one. A new pair of stops gets a walking leg up to roughly 2 km and the preferred transport of the trip above it.
+- `PUT /calendar/events/batch` changes existing events and answers 409 `CALENDAR_STALE` for an ID that is gone or for an event that is no longer at `previous_date`/`previous_time`. The page sends only the events it changed, plus `order` with the IDs of the day. `PUT /calendar/events` creates manual events and never a `cal-stop-*`, `cal-leg-*` or `cal-booking-*` one.
+- Event kinds live in `server/src/trips/calendarEventTypes.ts` and in the constraint `calendar_events_type_check`; change both together.
+- A published event added to a trip becomes a custom stop among the stops of its own day (`eventRouteSlot` in `client/src/lib/calendarEventRoute.ts`): by its time, or beside the nearest stop of that day when it has none. CMS events have no time of day yet, so the events calendar puts them at 12:00.
+- Buttons on old Alesya cards add only a catalogue place with exactly that name and confirm with a notice. They never ask the assistant.
+- `PUT /route` answers 409 `ROUTE_DAY_OUT_OF_RANGE` for a stop outside the trip dates. A stop that was already saved there may stay until somebody moves it.
 - Only the trusted Next AI service, carrying `SERVICE_TOKEN` **and the actual user's bearer token**, may persist an AI-authored chat message through `/api/internal/trips/:tripId/messages/ai`. The browser route `/trips/:tripId/messages/ai-reply` rejects all posts; never restore browser-supplied AI author attribution. Failure to persist cannot appear as a saved AI message in the UI.
 - `trips.start_date`/`end_date` are authoritative after onboarding. Settings saves also synchronize the `travelDates` creation-state snapshot and regenerate the route-derived calendar only when dates actually change; shortening dates that would strand stops or manually scheduled events returns HTTP 409, never silently drops/relocates them.
 - Route leg metadata (`segments_json`, booked booking IDs, mode) belongs only to its exact ordered `(from_stop_id,to_stop_id)` pair; don't reuse old legs based on array positions after reordering.
-- Confirmed bookings require a positive real amount; pending zero-amount drafts are allowed, negative amounts/refunds need a dedicated workflow. Payer and participants must be trip members; members cannot record another member as payer.
+- Confirmed bookings require a positive real amount; pending zero-amount drafts are allowed, negative amounts/refunds need a dedicated workflow. Payer and participants must be trip members; members cannot record another member as payer. A booking is deleted by its payer or by the organizer.
+- `GET /budget` and the `budget` section of `/workspace` return the same role-based answer (`loadBudgetForRole`). A participant gets their own manual expenses, their own share of linked activity and transport expenses, and their personal limits; until they save a personal budget, the plan of the trip applies. A curator gets a read-only summary of the whole trip.
+- Budget totals are in the trip currency; an expense in another currency counts at the rate recorded with it. A currency switch (`PATCH /budget` or `PATCH /trips/:id`) converts the plan, category and personal limits, expenses, shares and the wizard copy in one transaction. `budget_currency_origins` (migration `114`) keeps what was entered, so switching back restores it unless the amount was edited since.
+- A limit or an expense may not exceed the equivalent of 1,000,000 BYN in any currency (`BUDGET_CAP_EXCEEDED`). A stored amount above it stays readable. `POST /budget/expenses` accepts a client-made UUID `id`; a repeated request with it records one expense.
 - Chat pagination uses a base64url cursor of `{t: ISO timestamp, id: message ID}` with stable PostgreSQL `(created_at,id)` descending order.
 - Poll creation/voting follows the same paid-plan gate as other group chat actions. Revisit only if product explicitly chooses a separate free-poll entitlement.
-- Regression: `npm run qa:db`, `npm run qa:api`, `npm run qa:e2e`.
+- Regression: `npm run qa:db`, `npm run qa:api`, `npm run qa:e2e`; the calendar rules: `npm --prefix server run test:trip-calendar`, `npm --prefix client run test:trip-calendar`.
 
 ## Route and creation state
 
-- Full `PUT /trips/:tripId/route` validates every leg endpoint against stop IDs in the same submitted graph; stop IDs must be unique. Foreign or dangling stop IDs are rejected with 400 *before* route deletion. Route replacement obtains a `trips` row `FOR UPDATE` lock inside its PostgreSQL transaction, serializing full replacements for the same trip. This prevents interleaved DELETE/INSERT; it does **not** implement stale-client revision conflict detection.
+- Full `PUT /trips/:tripId/route` validates every leg endpoint against stop IDs in the same submitted graph; stop IDs must be unique. Foreign or dangling stop IDs are rejected with 400 *before* route deletion. Route replacement obtains a `trips` row `FOR UPDATE` lock inside its PostgreSQL transaction, serializing full replacements for the same trip. This prevents interleaved DELETE/INSERT; copies that became outdated are caught by the route revision (see below).
 - `PATCH /trips/:tripId/creation` merges against the latest state inside a row-locked transaction, protecting independent simultaneous partial edits. Lazy initial-state creation uses compare-and-set to avoid overwriting state saved by another request. Existing full `PUT` still needs revision-precondition design for stale snapshots.
 - Authenticated `/trips/:tripId/workspace` hides SQL/internal exceptions behind sanitized section errors; details remain server-side. Responses use `private, no-store`.
 - Regression: `npm --prefix server run test:route`, `npm run qa:db`, `npm run qa:api`.
+
+## One route for all members
+
+- `GET /trips/:tripId/route` returns a `revision` computed from the saved stops and legs. `PUT` with that revision answers 409 `ROUTE_REVISION_CONFLICT` with the current `route` when somebody has changed it since; the client applies its edit to that route and saves again. `PUT` without a revision replaces the route (creation of a trip, older pages). Stops and legs that stay keep their IDs.
+- Choosing, removing or reordering places changes only their own stops: other stops, days, times and transport stay. A new place takes the requested seat (`position`, counted among points of interest) or the next free day, then the day with the fewest stops. Marking who goes or a status never touches the route. The whole route is built from the chosen places only while it is empty. New routes are spread over the trip by the same rule on the server (`scheduleAttractions`) and in the browser (`scheduleRouteSlots`).
+- Only a new place has to be published in the catalog; a chosen place that was hidden later stays editable.
+- Whoever leaves a trip (or deletes the account) is taken off its places in the same transaction. A place nobody else has chosen is removed together with its stop and entry fee.
+- The worker restores a missing route only for a finished trip whose places were never edited by people.
+- Every open trip page listens to `/ws` with one connection per tab. Events name the changed section and the page reloads it; `trip_deleted` and `access_revoked` close the trip for that person.
+- Regression: `npm --prefix server run test:trip-route`, `npm --prefix server run test:route`.
 
 ## Responsive shell
 

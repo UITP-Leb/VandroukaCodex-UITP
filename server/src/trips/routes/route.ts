@@ -1,10 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
-import { query, withTransaction } from "../../db.js";
+import { runInTransaction } from "../../db.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { assertTripMember, authorizeTrip } from "../access.js";
 import { touchTrip } from "../onboarding.js";
-import { safeJSON } from "../mapper.js";
 import { loadRouteSection } from "../sectionLoaders.js";
 import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
@@ -12,6 +11,9 @@ import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import { estimateLocalTransportBetweenCoordinates } from "../transportEstimator.js";
 import { routeGraphIssues } from "../routeGraphValidation.js";
+import type { DbClient } from "../../db.js";
+import { inclusiveTripDays } from "../../lib/strictTripDates.js";
+import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
 
 export const routeRouter = Router({ mergeParams: true });
 
@@ -70,6 +72,8 @@ const legSchema = z.object({
 const routePutSchema = z.object({
   stops: z.array(stopSchema),
   legs: z.array(legSchema),
+  /** The route this change is based on. Without it the route is replaced as is. */
+  revision: z.string().max(64).optional(),
 }).superRefine((route, ctx) => {
   for (const issue of routeGraphIssues(route)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: issue.path, message: issue.code });
@@ -109,6 +113,27 @@ function formatEstimatedDistance(km: number): string {
   return `≈${km < 10 ? km.toFixed(1) : Math.round(km)} км`;
 }
 
+/**
+ * True when the submitted route puts a stop on a day the trip does not have: the calendar
+ * could not show it. A stop saved there earlier may stay, so that such a route can still be edited.
+ */
+async function hasStopOutsideTrip(
+  client: DbClient,
+  tripId: string,
+  stops: z.infer<typeof stopSchema>[]
+): Promise<boolean> {
+  const dates = await loadTripTravelDates(client, tripId);
+  const tripDays = dates ? inclusiveTripDays(dates.startDate, dates.endDate) : 0;
+  const lastDay = tripDays > 0 ? tripDays : Number.POSITIVE_INFINITY;
+  const outside = stops.filter((stop) => stop.day < 1 || stop.day > lastDay);
+  if (outside.length === 0) return false;
+  const saved = await client.query<{ id: string; day: number }>("SELECT id, day FROM route_stops WHERE trip_id = $1", [
+    tripId,
+  ]);
+  const savedDay = new Map(saved.rows.map((stop) => [stop.id, stop.day]));
+  return outside.some((stop) => !stop.id || savedDay.get(stop.id) !== stop.day);
+}
+
 routeRouter.get("/", async (req: AuthedRequest, res) => {
   const tripId = req.params.tripId!;
   const access = await authorizeTrip(tripId, req.user!.sub, "route:read");
@@ -141,17 +166,36 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
   const stopIdMap = new Map<string, string>();
   const stopMetaById = new Map<string, { coordinates: [number, number]; type: string }>();
 
-  await withTransaction(async (client) => {
+  const refusal = await runInTransaction(async (client) => {
     // Serialize full route replacements for this trip. This prevents two requests
     // from interleaving DELETE/INSERT operations across their transactions.
     const locked = await client.query("SELECT id FROM trips WHERE id = $1 FOR UPDATE", [tripId]);
     if (!locked.rowCount) throw new Error("Trip not found during route save");
+    if (parsed.data.revision !== undefined) {
+      // Somebody else has changed the route since: saving this copy would undo their work.
+      const current = await loadRouteSection(tripId);
+      if (current.revision !== parsed.data.revision) {
+        return { error: "The route has changed", code: "ROUTE_REVISION_CONFLICT", route: current };
+      }
+    }
+    if (await hasStopOutsideTrip(client, tripId, parsed.data.stops)) {
+      return { error: "A route stop is outside the trip dates", code: "ROUTE_DAY_OUT_OF_RANGE" };
+    }
+    // A stop or leg that stays keeps its id: pages opened by others refer to it.
+    const savedIds = await client.query<{ id: string }>(
+      `SELECT id::text AS id FROM route_stops WHERE trip_id = $1
+       UNION SELECT id::text FROM route_legs WHERE trip_id = $1`,
+      [tripId]
+    );
+    const reusableIds = new Set(savedIds.rows.map((row) => row.id));
+    const keptId = (id: string | undefined) => (id !== undefined && reusableIds.delete(id) ? id : null);
     await client.query("DELETE FROM route_legs WHERE trip_id = $1", [tripId]);
     await client.query("DELETE FROM route_stops WHERE trip_id = $1", [tripId]);
 
     for (const [idx, stop] of parsed.data.stops.entries()) {
       const clientId = stop.id ?? `stop-${idx}`;
-      const newId = uuid();
+      const savedId = keptId(stop.id);
+      const newId = savedId ?? uuid();
       stopIdMap.set(clientId, newId);
       stopMetaById.set(newId, { coordinates: stop.coordinates, type: stop.type ?? "attraction" });
       const [lat, lng] = stop.coordinates;
@@ -180,7 +224,7 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
           stop.show_start ?? stop.showStart ?? false,
           stop.position ?? idx,
           stop.type ?? "attraction",
-          stop.place_id ?? stop.placeId ?? (stop.type === "attraction" ? stop.id ?? null : null),
+          stop.place_id ?? stop.placeId ?? (stop.type === "attraction" && !savedId ? stop.id ?? null : null),
           stop.city ?? null,
           stop.region ?? null,
           stop.source ?? (stop.type === "attraction" || !stop.type ? "site-places" : "external-search"),
@@ -199,7 +243,7 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
       // Both endpoints must come from the stops in this same submission.
       const fromId = stopIdMap.get(fromRaw)!;
       const toId = stopIdMap.get(toRaw)!;
-      const legId = uuid();
+      const legId = keptId(leg.id) ?? uuid();
       const fromMeta = stopMetaById.get(fromId);
       const toMeta = stopMetaById.get(toId);
       const estimate =
@@ -233,97 +277,13 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
     }
 
     await rebuildCalendarFromRouteInTx(client, tripId);
+    return null;
   });
+  if (refusal) return res.status(409).json(refusal);
 
   await touchTrip(tripId);
   hub.broadcast(tripId, { type: "route_updated" });
   hub.broadcast(tripId, { type: "calendar_updated" });
 
-  const stops = await query<{
-    id: string;
-    day: number;
-    time: string;
-    name: string;
-    description: string;
-    lat: string;
-    lng: string;
-    image: string | null;
-    tags_json: unknown;
-    show_start: boolean;
-    stop_type: string;
-    place_id: string | null;
-    city: string | null;
-    region: string | null;
-    source: string;
-    requires_user_choice: boolean;
-    action_url: string | null;
-    cost_json: unknown;
-    estimated_duration_minutes: number | null;
-    position: number;
-  }>(
-    `SELECT id, day, time, name, description, lat, lng, image, tags_json, show_start,
-            stop_type, place_id, city, region, source, requires_user_choice, action_url,
-            cost_json, estimated_duration_minutes, position
-     FROM route_stops WHERE trip_id = $1 ORDER BY position ASC, day ASC, time ASC`,
-    [tripId]
-  );
-  const legs = await query<{
-    id: string;
-    from_stop_id: string;
-    to_stop_id: string;
-    mode: string;
-    duration: string;
-    distance: string;
-    via: string | null;
-    segments_json: unknown;
-    booked_booking_id: string | null;
-    position: number;
-  }>(
-    `SELECT id, from_stop_id, to_stop_id, mode, duration, distance, via, segments_json, booked_booking_id, position
-     FROM route_legs WHERE trip_id = $1 ORDER BY position ASC`,
-    [tripId]
-  );
-
-  res.json({
-    stops: stops.map((s) => ({
-      id: s.id,
-      day: s.day,
-      time: s.time,
-      name: s.name,
-      description: s.description,
-      coordinates: [Number(s.lat), Number(s.lng)] as [number, number],
-      image: s.image ?? undefined,
-      tags: safeJSON(s.tags_json, []),
-      show_start: s.show_start,
-      showStart: s.show_start,
-      type: s.stop_type,
-      place_id: s.place_id,
-      placeId: s.place_id ?? undefined,
-      city: s.city ?? undefined,
-      region: s.region ?? undefined,
-      source: s.source,
-      requires_user_choice: s.requires_user_choice,
-      requiresUserChoice: s.requires_user_choice,
-      action_url: s.action_url,
-      actionUrl: s.action_url ?? undefined,
-      cost: safeJSON(s.cost_json, undefined),
-      estimated_duration_minutes: s.estimated_duration_minutes,
-      estimatedDurationMinutes: s.estimated_duration_minutes ?? undefined,
-    })),
-    legs: legs.map((l) => ({
-      id: l.id,
-      from_stop_id: l.from_stop_id,
-      fromStopId: l.from_stop_id,
-      to_stop_id: l.to_stop_id,
-      toStopId: l.to_stop_id,
-      mode: l.mode,
-      duration: l.duration,
-      distance: l.distance,
-      via: l.via ?? undefined,
-      segments: safeJSON(l.segments_json, undefined),
-      segments_json: safeJSON(l.segments_json, undefined),
-      booked_booking_id: l.booked_booking_id,
-      bookedBookingId: l.booked_booking_id,
-    })),
-  });
+  res.json(await loadRouteSection(tripId));
 });

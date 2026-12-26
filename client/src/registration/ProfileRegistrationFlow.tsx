@@ -261,7 +261,7 @@ export function ProfileRegistrationFlow() {
       return;
     }
     try {
-      const result = await register(account.email.trim(), account.password, account.email.split("@")[0] || "Traveler");
+      const result = await register(account.email.trim(), account.password, account.email.split("@")[0]?.slice(0, 80) || "Traveler");
       if (result.verificationRequired) {
         const nextEmail = result.email ?? account.email.trim().toLowerCase();
         setVerificationEmail(nextEmail);
@@ -541,6 +541,7 @@ export function ProfileRegistrationFlow() {
             <Input
               label={t("auth.name")}
               value={identity.name}
+              maxLength={80}
               onChange={(event) => setIdentity({ ...identity, name: event.target.value })}
             />
             <Input

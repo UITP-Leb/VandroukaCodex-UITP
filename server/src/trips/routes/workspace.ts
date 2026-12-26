@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { authorizeTrip, type TripAccess } from "../access.js";
 import {
-  loadBudgetSection,
+  loadBudgetForRole,
   loadLocationsSection,
   loadRouteSection,
   parseWorkspaceSections,
@@ -13,10 +13,10 @@ export const workspaceRouter = Router({ mergeParams: true });
 
 const sectionLoaders: Record<
   WorkspaceSection,
-  (tripId: string, userId: string, trip: TripAccess["trip"]) => Promise<unknown>
+  (tripId: string, userId: string, access: TripAccess) => Promise<unknown>
 > = {
   route: (tripId) => loadRouteSection(tripId),
-  budget: (tripId, userId, trip) => loadBudgetSection(tripId, userId, trip),
+  budget: (tripId, userId, access) => loadBudgetForRole(tripId, userId, access.trip, access.role),
   locations: (tripId) => loadLocationsSection(tripId),
 };
 
@@ -39,24 +39,7 @@ workspaceRouter.get("/", async (req: AuthedRequest, res) => {
 
   res.setHeader("Cache-Control", "private, no-store");
   const results = await Promise.allSettled(
-    sections.map(async (section) => {
-      const raw = await sectionLoaders[section](tripId, userId, access.trip);
-      const data = access.role === "curator" && section === "budget" && raw && typeof raw === "object"
-        ? (() => {
-            const budget = raw as Record<string, unknown>;
-            return {
-              currency: budget.currency,
-              total_budget: budget.total_budget,
-              total_spent: budget.total_spent,
-              traveler_count: budget.traveler_count,
-              warnings: budget.warnings,
-              categories: budget.categories,
-              read_only: true,
-            };
-          })()
-        : raw;
-      return [section, data] as const;
-    })
+    sections.map(async (section) => [section, await sectionLoaders[section](tripId, userId, access)] as const)
   );
 
   const payload: Record<string, unknown> = {};

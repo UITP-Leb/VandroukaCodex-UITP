@@ -93,7 +93,7 @@ function ExcursionCard({
         <p className={styles.productDesc}>{attachment.description}</p>
         <div className={styles.productFooter}>
           {visiblePrice(attachment.price) && <span className={styles.productPrice}>{visiblePrice(attachment.price)}</span>}
-          <Button variant="primary" size="sm" onClick={() => onAction(actionLabel)}>
+          <Button variant="primary" size="sm" onClick={() => onAction(`${actionLabel}: ${attachment.title}`)}>
             {actionLabel}
           </Button>
         </div>
@@ -363,7 +363,7 @@ function PlaceSpotlightCard({
             <li key={i}>{tip}</li>
           ))}
         </ul>
-        <Button variant="primary" size="sm" block rightIcon={<ArrowRight size={14} />} onClick={() => onAction(attachment.cta)}>
+        <Button variant="primary" size="sm" block rightIcon={<ArrowRight size={14} />} onClick={() => onAction(`${t("tripWorkspace.cards.addToRoute")}: ${attachment.title}`)}>
           {attachment.cta}
         </Button>
       </div>

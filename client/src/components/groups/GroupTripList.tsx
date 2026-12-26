@@ -5,6 +5,7 @@ import { Calendar, MapPin, Plus, Receipt, Trash2, Users, Wallet } from "lucide-r
 import { useTranslation } from "react-i18next";
 import { Avatar, AvatarGroup } from "@/components/ui";
 import { useTripsStore } from "@/store/tripsStore";
+import { tripEstimate } from "@/hooks/useTripEstimateSummary";
 import { useShallow } from "zustand/react/shallow";
 import { getListedTrips } from "@/lib/tripList";
 import { useAuthStore } from "@/store/authStore";
@@ -173,7 +174,7 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                     ...(trip.members ?? []).filter((m) => m.id !== user?.id).slice(0, 2),
                   ];
                   const pointCount = trip.route?.points?.length ?? trip.routePoints?.length ?? 0;
-                  const estimate = trip.route?.budget?.total ?? trip.totalBudget ?? 0;
+                  const estimate = tripEstimate(trip);
                   const daysLeft = daysUntilDate(trip.endDate);
 
                   return (
@@ -208,10 +209,10 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                                 {daysLeft} {daysLeft === 1 ? t("common.day") : t("common.days")}
                               </span>
                             )}
-                            {estimate > 0 && (
+                            {estimate.total > 0 && (
                               <span className={styles.metaBadge}>
                                 <Receipt size={10} />
-                                {estimate} BYN
+                                {estimate.total} {estimate.currency}
                               </span>
                             )}
                             {pointCount > 0 && (

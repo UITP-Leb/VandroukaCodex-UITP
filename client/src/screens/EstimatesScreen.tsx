@@ -142,7 +142,7 @@ export function EstimatesScreen() {
       return {
         id: m.id,
         name: isCurrentUser ? (user?.name ?? m.name) : m.name,
-        avatar: m.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${m.email}`,
+        avatar: m.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${m.id}`,
         share,
         role: m.role,
         breakdown,

@@ -15,7 +15,12 @@ import { showToast } from "@/lib/toast";
 import { estimateTransportMetrics } from "@/lib/transportEstimator";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { getLegModeOptions, type RouteLegMode, type RouteStop } from "@/types/tripRoute";
-import { rebuildLegsForStops, reorderStopsIntoExistingSchedule, stopChronologyValue } from "./routeEditing";
+import {
+  ownChoiceRemoval,
+  rebuildLegsForStops,
+  reorderStopsIntoExistingSchedule,
+  stopChronologyValue,
+} from "./routeEditing";
 import type { TripRouteData } from "./useTripRouteData";
 
 export function useRouteEditing(route: TripRouteData) {
@@ -224,37 +229,19 @@ export function useRouteEditing(route: TripRouteData) {
         } else {
           const selection = catalog.find((item) => item.id === catalogId);
           if (!selection) throw new Error("Activity selection not found");
-          const legacyMembershipId = selection.addedBy
-            ? trip?.members?.find((member) => member.id === selection.addedBy)?.membershipId
-            : undefined;
-          const assignedMembershipIds = selection.assignedMembershipIds.length > 0
-            ? selection.assignedMembershipIds
-            : legacyMembershipId
-              ? [legacyMembershipId]
-              : [];
-          const selectedByCurrentMember = currentMembershipId
-            ? assignedMembershipIds.includes(currentMembershipId)
-            : false;
-
-          if (!selectedByCurrentMember) {
-            const canRemoveLegacyGroupSelection =
-              trip?.permissions?.role === "organizer" && assignedMembershipIds.length === 0;
-            if (!canRemoveLegacyGroupSelection) {
-              showToast.info(t("tripWorkspace.route.stopSelectedByAnotherParticipant"));
-              return;
-            }
+          const removal = ownChoiceRemoval(selection, trip, currentMembershipId);
+          if (!removal) {
+            showToast.info(t("tripWorkspace.route.stopSelectedByAnotherParticipant"));
+            return;
           }
 
           await ensureTripOnServer(tripId);
-          const nextAssignments = currentMembershipId
-            ? assignedMembershipIds.filter((membershipId) => membershipId !== currentMembershipId)
-            : [];
-          if (assignedMembershipIds.length === 0 || nextAssignments.length === 0) {
+          if (removal.remaining.length === 0) {
             await removeLocationSelection(tripId, selection.selectionId, selection.revision);
           } else {
             await updateLocationSelection(tripId, selection.selectionId, {
               revision: selection.revision,
-              assignedMembershipIds: nextAssignments,
+              assignedMembershipIds: removal.remaining,
             });
           }
           dispatchItineraryUpdated(tripId);

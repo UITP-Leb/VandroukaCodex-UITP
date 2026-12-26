@@ -1,13 +1,11 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { lockTrip, query, runInTransaction, type DbClient } from "../../db.js";
+import { query, runInTransaction, type DbClient } from "../../db.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { optionalAuth, requireAuth } from "../../auth/middleware.js";
 import { assertTripMember } from "../access.js";
-import { touchTrip } from "../onboarding.js";
-import { resolveTripBudgetCurrency, syncRouteEntryFeesToBudget } from "../budgetSync.js";
 import { loadLocationsSection } from "../sectionLoaders.js";
-import { rebuildRouteFromLocationSelectionsInTx } from "../routeFromSelections.js";
+import { changeSelectionsInTx } from "../selectionChanges.js";
 import { hub } from "../../ws/hub.js";
 import {
   ActivitySelectionError,
@@ -807,27 +805,13 @@ async function routeSelectionLimitForUser(userId: string, tripId: string): Promi
   return billing.tier === "FREE" ? 5 : null;
 }
 
-/**
- * Saved places, the route, the calendar and entry fees in the budget change
- * together or not at all. The group is notified after the commit.
- */
+/** The group is notified after the commit. */
 async function changeTripSelections<T>(
   tripId: string,
-  trip: Parameters<typeof resolveTripBudgetCurrency>[0],
-  change: (client: DbClient) => Promise<{ value: T; changed: boolean }>
+  trip: Parameters<typeof changeSelectionsInTx>[2],
+  change: (client: DbClient) => Promise<{ value: T; changed: boolean; position?: number }>
 ): Promise<T> {
-  const result = await runInTransaction(async (client) => {
-    if (!(await lockTrip(client, tripId))) {
-      throw new ActivitySelectionError(404, "TRIP_NOT_FOUND", "Trip not found");
-    }
-    const outcome = await change(client);
-    if (outcome.changed) {
-      await rebuildRouteFromLocationSelectionsInTx(client, tripId);
-      await touchTrip(tripId);
-      await syncRouteEntryFeesToBudget(tripId, resolveTripBudgetCurrency(trip));
-    }
-    return outcome;
-  });
+  const result = await runInTransaction((client) => changeSelectionsInTx(client, tripId, trip, change));
   if (result.changed) hub.broadcast(tripId, { type: "activity_selections_updated", tripId });
   return result.value;
 }
@@ -900,7 +884,7 @@ locationsRouter.post("/selections", async (req: AuthedRequest, res) => {
         maxSelections,
         position: parsed.data.position,
       });
-      return { value: row, changed: true };
+      return { value: row, changed: true, position: parsed.data.position };
     });
     return res.status(201).json({ selection, snapshot: await loadLocationsSection(tripId) });
   } catch (error) {
