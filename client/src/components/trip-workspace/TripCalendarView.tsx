@@ -70,21 +70,21 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const showTodayRef = useRef(false);
 
-  /** Marks today's column and brings it into view on narrow screens, once its week is on screen. */
+  /** Brings today's column into view on narrow screens, once its week is on screen. */
   const showToday = useCallback(() => {
     const today = belarusToday();
-    if (!showTodayRef.current || !days.some((day) => day.date === today)) return;
-    showTodayRef.current = false;
-    setSelectedDate(today);
     const grid = gridRef.current;
+    if (!showTodayRef.current || isLoading || !days.some((day) => day.date === today)) return;
     const column = grid?.querySelector(`[data-date="${today}"]`);
-    if (grid && column) grid.scrollLeft += column.getBoundingClientRect().left - grid.getBoundingClientRect().left;
-  }, [days, setSelectedDate]);
+    if (!grid || !column) return;
+    showTodayRef.current = false;
+    grid.scrollLeft += column.getBoundingClientRect().left - grid.getBoundingClientRect().left;
+  }, [days, isLoading]);
   useEffect(showToday, [showToday]);
 
   const handleToday = () => {
     const today = belarusToday();
-    showTodayRef.current = !tripEndDate || today <= tripEndDate;
+    showTodayRef.current = true;
     setDirection(0);
     setWeekOffset(tripWeekOffset(baseWeekStart, tripEndDate, today));
     showToday();
