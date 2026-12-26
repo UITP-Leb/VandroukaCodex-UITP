@@ -9,7 +9,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { TripCalendarSkeleton } from "@/components/trip-workspace/TripPageSkeletons";
-import { Button } from "@/components/ui";
+import { Button, EmptyState } from "@/components/ui";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { normalizeAppLocale } from "@/lib/dateUtils";
@@ -135,6 +135,21 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
 
   if (isLoading && !hasLoaded) {
     return <TripCalendarSkeleton />;
+  }
+
+  if (calendar.loadFailed) {
+    return (
+      <div className={styles.root} data-trip-id={tripId}>
+        <EmptyState
+          title={t("tripWorkspace.calendar.loadError")}
+          actions={
+            <Button size="sm" variant="outline" onClick={() => void calendar.refetch()}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
+      </div>
+    );
   }
 
   return (

@@ -5,13 +5,12 @@ import { useTranslation } from "react-i18next";
 import {
   deleteTripBooking,
   deleteTripCalendarEvent,
-  removeLocationSelection,
   saveTripCalendarEvents,
-  saveTripRoute,
   syncTripRouteFromCalendar,
-  updateLocationSelection,
 } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { saveOwnChoice } from "@/lib/ownPlaceChoice";
+import { saveRouteEdit } from "@/lib/routeEdits";
 import { showToast } from "@/lib/toast";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import type { CalendarEvent } from "@/types/tripCalendar";
@@ -42,11 +41,12 @@ export function useSelectedCalendarEvent({
   const {
     currentMembershipId,
     days,
+    loadedRoute,
+    locationsLoaded,
     preferredTransport,
     refetch,
     refetchLocations,
     refetchRoute,
-    routeLegs,
     routeStops,
     selectedLocations,
     setDays,
@@ -109,10 +109,17 @@ export function useSelectedCalendarEvent({
     const routeStopId = routeStopIdFromEvent(event, tripId);
     const routeStop = routeStopId ? routeStops.find((stop) => stop.id === routeStopId) : undefined;
     const catalogId = routeStop?.placeId ?? routeStop?.place_id;
+    if (!isGuest && !event.bookingId && routeStopId && (!loadedRoute || (catalogId && !locationsLoaded))) {
+      // Until both have loaded nobody knows whether others have chosen this place.
+      showToast.error(t("tripWorkspace.calendar.deleteEventError"));
+      void Promise.all([refetchRoute(), refetchLocations()]);
+      return;
+    }
     const selection =
       catalogId && !event.bookingId ? selectedLocations.find((item) => item.id === catalogId) : undefined;
     // The same rule as on the route page: a member gives up only their own choice.
     const removal = selection ? ownChoiceRemoval(selection, trip, currentMembershipId) : null;
+    const ownChoice = { tripId, placeId: catalogId ?? "", membershipId: currentMembershipId, selection, trip };
     if (selection && !removal) {
       showToast.info(t("tripWorkspace.route.stopSelectedByAnotherParticipant"));
       return;
@@ -121,10 +128,7 @@ export function useSelectedCalendarEvent({
       // Others still go there, so the event stays in the calendar.
       try {
         await ensureTripOnServer(tripId);
-        await updateLocationSelection(tripId, selection.selectionId, {
-          revision: selection.revision,
-          assignedMembershipIds: removal.remaining,
-        });
+        await saveOwnChoice(ownChoice, false);
         await Promise.all([refetch(), refetchRoute(), refetchLocations()]);
         dispatchItineraryUpdated(tripId);
         showToast.info(t("tripWorkspace.locations.removedMyChoice", { name: event.titleFallback }));
@@ -158,12 +162,14 @@ export function useSelectedCalendarEvent({
       if (event.bookingId) {
         await deleteTripBooking(tripId, event.bookingId);
       } else if (selection) {
-        await removeLocationSelection(tripId, selection.selectionId, selection.revision);
+        await saveOwnChoice(ownChoice, false);
       } else if (routeStop) {
-        const nextStops = routeStops.filter((stop) => stop.id !== routeStop.id);
-        await saveTripRoute(tripId, {
-          stops: nextStops.map((stop, index) => ({ ...stop, showStart: index === 0 })),
-          legs: rebuildRouteLegs(nextStops, routeLegs, preferredTransport),
+        await saveRouteEdit(tripId, loadedRoute, (current) => {
+          const nextStops = current.stops.filter((stop) => stop.id !== routeStop.id);
+          return {
+            stops: nextStops.map((stop, index) => ({ ...stop, showStart: index === 0 })),
+            legs: rebuildRouteLegs(nextStops, current.legs, preferredTransport),
+          };
         });
       } else {
         await deleteTripCalendarEvent(tripId, event.id);

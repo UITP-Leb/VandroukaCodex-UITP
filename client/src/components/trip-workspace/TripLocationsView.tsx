@@ -32,15 +32,13 @@ import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locale
 import { useTripsStore } from "@/store/tripsStore";
 import { useAuthStore } from "@/store/authStore";
 import {
-  addLocationSelection,
-  removeLocationSelection,
-  updateLocationSelection,
   useLocationCatalog,
   useTripLocations,
   type LocationCatalogPage,
   type TripLocationSelection,
 } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { placeAssignments, saveOwnChoice } from "@/lib/ownPlaceChoice";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { emitTripSync } from "@/lib/tripSyncBus";
 import type { RoutePlaceInput } from "@/lib/tripLocationRouteSync";
@@ -476,12 +474,10 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
   );
   const currentMembershipId = user?.id ? membershipByUserId.get(user.id) : undefined;
 
-  const effectiveAssignments = useCallback((selection: TripLocationSelection): string[] => {
-    if (selection.assignedMembershipIds.length > 0) return selection.assignedMembershipIds;
-    if (!selection.addedBy) return [];
-    const legacyMembershipId = membershipByUserId.get(selection.addedBy);
-    return legacyMembershipId ? [legacyMembershipId] : [];
-  }, [membershipByUserId]);
+  const effectiveAssignments = useCallback(
+    (selection: TripLocationSelection) => placeAssignments(selection, trip),
+    [trip]
+  );
 
   const selectionParticipantNames = useCallback((selection: TripLocationSelection): string[] =>
     effectiveAssignments(selection)
@@ -517,6 +513,9 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
     labels.set(place.id, { name, description });
 
     const persistedSelection = selectionByCatalogId.get(place.id);
+    const ownChoice = {
+      tripId, placeId: place.id, membershipId: currentMembershipId, selection: persistedSelection, trip,
+    };
 
     // In a group trip each participant owns their own activity choice. The
     // route remains the union of all participants' choices.
@@ -543,7 +542,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         skipServerSyncRef.current = true;
         try {
           await ensureTripOnServer(tripId);
-          await removeLocationSelection(tripId, persistedSelection.selectionId, persistedSelection.revision);
+          await saveOwnChoice(ownChoice, false);
           emitTripSync({ type: "location:removed", tripId, placeId: place.id, placeName: name });
           dispatchItineraryUpdated(tripId);
           await refetch();
@@ -552,6 +551,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
           skipServerSyncRef.current = false;
           applyRoutePoints(previousIds);
           showToast.error(t("tripWorkspace.locations.saveError"));
+          void refetch();
         } finally {
           setSavingRoute(false);
           skipServerSyncRef.current = false;
@@ -563,10 +563,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       skipServerSyncRef.current = true;
       try {
         await ensureTripOnServer(tripId);
-        await updateLocationSelection(tripId, persistedSelection.selectionId, {
-          revision: persistedSelection.revision,
-          assignedMembershipIds: nextAssignments,
-        });
+        await saveOwnChoice(ownChoice, !selectedByMe);
         dispatchItineraryUpdated(tripId);
         await refetch();
         if (selectedByMe) {
@@ -576,6 +573,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         }
       } catch {
         showToast.error(t("tripWorkspace.locations.saveError"));
+        void refetch();
       } finally {
         setSavingRoute(false);
         skipServerSyncRef.current = false;
@@ -603,8 +601,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         skipServerSyncRef.current = true;
         try {
           await ensureTripOnServer(tripId);
-          if (!persistedSelection) throw new Error("Selection metadata is not loaded");
-          await removeLocationSelection(tripId, persistedSelection.selectionId, persistedSelection.revision);
+          await saveOwnChoice(ownChoice, false);
           emitTripSync({ type: "location:removed", tripId, placeId: place.id, placeName: name });
           dispatchItineraryUpdated(tripId);
           await refetch();
@@ -613,6 +610,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
           skipServerSyncRef.current = false;
           applyRoutePoints(previousIds);
           showToast.error(t("tripWorkspace.locations.saveError"));
+          void refetch();
         } finally {
           setSavingRoute(false);
           skipServerSyncRef.current = false;
@@ -637,12 +635,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       skipServerSyncRef.current = true;
       try {
         await ensureTripOnServer(tripId);
-        await addLocationSelection(
-          tripId,
-          place.id,
-          "manual",
-          currentMembershipId ? [currentMembershipId] : undefined
-        );
+        await saveOwnChoice(ownChoice, true);
         emitTripSync({
           type: "location:added",
           tripId,
@@ -662,6 +655,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
             ? t("tripWorkspace.locations.freeRoutePointLimit", { max: maxRoutePoints })
             : t("tripWorkspace.locations.saveError")
         );
+        void refetch();
       } finally {
         setSavingRoute(false);
         skipServerSyncRef.current = false;
