@@ -54,6 +54,7 @@ export const createTripsSlice: TripsSlice<
                 aiMessages: existing.aiMessages,
                 route: mergedRoute,
                 groupMessages: existing.groupMessages,
+                bookings: existing.bookings ?? [],
                 // Preserve local activityVotes so votes don't reset on refetch
                 activityVotes: existing.activityVotes ?? {},
                 itinerary: existing.itinerary ?? {},

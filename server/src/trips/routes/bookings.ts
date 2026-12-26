@@ -169,7 +169,7 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
         parsed.data.title,
         parsed.data.description ?? null,
         parsed.data.amount,
-        parsed.data.currency ?? access.trip.currency ?? "USD",
+        parsed.data.currency ?? access.trip.currency ?? "BYN",
         paidBy,
         splitWith,
         status,
@@ -282,16 +282,20 @@ bookingsRouter.delete("/:bookingId", async (req: AuthedRequest, res) => {
   if (!access) return res.status(404).json({ error: "Trip not found" });
 
   const result = await changeTripBookings(tripId, async (client): Promise<BookingChange> => {
-    const deleted = await client.query<BookingRow>(
-      "DELETE FROM trip_bookings WHERE id = $1 AND trip_id = $2 RETURNING *",
+    const found = await client.query<BookingRow>(
+      "SELECT * FROM trip_bookings WHERE id = $1 AND trip_id = $2 FOR UPDATE",
       [req.params.bookingId, tripId]
     );
-    const row = deleted.rows[0];
+    const row = found.rows[0];
     if (!row) return { ok: false, status: 404, error: "Booking not found" };
+    if (access.role === "member" && row.paid_by !== req.user!.sub) {
+      return { ok: false, status: 403, error: "Only the payer or the organizer can delete a booking", code: "BOOKING_PAYER_FORBIDDEN" };
+    }
+    await client.query("DELETE FROM trip_bookings WHERE id = $1 AND trip_id = $2", [row.id, tripId]);
     if (row.status === "confirmed") await removeBookingBudgetExpense(tripId, row.id);
     return { ok: true, row, affectsPlan: row.status === "confirmed" };
   });
 
-  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
   res.status(204).end();
 });

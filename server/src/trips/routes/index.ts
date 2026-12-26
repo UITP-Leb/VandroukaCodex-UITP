@@ -33,6 +33,7 @@ import { participantTransportRouter } from "./participantTransport.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import { strictIsoDate, inclusiveTripDays } from "../../lib/strictTripDates.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
+import { budgetCurrencySchema, changeBudgetCurrencyInTx } from "../budgetCurrency.js";
 import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
 import {
   defaultTripCreationState,
@@ -250,9 +251,9 @@ tripsRouter.post("/", async (req: AuthedRequest, res) => {
     await withTransaction(async (client) => {
       const creationState = defaultTripCreationState();
       await client.query(
-        `INSERT INTO trips (id, owner_id, name, description, note, total_budget, created_at, updated_at, creation_state_json)
-         VALUES ($1, $2, $3, $4, '', 0, now(), now(), $5::jsonb)`,
-        [id, userId, name, description, JSON.stringify(creationState)]
+        `INSERT INTO trips (id, owner_id, name, description, note, total_budget, currency, created_at, updated_at, creation_state_json)
+         VALUES ($1, $2, $3, $4, '', 0, $6, now(), now(), $5::jsonb)`,
+        [id, userId, name, description, JSON.stringify(creationState), creationState.budgetCurrency]
       );
       await client.query(
         `INSERT INTO trip_members (trip_id, user_id, role, joined_at, status)
@@ -304,7 +305,7 @@ const patchSchema = z.object({
   startDate: z.string().refine(strictIsoDate).optional().nullable(),
   endDate: z.string().refine(strictIsoDate).optional().nullable(),
   totalBudget: z.number().optional(),
-  currency: z.string().optional(),
+  currency: budgetCurrencySchema.optional(),
   workspaceMode: z.enum(["solo", "group"]).optional(),
   route: z.any().optional(),
 });
@@ -321,8 +322,8 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
   const dateFieldsProvided = startDate !== undefined || endDate !== undefined;
   // Keep settings, creation-state dates and regenerated route calendar atomic.
   const result = await withTransaction(async (client) => {
-    const current = await client.query<{ start_date: string | null; end_date: string | null }>(
-      "SELECT start_date::text AS start_date, end_date::text AS end_date FROM trips WHERE id = $1 FOR UPDATE",
+    const current = await client.query<{ start_date: string | null; end_date: string | null; currency: string }>(
+      "SELECT start_date::text AS start_date, end_date::text AS end_date, currency FROM trips WHERE id = $1 FOR UPDATE",
       [trip.id]
     );
     if (!current.rows[0]) return { code: "TRIP_NOT_FOUND", status: 404 };
@@ -362,6 +363,15 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
         [trip.id]
       );
     }
+    const currencyChanged = currency !== undefined && currency !== current.rows[0].currency;
+    if (currencyChanged) {
+      await changeBudgetCurrencyInTx(client, {
+        tripId: trip.id,
+        from: current.rows[0].currency,
+        to: currency,
+        actorUserId: req.user!.sub,
+      });
+    }
     await client.query(
       `UPDATE trips SET
         name = COALESCE($1, name),
@@ -390,7 +400,7 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
       );
       await rebuildCalendarFromRouteInTx(client, trip.id);
     }
-    return { code: "OK", status: 200, datesChanged };
+    return { code: "OK", status: 200, datesChanged, currencyChanged };
   });
   if (result.code !== "OK") {
     return res.status(result.status).json({
@@ -405,6 +415,7 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
     });
   }
   if (result.datesChanged) hub.broadcast(trip.id, { type: "calendar_updated" });
+  if (result.currencyChanged) hub.broadcast(trip.id, { type: "budget_updated" });
   const updated = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [trip.id]);
   if (!updated) return res.status(404).json({ error: "Trip not found" });
   if (route !== undefined) hub.broadcast(trip.id, { type: "route_updated" });

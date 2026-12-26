@@ -712,22 +712,14 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
     }
 
     // Costs that concern nobody else go with the account; otherwise the new
-    // payer would find them in their personal budget.
+    // payer would find them in their personal budget. Opening the budget adds
+    // its categories up again.
     await client.query(
-      `WITH removed AS (
-         DELETE FROM budget_expenses
-         WHERE paid_by = $1
-           AND source_kind IN ('manual', 'transport')
-           AND booking_id IS NULL AND id NOT LIKE 'booking-expense-%'
-           AND split_with::text[] <@ ARRAY[$2::text]
-         RETURNING trip_id, category_id, amount
-       ), totals AS (
-         SELECT trip_id, category_id, SUM(amount) AS amount FROM removed GROUP BY trip_id, category_id
-       )
-       UPDATE budget_categories AS category
-       SET spent_amount = GREATEST(0, category.spent_amount - totals.amount)
-       FROM totals
-       WHERE category.trip_id = totals.trip_id AND category.id = totals.category_id`,
+      `DELETE FROM budget_expenses
+       WHERE paid_by = $1
+         AND source_kind IN ('manual', 'transport')
+         AND booking_id IS NULL AND id NOT LIKE 'booking-expense-%'
+         AND split_with::text[] <@ ARRAY[$2::text]`,
       [user.id, user.id],
     );
 
