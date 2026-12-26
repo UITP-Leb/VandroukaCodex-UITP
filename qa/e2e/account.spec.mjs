@@ -106,6 +106,7 @@ test("the link of a registration letter confirms the address in every language",
   }
 });
 
+// The development server signs every visitor in as a guest, so this one needs the production build.
 test("a friend link opened without a session survives the sign-in", async ({ page, request }) => {
   const login = await request.post(`${apiBase}/api/auth/login`, {
     data: { email: process.env.QA_ORGANIZER_EMAIL, password: process.env.QA_ORGANIZER_PASSWORD },
@@ -142,20 +143,25 @@ test("another person's session in the browser does not answer for an unconfirmed
 
 test("a swipe over the sign-in form scrolls to the end of the page", async ({ browser }) => {
   for (const viewport of [{ width: 360, height: 640 }, { width: 844, height: 390 }]) {
-    const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true, baseURL: test.info().project.use.baseURL });
+    const context = await browser.newContext({ viewport, locale: "ru-RU", hasTouch: true, isMobile: true, baseURL: test.info().project.use.baseURL });
     try {
       const page = await context.newPage();
       await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
       await dismissCookieConsent(page);
-      const heading = await page.getByRole("heading", { name: "Вход в аккаунт" }).boundingBox();
+      const form = await page.getByRole("heading", { name: "Вход в аккаунт" }).boundingBox();
       const cdp = await context.newCDPSession(page);
+      const touch = (type, y) => cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: y === undefined ? [] : [{ x: Math.round(form.x + form.width / 2), y: Math.round(viewport.height * y) }],
+      });
       for (let swipe = 0; swipe < 4; swipe += 1) {
-        await cdp.send("Input.synthesizeScrollGesture", {
-          x: Math.round(heading.x + heading.width / 2),
-          y: Math.round(viewport.height * 0.8),
-          yDistance: -Math.round(viewport.height * 0.6),
-          gestureSourceType: "touch",
-        });
+        await touch("touchStart", 0.8);
+        for (let step = 1; step <= 12; step += 1) {
+          await touch("touchMove", 0.8 - 0.05 * step);
+          await page.waitForTimeout(16);
+        }
+        await touch("touchEnd");
+        await page.waitForTimeout(300);
       }
       await expect(page.getByRole("link", { name: "Регистрация", exact: true })).toBeInViewport();
     } finally {
