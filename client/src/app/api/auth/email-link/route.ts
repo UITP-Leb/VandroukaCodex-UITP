@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const res = await fetch(`${BACKEND_API_URL}/auth/email-code`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...clientIpHeaders(req) },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, registrationId: body.registrationId }),
     });
     const data = await res.json().catch(() => ({})) as Record<string, unknown>;
     return safeResponse(data, res.status);

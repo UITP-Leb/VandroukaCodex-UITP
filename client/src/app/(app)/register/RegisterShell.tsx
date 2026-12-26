@@ -7,6 +7,7 @@ import { AuthFormSkeleton } from "@/components/auth/AuthFormSkeleton";
 import { AuthExperienceShell } from "@/components/auth/AuthPageShell";
 import { Button } from "@/components/ui";
 import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locales";
+import { needsProfileSetup } from "@/lib/postAuthRedirect";
 import { useAuthStore } from "@/store/authStore";
 import styles from "./RegisterShell.module.scss";
 
@@ -21,14 +22,20 @@ export function RegisterShell({ children }: { children: React.ReactNode }) {
   const isGuest = useAuthStore((state) => state.isGuest);
   const user = useAuthStore((state) => state.user);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [setupUserId, setSetupUserId] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     void initializeAuth();
   }, [initializeAuth]);
 
+  // A new account fills in its profile here, and stays until the last step has opened the cabinet.
+  useLayoutEffect(() => {
+    if (needsProfileSetup(user)) setSetupUserId(user.id);
+  }, [user]);
+
   if (!isHydrated) return <AuthFormSkeleton />;
 
-  if (isAuthenticated && !isGuest && user) {
+  if (isAuthenticated && !isGuest && user && !needsProfileSetup(user) && setupUserId !== user.id) {
     const locale = getLocaleFromPath(pathname) ?? normalizeAppLocale(i18n.resolvedLanguage ?? i18n.language);
 
     async function startNewAccount() {

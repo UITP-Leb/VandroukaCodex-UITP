@@ -3,9 +3,13 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { query, queryOne, withTransaction } from "../db.js";
 import { MAX_DISPLAY_NAME_LENGTH } from "../auth/displayName.js";
+import { EMAIL_VERIFICATION_CODE_TTL_MS, storeEmailChange } from "../auth/emailVerification.js";
 import { requireAuth, type AuthedRequest } from "../auth/middleware.js";
+import { emailDeliveryError, shouldVerifyEmail } from "../auth/routes.js";
 import { emailSupportAddress, isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 import { uuid } from "../lib/ids.js";
+import { actionEmailHtml, emailChangeCopy, userMessageLocale } from "../lib/publicMessageCopy.js";
+import { publicFrontendUrl } from "../lib/publicUrl.js";
 import {
   DEFAULT_BILLING,
   DEFAULT_NOTIFICATIONS,
@@ -103,6 +107,13 @@ profileRouter.get("/export", async (req: AuthedRequest, res) => {
   );
 });
 
+/** Sends the link that makes the new address the account's own. */
+async function sendEmailChangeLink(newEmail: string, token: string, profileJson: unknown, requestLanguage?: string) {
+  const url = `${publicFrontendUrl()}/verify-email?token=${encodeURIComponent(token)}`;
+  const copy = emailChangeCopy(userMessageLocale(profileJson, requestLanguage), url, Math.round(EMAIL_VERIFICATION_CODE_TTL_MS / 60000));
+  return sendMail({ to: newEmail, subject: copy.subject, text: copy.text, html: actionEmailHtml(copy.subject, copy.intro, copy.action, url) });
+}
+
 /**
  * Other keys are dropped without an error: open tabs of an older release still
  * send the whole profile. The picture changes only through /uploads/avatar and
@@ -153,8 +164,8 @@ profileRouter.patch("/", async (req: AuthedRequest, res) => {
     nextEmail = parsedEmail.data.toLowerCase();
   }
 
-  const currentIdentity = await queryOne<{ email: string }>(
-    "SELECT email FROM users WHERE id = $1",
+  const currentIdentity = await queryOne<{ email: string; profile_json: unknown }>(
+    "SELECT email, profile_json FROM users WHERE id = $1",
     [req.user!.sub]
   );
   if (!currentIdentity) return res.status(404).json({ error: "User not found" });
@@ -166,6 +177,20 @@ profileRouter.patch("/", async (req: AuthedRequest, res) => {
       [nextEmail, req.user!.sub]
     );
     if (conflict) return res.status(409).json({ error: "Email already in use" });
+  }
+
+  // Until the owner of the new mailbox agrees, the account keeps its address and
+  // the sign-in that goes with it.
+  const confirmEmailChange = emailChanged && shouldVerifyEmail();
+  if (confirmEmailChange) {
+    if (!isEmailDeliveryConfigured()) return emailDeliveryError(res);
+    const token = await storeEmailChange(req.user!.sub, nextEmail!);
+    if (!token) return res.status(429).json({ error: "Too many attempts, try again later", code: "EMAIL_CHANGE_RATE_LIMITED" });
+    const sent = await sendEmailChangeLink(nextEmail!, token, currentIdentity.profile_json, req.get("accept-language")).catch((err) => {
+      console.error("[profile] email change letter failed:", err);
+      return false;
+    });
+    if (!sent) return emailDeliveryError(res);
   }
 
   const { name: _name, email: _email, ...profilePatch } = d.profile ?? {};
@@ -188,25 +213,25 @@ profileRouter.patch("/", async (req: AuthedRequest, res) => {
        WHERE id = $10`,
       [
         nextName,
-        emailSpecified,
+        emailSpecified && !confirmEmailChange,
         nextEmail,
         JSON.stringify(profilePatch),
         JSON.stringify(d.notifications ?? {}),
         JSON.stringify(d.privacy ?? {}),
         d.deletedAt ? d.deletedAt : null,
         d.deletedAt === null,
-        emailChanged,
+        emailChanged && !confirmEmailChange,
         req.user!.sub,
       ]
     );
-    if (emailChanged) {
+    if (emailChanged && !confirmEmailChange) {
       await client.query("DELETE FROM email_verification_challenges WHERE user_id = $1", [req.user!.sub]);
     }
   });
 
   const row = await getProfile(req.user!.sub);
   if (!row) return res.status(404).json({ error: "User not found" });
-  res.json(mapProfile(row));
+  res.json({ ...mapProfile(row), ...(confirmEmailChange ? { pendingEmail: nextEmail } : {}) });
 });
 
 const SUPPORT_REQUESTS_PER_HOUR = 10;
