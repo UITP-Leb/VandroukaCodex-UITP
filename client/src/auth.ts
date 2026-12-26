@@ -67,6 +67,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             provider: account.provider,
             providerId: account.providerAccountId,
             email: profile.email ?? token.email,
+            emailVerified: typeof profile.email_verified === "boolean" ? profile.email_verified : undefined,
             name: profile.name ?? token.name ?? "User",
             avatar: (profile as Record<string, unknown>).picture ?? (profile as Record<string, unknown>).image ?? null,
           }),

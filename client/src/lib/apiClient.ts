@@ -20,14 +20,28 @@ let tokenGeneration = 0;
 let authRejectionNotified = false;
 let authRejectedHandler: (() => void) | null = null;
 let sessionProbeAttempted = false;
+let sessionUserHandler: ((user: SessionUser) => boolean) | null = null;
+let refreshPromise: Promise<RefreshResult> | null = null;
+let sessionRequest: AbortController | null = null;
+
+type SessionUser = { id: string };
 
 type RefreshResult =
-  | { status: "refreshed" }
+  | { status: "refreshed"; user: SessionUser }
   | { status: "missing" | "superseded" }
   | { status: "rejected"; error: ApiError }
   | { status: "unavailable"; error: ApiError };
 
+// A restore request that is still on its way belongs to the previous session: its
+// answer, and the cookies it carries, must not replace the ones just received.
+function supersedeSessionRequest() {
+  sessionRequest?.abort();
+  sessionRequest = null;
+  refreshPromise = null;
+}
+
 function setTokens(access: string) {
+  supersedeSessionRequest();
   tokenGeneration += 1;
   accessToken = access;
   sessionProbeAttempted = true;
@@ -35,6 +49,7 @@ function setTokens(access: string) {
 }
 
 function clearTokens() {
+  supersedeSessionRequest();
   tokenGeneration += 1;
   accessToken = null;
   sessionProbeAttempted = true;
@@ -53,6 +68,11 @@ export function setAuthRejectedHandler(handler: (() => void) | null): void {
   authRejectedHandler = handler;
 }
 
+/** The handler answers false when the page shows another person than the session belongs to. */
+export function setSessionUserHandler(handler: ((user: SessionUser) => boolean) | null): void {
+  sessionUserHandler = handler;
+}
+
 function notifyAuthRejected(): void {
   if (authRejectionNotified) return;
   authRejectionNotified = true;
@@ -61,12 +81,16 @@ function notifyAuthRejected(): void {
 
 // ── Refresh logic ─────────────────────────────────────────────────────────────
 
-let refreshPromise: Promise<RefreshResult> | null = null;
-
-async function tryRefresh(): Promise<RefreshResult> {
+/**
+ * Restores the session from the cookies. The refresh token behind them works
+ * once, so the page start and every request that got 401 share one call.
+ */
+export async function restoreSession(): Promise<RefreshResult> {
   if (refreshPromise) return refreshPromise;
 
-  refreshPromise = (async () => {
+  const request = new AbortController();
+  sessionRequest = request;
+  const current: Promise<RefreshResult> = (async (): Promise<RefreshResult> => {
     const generationAtStart = tokenGeneration;
     sessionProbeAttempted = true;
     const url = "/api/auth/session";
@@ -76,39 +100,50 @@ async function tryRefresh(): Promise<RefreshResult> {
         { method: "GET", credentials: "include", cache: "no-store" },
         1,
         REQUEST_TIMEOUT_MS,
+        request.signal,
       );
       if (generationAtStart !== tokenGeneration) {
         return { status: "superseded" };
       }
       if (!res.ok) {
         const error = await responseApiError(res, url);
-        if (res.status === 401 || res.status === 403) {
+        if ([401, 403, 404].includes(res.status)) {
           clearTokens();
           return { status: "rejected", error };
         }
         return { status: "unavailable", error };
       }
       const data = await res.json().catch(() => null);
+      if (generationAtStart !== tokenGeneration) {
+        return { status: "superseded" };
+      }
       if (!data?.accessToken) {
         accessToken = null;
         return { status: "missing" };
       }
-      if (typeof data.accessToken !== "string") {
+      if (typeof data.accessToken !== "string" || typeof data.user?.id !== "string") {
         return {
           status: "unavailable",
           error: new ApiError(502, "Сервер вернул некорректный ответ при восстановлении сессии."),
         };
       }
+      if (sessionUserHandler?.(data.user) === false) {
+        // Another tab signed in as someone else: nothing from this page may be sent in their name.
+        clearTokens();
+        return { status: "unavailable", error: new ApiError(401, "Session belongs to another account", { url }) };
+      }
       setTokens(data.accessToken);
-      return { status: "refreshed" };
+      return { status: "refreshed", user: data.user };
     } catch (error) {
+      if (generationAtStart !== tokenGeneration) return { status: "superseded" };
       return { status: "unavailable", error: makeNetworkError(error, url) };
     } finally {
-      refreshPromise = null;
+      if (refreshPromise === current) refreshPromise = null;
     }
   })();
+  refreshPromise = current;
 
-  return refreshPromise;
+  return current;
 }
 
 // ── Core fetch wrapper ────────────────────────────────────────────────────────
@@ -136,9 +171,12 @@ async function fetchWithTimeout(
   url: string,
   options: RequestInit,
   timeoutMs: number,
+  cancel?: AbortSignal,
 ): Promise<Response> {
   const controller = new AbortController();
   const timeout = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  if (cancel?.aborted) controller.abort();
+  cancel?.addEventListener("abort", () => controller.abort(), { once: true });
 
   try {
     return await fetch(url, { ...options, signal: controller.signal });
@@ -152,15 +190,16 @@ async function fetchWithNetworkRetry(
   options: RequestInit,
   retryCount: number,
   timeoutMs: number,
+  cancel?: AbortSignal,
 ): Promise<Response> {
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retryCount; attempt += 1) {
     try {
-      return await fetchWithTimeout(url, options, timeoutMs);
+      return await fetchWithTimeout(url, options, timeoutMs, cancel);
     } catch (error) {
       lastError = error;
-      if (attempt >= retryCount) break;
+      if (attempt >= retryCount || cancel?.aborted) break;
       await sleep(RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)] ?? 900);
     }
   }
@@ -215,8 +254,8 @@ export async function apiFetch<T = any>(
   // On a cold page load Zustand can hydrate before the module-scoped access
   // token is restored. Join the single refresh request before sending several
   // guaranteed-to-fail protected requests without Authorization.
-  if (!skipAuth && !accessToken && !sessionProbeAttempted) {
-    const refresh = await tryRefresh();
+  if (!skipAuth && !accessToken && (!sessionProbeAttempted || refreshPromise)) {
+    const refresh = await restoreSession();
     if (refresh.status === "rejected") {
       notifyAuthRejected();
       throw refresh.error;
@@ -261,7 +300,7 @@ export async function apiFetch<T = any>(
 
   // Token expired — try refresh once
   if (res.status === 401 && !skipAuth) {
-    const refresh = await tryRefresh();
+    const refresh = await restoreSession();
     if (refresh.status === "unavailable") {
       throw refresh.error;
     }
@@ -353,6 +392,6 @@ export function initTokens(access: string) {
 export { clearTokens, setTokens };
 
 export async function tryRefreshTokens(): Promise<boolean> {
-  const result = await tryRefresh();
+  const result = await restoreSession();
   return result.status === "refreshed";
 }

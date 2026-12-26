@@ -28,6 +28,7 @@ import { getAccessToken } from "@/lib/apiClient";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTripsStore } from "@/store/tripsStore";
 import { subscriptionTierName } from "@/lib/subscriptionI18n";
+import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useHotkey } from "@/hooks/useHotkey";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -94,6 +95,25 @@ export function AppShellNext({ children }: { children: ReactNode }) {
     if (!compactNav) setMoreOpen(false);
   }, [compactNav]);
   const [isNavigating, setIsNavigating] = useState(false);
+  const [verificationPaused, setVerificationPaused] = useState(false);
+
+  async function sendVerificationAgain() {
+    setVerificationPaused(true);
+    const token = getAccessToken();
+    const res = await fetch("/api/auth/verification-code", {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      showToast.error(data?.error ?? t("auth.errorSending"));
+      setVerificationPaused(false);
+      return;
+    }
+    showToast.success(t("auth.verifyCodeSent"));
+    // The next letter is worth asking for only when this one had time to arrive.
+    window.setTimeout(() => setVerificationPaused(false), 60_000);
+  }
 
   useEffect(() => {
     setIsNavigating(false);
@@ -358,15 +378,8 @@ export function AppShellNext({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 className={styles.verifyBannerBtn}
-                onClick={async () => {
-                  try {
-                    const token = getAccessToken();
-                    await fetch("/api/auth/verification-code", {
-                      method: "POST",
-                      headers: token ? { Authorization: `Bearer ${token}` } : {},
-                    });
-                  } catch { /* ignore */ }
-                }}
+                disabled={verificationPaused}
+                onClick={() => void sendVerificationAgain()}
               >
                 {t("appShell.sendVerificationAgain")}
               </button>
