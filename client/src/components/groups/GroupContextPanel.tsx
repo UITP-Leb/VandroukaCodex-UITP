@@ -238,11 +238,11 @@ export function GroupContextPanel({
                 </div>
                 <div className={styles.planCardStat}>
                   <strong>{estimate.total > 0 ? `${estimate.total}` : "—"}</strong>
-                  <span>BYN</span>
+                  <span>{estimate.currency}</span>
                 </div>
                 {estimate.total > 0 && (
                   <p className={styles.planCardMeta}>
-                    {t("groupsMessenger.perPerson")}: {estimate.perPerson} BYN
+                    {t("groupsMessenger.perPerson")}: {estimate.perPerson} {estimate.currency}
                   </p>
                 )}
                 {estimate.total > 0 && (

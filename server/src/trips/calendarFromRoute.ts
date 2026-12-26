@@ -244,6 +244,8 @@ export async function rebuildCalendarFromRouteInTx(
   }
 
   for (const booking of bookingsRes.rows) {
+    // A recorded payment has no date of its own.
+    if (parseBookingDetails(booking.details_json).kind === "payment") continue;
     const eventType = bookingEventType(booking.type, booking.transport_mode);
     const chrono = bookingChronology(booking, tripStartDate);
     if (!withinTripDates(chrono.date)) continue;
