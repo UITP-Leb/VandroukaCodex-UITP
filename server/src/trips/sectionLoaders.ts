@@ -333,7 +333,7 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
     const member = memberById.get(id);
     return member ?? { id, name: id === userId ? "You" : "Traveler", avatar: undefined };
   });
-  const totalSpent = allocations.reduce((sum, allocation) => sum + allocation.budgetAmount, 0);
+  const totalSpent = Math.round(allocations.reduce((sum, allocation) => sum + allocation.budgetAmount, 0) * 100) / 100;
   const categoryIds = [...new Set(expenses.map((expense) => expense.category_id))];
   const participantTotals = [...participantIds].map((participantUserId) => {
     const member = memberById.get(participantUserId);

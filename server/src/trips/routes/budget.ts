@@ -107,10 +107,10 @@ budgetRouter.get("/", async (req: AuthedRequest, res) => {
 });
 
 const personalBudgetSchema = z.object({
-  total_budget: z.number().finite().min(0).max(MAX_AMOUNT),
+  total_budget: z.number().finite().min(0),
   categories: z.array(z.object({
     id: z.string().min(1).max(70),
-    limit: z.number().finite().min(0).max(MAX_AMOUNT),
+    limit: z.number().finite().min(0),
   })).max(30),
 });
 
@@ -219,7 +219,7 @@ const expenseSchema = z.object({
   category_id: z.string().optional(),
   categoryId: z.string().optional(),
   title: z.string().min(1),
-  amount: z.number().positive().max(MAX_AMOUNT),
+  amount: z.number().finite().positive(),
   currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
   paidBy: z.string().optional(),
@@ -332,7 +332,7 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
 const expensePatchSchema = z.object({
   revision: z.number().int().positive().optional(),
   title: z.string().min(1).optional(),
-  amount: z.number().positive().max(MAX_AMOUNT).optional(),
+  amount: z.number().finite().positive().optional(),
   currency: budgetCurrencySchema.optional(),
   category_id: z.string().optional(),
   categoryId: z.string().optional(),
