@@ -18,6 +18,9 @@ const {
   calculateBudgetAllocations,
   moneyToMinorUnits,
 } = await import("../src/trips/budgetAllocations.js");
+const { computeBalances } = await import("../src/trips/sectionLoaders.js");
+const { exceedsBudgetCap, inBudgetCurrency } = await import("../src/trips/budgetCurrency.js");
+const { convertCurrency } = await import("../src/lib/currency.js");
 
 const actorId = "11111111-1111-4111-8111-111111111111";
 for (const source of ["manual", "onboarding", "import"] as const) {
@@ -173,6 +176,40 @@ assert.throws(
   () => moneyToMinorUnits(1.001),
   (error) => error instanceof BudgetAllocationError && error.code === "BUDGET_AMOUNT_PRECISION"
 );
+
+// A stored amount above the limit for new amounts can still be read and split.
+assert.equal(moneyToMinorUnits(3_318_181.83), 331_818_183);
+assert.equal(moneyToMinorUnits(9_999_999_999.99), 999_999_999_999);
+assert.throws(
+  () => moneyToMinorUnits(10_000_000_000),
+  (error) => error instanceof BudgetAllocationError && error.code === "BUDGET_AMOUNT_INVALID"
+);
+
+// Balances are pairwise: a user is owed the shares of others in what the user paid.
+const balancesOf = (userId: string, shares: Parameters<typeof computeBalances>[0]) =>
+  Object.fromEntries(
+    computeBalances(shares, ["a", "b", "c"].map((id) => ({ id, name: id })), userId)
+      .map((balance) => [balance.id, `${balance.status} ${balance.amount}`])
+  );
+const dinner = ["a", "b"].map((participantUserId) => ({ paidBy: "a", participantUserId, amount: 15.34 }));
+assert.deepEqual(balancesOf("a", dinner), { b: "owes_you 15.34", c: "settled 0" });
+assert.deepEqual(balancesOf("b", dinner), { a: "you_owe 15.34", c: "settled 0" });
+assert.deepEqual(balancesOf("c", dinner), { a: "settled 0", b: "settled 0" });
+const taxi = ["a", "b", "c"].map((participantUserId) => ({ paidBy: "b", participantUserId, amount: 5 }));
+assert.deepEqual(balancesOf("a", [...dinner, ...taxi]), { b: "owes_you 10.34", c: "settled 0" });
+assert.deepEqual(balancesOf("c", [...dinner, ...taxi]), { a: "settled 0", b: "you_owe 5" });
+
+// One limit in every currency; amounts recorded in another currency keep their rate.
+assert.equal(exceedsBudgetCap(1_000_000, "BYN"), false);
+assert.equal(exceedsBudgetCap(1_000_000.01, "BYN"), true);
+for (const currency of ["RUB", "USD", "EUR"]) {
+  const cap = convertCurrency(1_000_000, "BYN", currency);
+  assert.equal(exceedsBudgetCap(cap, currency), false, currency);
+  assert.equal(exceedsBudgetCap(cap * 1.01, currency), true, currency);
+}
+assert.equal(inBudgetCurrency({ amount: "10.00", currency: "USD", normalized_amount_byn: "30.00" }, "BYN"), 30);
+assert.equal(inBudgetCurrency({ amount: 10, currency: "USD", normalized_amount_byn: 30 }, "BYN", 5), 15);
+assert.equal(inBudgetCurrency({ amount: 10, currency: "USD", normalized_amount_byn: null }, "BYN"), convertCurrency(10, "USD", "BYN"));
 
 const activityMigration = await readFile(
   new URL("../migrations/037_activity_selection_attribution.sql", import.meta.url),

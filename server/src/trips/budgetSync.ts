@@ -12,7 +12,7 @@ const ALLOCATION_TO_CATEGORY: Record<keyof TripCreationState["budgetAllocation"]
   fun: "activities",
 };
 
-export function resolveTripBudgetCurrency(trip: TripRow): string {
+export function resolveTripBudgetCurrency(trip: Pick<TripRow, "currency" | "creation_state_json">): string {
   // The persisted trip currency is the source of truth. USD used to be treated
   // as a sentinel/default and silently replaced with the wizard currency,
   // which made switching BYN -> USD snap back to BYN on the next budget load.

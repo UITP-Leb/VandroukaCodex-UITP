@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { addLocationSelection, saveTripRoute } from "@/hooks/useTripWorkspaceSections";
 import { allEvents } from "@/landing/data/eventsData";
 import { useCmsEvents } from "@/landing/lib/cmsContent";
+import { eventRouteSlot } from "@/lib/calendarEventRoute";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
 import {
   buildRouteEventSuggestions,
@@ -200,13 +201,12 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
           return Date.UTC(y!, m! - 1, d!);
         };
         const day = Math.max(1, Math.round((dayNumber(date) - dayNumber(tripStart)) / 86400000) + 1);
-        const scheduleAnchor = placement.stopIndex > 0 ? stops[placement.stopIndex - 1] : stops[0];
-        const eventTime = suggestion.eventTime?.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/);
+        const slot = eventRouteSlot(stops, day, suggestion.eventTime, placement.stopIndex);
         const newStop: RouteStop = {
           id: `route-event-${suggestion.id}`,
           type: "custom",
           day,
-          time: eventTime ? `${eventTime[1]}:${eventTime[2]}` : scheduleAnchor?.time ?? "12:00",
+          time: slot.time,
           name: suggestion.name,
           description: suggestion.description,
           coordinates: suggestion.coordinates,
@@ -215,7 +215,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
           source: "user-choice",
         };
         if (excludedSuggestionIds.includes(suggestion.id)) throw new Error("EVENT_ALREADY_ADDED");
-        const nextStops = [...stops.slice(0, placement.stopIndex), newStop, ...stops.slice(placement.stopIndex)];
+        const nextStops = [...stops.slice(0, slot.index), newStop, ...stops.slice(slot.index)];
         const nextLegs = rebuildLegsForStops(nextStops, legs);
         if (isGuest) {
           setStops(nextStops);
