@@ -27,6 +27,7 @@ import styles from "./ProfileRegistrationFlow.module.scss";
 import {
   LOCALE_LABELS,
   getBrowserLocale,
+  getLocaleFromPath,
   isSupportedLocale,
   persistLocale,
   withLocale,
@@ -48,8 +49,10 @@ function browserTimezone() {
   }
 }
 
+/** The language of the open page comes first: the person has already chosen it. */
 function browserLanguage(): AppLocale {
-  return getBrowserLocale() ?? "ru";
+  const pageLocale = typeof window === "undefined" ? null : getLocaleFromPath(window.location.pathname);
+  return pageLocale ?? getBrowserLocale() ?? "ru";
 }
 
 function readFileAsDataUrl(file: File) {
