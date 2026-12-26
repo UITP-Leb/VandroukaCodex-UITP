@@ -212,18 +212,13 @@ export interface InvokeAlesyaWidgetOptions {
   addLocalMessage: (message: GroupMessage) => void;
 }
 
+/** Confirms a pressed card button. It is not a question, so in a real chat the assistant is not asked about it. */
 export async function postAlesyaQuickReply({ tripId, text, livePersist }: { tripId: string; text: string; livePersist: boolean }): Promise<void> {
-  if (!livePersist) {
-    useTripsStore.getState().addGroupMessage(tripId, createAlesyaMessage(tripId, { text }));
+  if (livePersist) {
+    showToast.success(text.replaceAll("**", ""));
     return;
   }
-  const trip = useTripsStore.getState().trips.find((item) => item.id === tripId);
-  if (!trip) {
-    showToast.error("Поездка недоступна. Ответ Алеси не сохранён.");
-    return;
-  }
-  const response = await resolveAlesyaResponse(text, trip, [], "group-chat", undefined, undefined, true);
-  await persistAlesyaResponse(tripId, response, true, (message) => useTripsStore.getState().addGroupMessage(tripId, message));
+  useTripsStore.getState().addGroupMessage(tripId, createAlesyaMessage(tripId, { text }));
 }
 
 export async function invokeAlesyaWidget({

@@ -39,6 +39,12 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 ## Integrity safeguards
 
 - Calendar upsert IDs are globally unique but writes are **trip-scoped**. A foreign trip's event ID must produce a conflict without changing any row. Batch upserts must roll back atomically if any ID belongs to another trip.
+- Calendar events are ordered by date and start time everywhere; `position` only settles events that start together. `POST /calendar/sync-route` writes that order back to the route: it recognises a place by `route_stops.place_id`, reorders the existing location selections and never adds or removes one. A new pair of stops gets a walking leg up to roughly 2 km and the preferred transport of the trip above it.
+- `PUT /calendar/events/batch` changes existing events and answers 409 `CALENDAR_STALE` for an ID that is gone or for an event that is no longer at `previous_date`/`previous_time`. The page sends only the events it changed, plus `order` with the IDs of the day. `PUT /calendar/events` creates manual events and never a `cal-stop-*`, `cal-leg-*` or `cal-booking-*` one.
+- Event kinds live in `server/src/trips/calendarEventTypes.ts` and in the constraint `calendar_events_type_check`; change both together.
+- A published event added to a trip becomes a custom stop among the stops of its own day (`eventRouteSlot` in `client/src/lib/calendarEventRoute.ts`): by its time, or beside the nearest stop of that day when it has none. CMS events have no time of day yet, so the events calendar puts them at 12:00.
+- Buttons on old Alesya cards add only a catalogue place with exactly that name and confirm with a notice. They never ask the assistant.
+- `PUT /route` answers 409 `ROUTE_DAY_OUT_OF_RANGE` for a stop outside the trip dates. A stop that was already saved there may stay until somebody moves it.
 - Only the trusted Next AI service, carrying `SERVICE_TOKEN` **and the actual user's bearer token**, may persist an AI-authored chat message through `/api/internal/trips/:tripId/messages/ai`. The browser route `/trips/:tripId/messages/ai-reply` rejects all posts; never restore browser-supplied AI author attribution. Failure to persist cannot appear as a saved AI message in the UI.
 - `trips.start_date`/`end_date` are authoritative after onboarding. Settings saves also synchronize the `travelDates` creation-state snapshot and regenerate the route-derived calendar only when dates actually change; shortening dates that would strand stops or manually scheduled events returns HTTP 409, never silently drops/relocates them.
 - Route leg metadata (`segments_json`, booked booking IDs, mode) belongs only to its exact ordered `(from_stop_id,to_stop_id)` pair; don't reuse old legs based on array positions after reordering.
@@ -48,7 +54,21 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 - A limit or an expense may not exceed the equivalent of 1,000,000 BYN in any currency (`BUDGET_CAP_EXCEEDED`). A stored amount above it stays readable. `POST /budget/expenses` accepts a client-made UUID `id`; a repeated request with it records one expense.
 - Chat pagination uses a base64url cursor of `{t: ISO timestamp, id: message ID}` with stable PostgreSQL `(created_at,id)` descending order.
 - Poll creation/voting follows the same paid-plan gate as other group chat actions. Revisit only if product explicitly chooses a separate free-poll entitlement.
-- Regression: `npm run qa:db`, `npm run qa:api`, `npm run qa:e2e`.
+- Regression: `npm run qa:db`, `npm run qa:api`, `npm run qa:e2e`; the calendar rules: `npm --prefix server run test:trip-calendar`, `npm --prefix client run test:trip-calendar`.
+
+## Group chat and live connection
+
+- An event goes to every connection of the trip, the author's own included: the chat may be open on their other device. The browser drops a repeat by message ID.
+- Events with chat content (`new_message`, `message_updated`, `message_deleted`, `reaction_updated`, `poll_voted`) follow the paid-plan rule of `GET /messages`. A member without it stays connected and gets the updates of the trip only. The right is read on connection and with every membership recheck.
+- The live connection does not replay anything. After a break the browser reads the newest page of messages, the tasks and the trip again, and joins the page with what is on the screen (`applyLatestPage`). A trip loaded again never replaces the chat state of the browser (`keepChatState`).
+- `POST /messages` and `POST /polls` accept `clientMessageKey` (up to 64 characters, unique per trip and author): a repeated request returns the stored message and is not announced again. The browser keeps the key while the same text is sent again after a failure.
+- `POST /messages/read` only moves the mark forward. The browser reports a message once.
+- Messages carry the present picture of their author; the stored copy is for authors without an account.
+- The server handles the messages of one connection in order. A live position belongs to the connection that sent it and ends with it. A failed access check drops the message but not the connection; only a clear refusal closes it with 4003.
+- A socket address needs a valid access token: take it from `getSocketToken`, never from `getAccessToken` directly. Reconnecting has no limit of attempts and starts at once when the page or the network is back.
+- Changing the group remounts the chat: the position is no longer shared, the unfinished text stays with its group.
+- The payment screen of the chat appears only after the server has refused. A check that failed offers to repeat it.
+- Regression: `npm --prefix server run test:group-chat` (database), `npm --prefix client run test:group-chat`, `npm run qa:e2e -- --project=chromium-1440 --grep "group-chat"`.
 
 ## Route and creation state
 

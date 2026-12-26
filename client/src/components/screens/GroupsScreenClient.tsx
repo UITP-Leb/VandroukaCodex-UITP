@@ -93,7 +93,7 @@ export function GroupsScreenClient() {
         <GroupTripList onSelectTrip={handleSelectTrip} />
 
         {activeTrip ? (
-          <GroupChatProvider tripId={activeTrip.id} currentUserId={user?.id ?? ""}>
+          <GroupChatProvider key={activeTrip.id} tripId={activeTrip.id} currentUserId={user?.id ?? ""}>
             <GroupMessenger
               tripId={activeTrip.id}
               onOpenContext={handleOpenContext}

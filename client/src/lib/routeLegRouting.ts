@@ -115,6 +115,16 @@ export function preferredTransportToLegMode(preferred?: string | null): RouteLeg
   }
 }
 
+/** Transport for two stops nobody has linked yet: a short hop on foot, the rest as the trip prefers. */
+export function defaultLegMode(
+  from: [number, number],
+  to: [number, number],
+  preferredTransport?: string | null
+): RouteLegMode {
+  const km = haversineKm(from[0], from[1], to[0], to[1]);
+  return km > 0 && km <= 2 ? "walk" : preferredTransportToLegMode(preferredTransport);
+}
+
 export function buildOriginStop(
   departure: { label: string; city?: string; lat?: number; lng?: number },
   title: string

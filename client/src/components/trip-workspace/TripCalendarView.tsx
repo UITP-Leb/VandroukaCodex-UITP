@@ -6,10 +6,10 @@ import { be, enUS, ru, zhCN } from "date-fns/locale";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { motion } from "motion/react";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { TripCalendarSkeleton } from "@/components/trip-workspace/TripPageSkeletons";
-import { Button } from "@/components/ui";
+import { Button, EmptyState } from "@/components/ui";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { normalizeAppLocale } from "@/lib/dateUtils";
@@ -19,7 +19,12 @@ import { useAuthStore } from "@/store/authStore";
 import { CalendarDayColumn } from "./calendar/CalendarDayColumn";
 import { CalendarEventDialog, CreateCalendarEventDialog } from "./calendar/CalendarDialogs";
 import { EventCardContent, eventTypeClassName } from "./calendar/CalendarEventCard";
-import { isRouteCalendarEvent, routeStopIdFromEvent } from "./calendar/calendarModel";
+import {
+  belarusToday,
+  isRouteCalendarEvent,
+  routeStopIdFromEvent,
+  tripWeekOffset,
+} from "./calendar/calendarModel";
 import { calendarCollisionDetection, useCalendarDrag } from "./calendar/useCalendarDrag";
 import { useCreateCalendarEvent } from "./calendar/useCreateCalendarEvent";
 import { useSelectedCalendarEvent } from "./calendar/useSelectedCalendarEvent";
@@ -44,14 +49,12 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
   const [weekOffset, setWeekOffset] = useState(0);
   const [direction, setDirection] = useState(0);
   const calendar = useTripCalendarData(tripId, isGuest, weekOffset);
-  const { days, hasLoaded, isLoading, selectedDate, setSelectedDate, tripEndDate, weekEnd, weekStart } = calendar;
+  const { baseWeekStart, days, hasLoaded, isLoading, selectedDate, setSelectedDate, tripEndDate, weekEnd, weekStart } =
+    calendar;
   const createForm = useCreateCalendarEvent({ tripId, isGuest, ensureAuth, calendar });
   const selection = useSelectedCalendarEvent({ tripId, isGuest, calendar });
-  const { activeEvent, activeId, handleDragEnd, handleDragOver, handleDragStart, sensors } = useCalendarDrag({
-    tripId,
-    isGuest,
-    calendar,
-  });
+  const { activeEvent, activeId, handleDragCancel, handleDragEnd, handleDragOver, handleDragStart, sensors } =
+    useCalendarDrag({ tripId, isGuest, calendar });
 
   const monthLabel = format(weekStart, "LLLL yyyy", { locale: dateLocale });
 
@@ -61,12 +64,30 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
     [locale, tripId],
   );
 
-  // With phone navigation buttons hidden, an edge swipe moves between weeks.
+  // On a phone an edge swipe moves between weeks as well.
   const weekSwipeRef = useRef<{ x: number; y: number; atStart: boolean; atEnd: boolean } | null>(null);
 
+  const gridRef = useRef<HTMLDivElement>(null);
+  const showTodayRef = useRef(false);
+
+  /** Brings today's column into view on narrow screens, once its week is on screen. */
+  const showToday = useCallback(() => {
+    const today = belarusToday();
+    const grid = gridRef.current;
+    if (!showTodayRef.current || isLoading || !days.some((day) => day.date === today)) return;
+    const column = grid?.querySelector(`[data-date="${today}"]`);
+    if (!grid || !column) return;
+    showTodayRef.current = false;
+    grid.scrollLeft += column.getBoundingClientRect().left - grid.getBoundingClientRect().left;
+  }, [days, isLoading]);
+  useEffect(showToday, [showToday]);
+
   const handleToday = () => {
+    const today = belarusToday();
+    showTodayRef.current = true;
     setDirection(0);
-    setWeekOffset(0);
+    setWeekOffset(tripWeekOffset(baseWeekStart, tripEndDate, today));
+    showToday();
   };
 
   const canGoPrev = weekOffset > 0;
@@ -116,6 +137,21 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
     return <TripCalendarSkeleton />;
   }
 
+  if (calendar.loadFailed) {
+    return (
+      <div className={styles.root} data-trip-id={tripId}>
+        <EmptyState
+          title={t("tripWorkspace.calendar.loadError")}
+          actions={
+            <Button size="sm" variant="outline" onClick={() => void calendar.refetch()}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={styles.root} data-trip-id={tripId} data-dragging={activeId ? "" : undefined}>
       <header className={styles.header}>
@@ -163,9 +199,11 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
       >
         <div
           key={weekOffset}
+          ref={gridRef}
           className={styles.weekGrid}
           onTouchStart={(event) => {
             if (!window.matchMedia("(max-width: 480px)").matches || activeId) return;

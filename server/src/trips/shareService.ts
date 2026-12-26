@@ -112,7 +112,7 @@ export async function loadReadonlyTripShare(rawToken: string) {
       `SELECT date::text, type, title, start_time::text, position
        FROM calendar_events
        WHERE trip_id = $1
-       ORDER BY date ASC, position ASC`,
+       ORDER BY date ASC, start_time ASC NULLS LAST, position ASC`,
       [link.trip_id]
     ),
   ]);
