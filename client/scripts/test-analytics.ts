@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
-import { safeUrl, sanitizeAnalyticsProperties } from "../src/analytics/privacy";
+import { addressHoldsSecret, safeUrl, sanitizeAnalyticsProperties } from "../src/analytics/privacy";
 import { executeHogQL } from "../src/admin/posthog-query";
 
-Object.assign(globalThis, { window: { location: { origin: "https://beltripplanner.com" } } });
+const page = { origin: "https://beltripplanner.com", href: "https://beltripplanner.com/ru" };
+Object.assign(globalThis, { window: { location: page } });
 assert.deepEqual(sanitizeAnalyticsProperties({ step: "budget", email: "hidden", nested: { token: "hidden", count: 2 } }), { step: "budget", nested: { count: 2 } });
 assert.equal(safeUrl("https://beltripplanner.com/reset?token=secret&campaign=spring"), "https://beltripplanner.com/reset?campaign=spring");
+
+for (const address of ["/ru/reset-password?token=1", "/verify-email", "/ru/auth/callback", "/ru/join?token=1", "/ru/dashboard/friends?request=1", "/ru/dashboard/friends?invite=1"]) {
+  assert.equal(addressHoldsSecret(page.origin + address), true, address);
+}
+for (const address of ["/", "/ru/dashboard/trips?tab=route", "/ru/events?month=5", "/ru/auth"]) assert.equal(addressHoldsSecret(page.origin + address), false, address);
 
 const config = { host: "https://eu.posthog.com", projectId: "1", personalApiKey: "phx_test" };
 const successFetch = async () => new Response(JSON.stringify({ results: [[7]] }), { status: 200 });
