@@ -494,7 +494,7 @@ tripsRouter.patch("/:tripId/route/selections", async (req: AuthedRequest, res) =
       maxRoutePoints: 5,
     });
   }
-  hub.broadcast(tripId, { type: "route_updated" }, { exceptUser: userId });
+  hub.broadcast(tripId, { type: "route_updated" });
   res.json({ route });
 });
 

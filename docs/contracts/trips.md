@@ -47,6 +47,16 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 - Poll creation/voting follows the same paid-plan gate as other group chat actions. Revisit only if product explicitly chooses a separate free-poll entitlement.
 - Regression: `npm run qa:db`, `npm run qa:api`, `npm run qa:e2e`.
 
+## Group chat and live connection
+
+- An event goes to every connection of the trip, the author's own included: the chat may be open on their other device.
+- Events with chat content (`new_message`, `message_updated`, `message_deleted`, `reaction_updated`, `poll_voted`) follow the paid-plan rule of `GET /messages`. A member without it stays connected and gets the updates of the trip only. The right is read on connection and with every membership recheck.
+- `POST /messages` and `POST /polls` accept `clientMessageKey` (up to 64 characters, unique per trip and author): a repeated request returns the stored message and is not announced again.
+- `POST /messages/read` only moves the mark forward.
+- Messages carry the present picture of their author; the stored copy is for authors without an account.
+- The server handles the messages of one connection in order. A live position belongs to the connection that sent it and ends with it. A failed access check drops the message but not the connection; only a clear refusal closes it with 4003.
+- Regression: `npm --prefix server run test:group-chat` (database).
+
 ## Route and creation state
 
 - Full `PUT /trips/:tripId/route` validates every leg endpoint against stop IDs in the same submitted graph; stop IDs must be unique. Foreign or dangling stop IDs are rejected with 400 *before* route deletion. Route replacement obtains a `trips` row `FOR UPDATE` lock inside its PostgreSQL transaction, serializing full replacements for the same trip. This prevents interleaved DELETE/INSERT; it does **not** implement stale-client revision conflict detection.
