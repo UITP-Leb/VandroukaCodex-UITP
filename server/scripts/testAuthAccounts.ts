@@ -1,12 +1,15 @@
 /**
- * Registration, sign-in and e-mail confirmation against a real database.
+ * Registration, sign-in, e-mail confirmation, profile and account deletion against a real database.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import nodemailer from "nodemailer";
+import sharp from "sharp";
 
 process.env.JWT_SECRET ??= "auth-accounts-test-secret-0123456789abcdef";
 process.env.SERVICE_TOKEN ??= "auth-accounts-test-token-0123456789abcdef";
@@ -19,15 +22,23 @@ process.env.EMAIL_VERIFICATION_TEMPORARY_BYPASS = "false";
 process.env.APP_ENV = "qa";
 process.env.QA_AUTH_ATTEMPTS = "10000";
 
-type Mail = { to: string; text: string };
+type Mail = { to: string; text: string; replyTo?: string };
 const mails: Mail[] = [];
+let mailboxRejects = false;
 Object.assign(nodemailer, {
-  createTransport: () => ({ sendMail: async (mail: Mail) => void mails.push(mail), verify: async () => true }),
+  createTransport: () => ({
+    sendMail: async (mail: Mail) => {
+      if (mailboxRejects) throw new Error("mailbox unavailable");
+      mails.push(mail);
+    },
+    verify: async () => true,
+  }),
 });
 
 const { createApp } = await import("../src/app.js");
 const { MAX_CODE_FAILURES } = await import("../src/auth/emailVerification.js");
 const { pool, query, queryOne } = await import("../src/db.js");
+const { emailSupportAddress } = await import("../src/lib/email.js");
 
 const server = http.createServer(createApp(["http://localhost:3000"]));
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -55,6 +66,24 @@ const lastMail = (email: string) => {
     token: /token=([0-9a-f]{64})/.exec(mail.text)![1]!,
   };
 };
+type Account = { id: string; email: string; name: string; password: string; accessToken: string; refreshToken: string; bearer: Record<string, string> };
+async function account(name: string): Promise<Account> {
+  const email = address(name);
+  const password = `${name}-password`;
+  const created = await register(email, password);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { user, accessToken, refreshToken } = (await post("/auth/verify-email", { email, code: lastMail(email).code })).body;
+  return { id: user.id, email, name: password, password, accessToken, refreshToken, bearer: { authorization: `Bearer ${accessToken}` } };
+}
+async function uploadAvatar(owner: Account, colour: string): Promise<string> {
+  const form = new FormData();
+  const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: colour } }).png().toBuffer();
+  form.append("avatar", new Blob([new Uint8Array(image)], { type: "image/png" }), "photo.png");
+  const response = await fetch(`${base}/uploads/avatar`, { method: "POST", headers: owner.bearer, body: form });
+  assert.equal(response.status, 200);
+  return ((await response.json()) as { avatar: string }).avatar;
+}
+const avatarFileExists = (url: string) => fs.existsSync(path.resolve("uploads/avatars", path.basename(url)));
 const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
 
 let passed = 0;
@@ -181,8 +210,214 @@ try {
     assert.ok(!JSON.stringify(letter).includes("evil.example.test"));
   });
 
+  await check("sessions and reset links are stored as a hash and work until used", async () => {
+    const user = await account("session");
+    const stored = (await query<{ token: string }>("SELECT token FROM refresh_tokens WHERE user_id = $1", [user.id])).map((row) => row.token);
+    assert.deepEqual(stored, [createHash("sha256").update(user.refreshToken).digest("hex")]);
+    assert.equal((await post("/auth/refresh", { refreshToken: stored[0] })).status, 401);
+
+    const again = (await login(user.email, user.password)).body.refreshToken as string;
+    const renewed = await post("/auth/refresh", { refreshToken: again });
+    assert.equal(renewed.status, 200);
+    assert.equal((await post("/auth/refresh", { refreshToken: again })).status, 401, "a session token works once");
+    await post("/auth/logout", { refreshToken: renewed.body.refreshToken });
+    assert.equal((await post("/auth/refresh", { refreshToken: renewed.body.refreshToken })).status, 401);
+
+    const open = (await login(user.email, user.password)).body.refreshToken as string;
+    await post("/auth/forgot-password", { email: user.email });
+    const link = /token=([\w-]+)/.exec(mails.filter((mail) => mail.to === user.email).at(-1)!.text)![1]!;
+    const row = await queryOne<{ reset_token: string }>("SELECT reset_token FROM users WHERE id = $1", [user.id]);
+    assert.notEqual(row!.reset_token, link);
+    assert.equal((await post("/auth/reset-password", { token: row!.reset_token, password: "from-database" })).status, 400);
+    assert.equal((await post("/auth/reset-password", { token: link, password: "after-reset" })).status, 200);
+    assert.equal((await post("/auth/reset-password", { token: link, password: "second-reset" })).status, 400);
+    assert.equal((await post("/auth/refresh", { refreshToken: open })).status, 401, "a reset ends every session");
+    assert.equal((await login(user.email, "after-reset")).status, 200);
+  });
+
+  await check("sessions issued before tokens were hashed go on working after the migration", async () => {
+    const user = await account("upgrade");
+    await query("UPDATE refresh_tokens SET token = $1 WHERE user_id = $2", [user.refreshToken, user.id]);
+    await query("UPDATE users SET reset_token = 'plain-link', reset_expires = now() + interval '1 hour', avatar = $1 WHERE id = $2", [
+      `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user.email)}`, user.id,
+    ]);
+    const migration = fs.readFileSync(new URL("../migrations/102_account_data_cleanup.sql", import.meta.url), "utf8");
+    await query(migration);
+    await query(migration);
+    const row = await queryOne<{ avatar: string }>("SELECT avatar FROM users WHERE id = $1", [user.id]);
+    assert.equal(row!.avatar, `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.id}`);
+    assert.equal((await post("/auth/refresh", { refreshToken: user.refreshToken })).status, 200);
+    assert.equal((await post("/auth/reset-password", { token: "plain-link", password: "after-upgrade" })).status, 200);
+  });
+
+  await check("a changed password signs out the other devices only", async () => {
+    const user = await account("change");
+    const other = (await login(user.email, user.password)).body.refreshToken as string;
+    const change = (currentPassword: string) => post(
+      "/auth/change-password",
+      { currentPassword, newPassword: "changed-password" },
+      { ...user.bearer, cookie: `theme=dark; vandrouka.refreshToken=${user.refreshToken}` }
+    );
+    assert.equal((await change("not-the-password")).status, 400);
+    assert.equal((await change(user.password)).status, 200);
+    assert.equal((await post("/auth/refresh", { refreshToken: other })).status, 401);
+    assert.equal((await post("/auth/refresh", { refreshToken: user.refreshToken })).status, 200);
+    assert.equal((await login(user.email, "changed-password")).status, 200);
+  });
+
+  await check("an outside account needs neither a picture nor a name, and learns that it has no password", async () => {
+    const email = address("outside");
+    const service = { "x-service-token": process.env.SERVICE_TOKEN! };
+    const enter = (name: string) => post("/auth/oauth", { provider: "google", providerId: `google-${run}`, email, name, avatar: null }, service);
+    const first = await enter("");
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.user.name, `outside-${run}`);
+    assert.equal(first.body.user.avatar, `https://api.dicebear.com/7.x/avataaars/svg?seed=${first.body.user.id}`);
+    assert.equal((await enter("N".repeat(500))).status, 200);
+    const bearer = { authorization: `Bearer ${first.body.accessToken}` };
+    assert.equal((await call("GET", "/profile", undefined, bearer)).body.security.hasPassword, false);
+    const change = await post("/auth/change-password", { currentPassword: "anything", newPassword: "new-password" }, bearer);
+    assert.deepEqual([change.status, change.body.code], [400, "PASSWORD_NOT_SET"]);
+  });
+
+  await check("the profile accepts bounded fields only and never changes the picture", async () => {
+    const [user, neighbour] = [await account("fields"), await account("neighbour")];
+    assert.ok(!decodeURIComponent((await call("GET", "/profile", undefined, user.bearer)).body.profile.avatar).includes("@"));
+    const picture = await uploadAvatar(neighbour, "#336699");
+    const before = (await call("GET", "/profile", undefined, user.bearer)).body.profile;
+
+    const patched = await call("PATCH", "/profile", { profile: { name: "  New name ", bio: "About", avatar: picture, extra: "x" }, supportTickets: [{}] }, user.bearer);
+    assert.equal(patched.status, 200);
+    assert.deepEqual(
+      [patched.body.profile.name, patched.body.profile.bio, patched.body.profile.avatar, patched.body.profile.extra],
+      ["New name", "About", before.avatar, undefined]
+    );
+    assert.deepEqual(patched.body.supportTickets, []);
+    const own = await uploadAvatar(user, "#993333");
+    const replaced = await uploadAvatar(user, "#339933");
+    assert.deepEqual([picture, own, replaced].map(avatarFileExists), [true, false, true]);
+
+    const long = "N".repeat(81);
+    assert.equal((await call("PATCH", "/profile", { profile: { name: long } }, user.bearer)).status, 400);
+    assert.equal((await call("PATCH", "/profile", { profile: { bio: "b".repeat(2001) } }, user.bearer)).status, 400);
+    assert.equal((await call("PATCH", "/profile", { privacy: { friendDiscovery: "no" } }, user.bearer)).status, 400);
+    assert.equal((await call("PATCH", "/auth/profile", { name: long }, user.bearer)).status, 400);
+    assert.equal((await post("/auth/register", { email: address("long"), password: "long-password", name: long })).body.code, "NAME_TOO_LONG");
+    assert.equal((await call("GET", "/profile", undefined, user.bearer)).body.profile.name, "New name");
+  });
+
+  await check("a support request counts once the team's mailbox took it", async () => {
+    const user = await account("support");
+    const send = (body: unknown) => post("/profile/support", body, user.bearer);
+    mailboxRejects = true;
+    const failed = await send({ type: "Bug report", message: "The map does not open" }).finally(() => { mailboxRejects = false; });
+    assert.deepEqual([failed.status, failed.body.code], [503, "SUPPORT_SEND_FAILED"]);
+    assert.deepEqual((await call("GET", "/profile", undefined, user.bearer)).body.supportTickets, []);
+
+    const sent = await send({ type: "Bug report", message: "The map does not open" });
+    assert.equal(sent.status, 201);
+    const letter = mails.filter((mail) => mail.to === emailSupportAddress()).at(-1)!;
+    assert.ok(letter.text.includes("The map does not open"));
+    assert.equal(letter.replyTo, user.email);
+    await send({ type: "Feedback", message: "A second message" });
+    const { supportTickets } = (await call("GET", "/profile", undefined, user.bearer)).body;
+    assert.deepEqual(supportTickets.map((ticket: { message: string }) => ticket.message), ["A second message", "The map does not open"]);
+    assert.equal((await send({ type: "Other", message: "The map does not open" })).status, 400);
+    assert.equal((await send({ type: "Feedback", message: "x".repeat(4001) })).status, 400);
+  });
+
+  await check("privacy and notice choices are respected in friend and trip invitations", async () => {
+    const [sender, quiet, hidden, noMail] = [await account("sender"), await account("quiet"), await account("hidden"), await account("nomail")];
+    const choose = async (user: Account, body: unknown) => assert.equal((await call("PATCH", "/profile", body, user.bearer)).status, 200);
+    await choose(quiet, { notifications: { friendInvites: false } });
+    await choose(noMail, { notifications: { email: false } });
+    await choose(hidden, { privacy: { friendDiscovery: false } });
+    const lettersTo = (user: Account) => mails.filter((mail) => mail.to === user.email).length;
+    const noticesOf = async (user: Account) => (await query("SELECT id FROM user_notifications WHERE user_id = $1", [user.id])).length;
+    const before = [lettersTo(quiet), lettersTo(noMail)];
+
+    const ask = (email: string) => post("/friends/requests", { email }, sender.bearer);
+    const unknown = await ask(address("nobody"));
+    assert.equal(unknown.status, 404);
+    assert.deepEqual(await ask(hidden.email), unknown);
+    const request = await ask(quiet.email);
+    assert.equal(request.status, 202);
+    assert.equal(request.body.recipient.name, quiet.email, "the name is shown only for a public profile");
+    assert.equal((await ask(noMail.email)).status, 202);
+
+    const tripId = `trip-${randomUUID()}`;
+    await query(
+      `INSERT INTO trips (id, owner_id, name, description, workspace_mode, group_status, currency)
+       VALUES ($1, $2, 'choices', '', 'group', 'active', 'BYN')`,
+      [tripId, sender.id]
+    );
+    await query("INSERT INTO trip_members (trip_id, user_id, role, status) VALUES ($1, $2, 'organizer', 'ready')", [tripId, sender.id]);
+    const invited = await post(`/trips/${tripId}/invites`, { emails: [quiet.email, noMail.email] }, sender.bearer);
+    assert.ok(invited.status < 300, JSON.stringify(invited));
+
+    assert.deepEqual([lettersTo(quiet), lettersTo(noMail)], before, "no letters");
+    assert.deepEqual([await noticesOf(quiet), await noticesOf(noMail)], [0, 2]);
+    const incoming = await call("GET", "/friends/requests", undefined, quiet.bearer);
+    assert.ok(JSON.stringify(incoming.body).includes(sender.id), "the request itself still waits on the Friends page");
+  });
+
+  await check("a deleted organizer hands the trip over and leaves no personal data", async () => {
+    const [organizer, member] = [await account("leaving"), await account("staying")];
+    const picture = await uploadAvatar(organizer, "#112233");
+    const tripId = `trip-${randomUUID()}`;
+    await query(
+      `INSERT INTO trips (id, owner_id, name, description, workspace_mode, group_status, currency)
+       VALUES ($1, $2, 'handover', '', 'group', 'active', 'BYN')`,
+      [tripId, organizer.id]
+    );
+    await query(
+      `INSERT INTO trip_members (trip_id, user_id, role, status)
+       VALUES ($1, $2, 'organizer', 'ready'), ($1, $3, 'member', 'ready')`,
+      [tripId, organizer.id, member.id]
+    );
+    await call("GET", `/trips/${tripId}/budget`, undefined, organizer.bearer);
+    const own = await post(`/trips/${tripId}/budget/expenses`, { title: "own", amount: 40, currency: "BYN", categoryId: "food" }, organizer.bearer);
+    assert.ok(own.status < 300, JSON.stringify(own.body));
+    await query(
+      `INSERT INTO budget_expenses (id, trip_id, category_id, title, amount, currency, paid_by, split_with, created_at)
+       VALUES ($1, $2, 'food', 'shared', 60, 'BYN', $3, ARRAY[$3, $4], now())`,
+      [`expense-${randomUUID()}`, tripId, organizer.id, member.id]
+    );
+    await query("UPDATE budget_categories SET spent_amount = 100 WHERE trip_id = $1 AND id = 'food'", [tripId]);
+    await query("INSERT INTO trip_personal_budgets (trip_id, user_id, total_limit) VALUES ($1, $2, 100)", [tripId, organizer.id]);
+    await query(
+      "INSERT INTO messages (id, trip_id, user_id, user_name, user_avatar, text) VALUES ($1, $2, $3, 'Leaving', $4, 'hello')",
+      [`message-${randomUUID()}`, tripId, organizer.id, picture]
+    );
+    const asked = await post("/friends/requests", { email: member.email }, organizer.bearer);
+    assert.equal(asked.status, 202);
+    const count = async (sql: string, params: unknown[]) => Number((await queryOne<{ n: string }>(`SELECT count(*) AS n FROM ${sql}`, params))!.n);
+
+    const removed = await call("DELETE", "/auth/me", { password: organizer.password }, organizer.bearer);
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+
+    assert.equal(await count("users WHERE id = $1", [organizer.id]), 0);
+    assert.deepEqual(
+      await query("SELECT user_id, role FROM trip_members WHERE trip_id = $1", [tripId]),
+      [{ user_id: member.id, role: "organizer" }]
+    );
+    assert.equal((await queryOne<{ owner_id: string }>("SELECT owner_id FROM trips WHERE id = $1", [tripId]))!.owner_id, member.id);
+    const budget = await call("GET", `/trips/${tripId}/budget`, undefined, member.bearer);
+    assert.deepEqual(budget.body.expenses.map((item: { title: string }) => item.title), ["shared"]);
+    assert.equal(Number((await queryOne<{ spent_amount: string }>("SELECT spent_amount FROM budget_categories WHERE trip_id = $1 AND id = 'food'", [tripId]))!.spent_amount), 60);
+    assert.equal(await count("messages WHERE trip_id = $1 AND user_avatar IS NOT NULL", [tripId]), 0);
+    assert.equal(await count("friend_invites WHERE inviter_id = $1", [organizer.id]), 0);
+    assert.equal(await count("user_notifications WHERE user_id = $1", [member.id]), 0);
+    assert.equal(await count("trip_personal_budgets WHERE user_id = $1", [organizer.id]), 0);
+    assert.equal(avatarFileExists(picture), false);
+  });
+
   console.log(`Account contract: ${passed} passed`);
 } finally {
+  for (const { avatar } of await query<{ avatar: string | null }>("SELECT avatar FROM users WHERE email LIKE $1 AND avatar LIKE '/uploads/%'", [`%-${run}@example.test`])) {
+    fs.rmSync(path.resolve("uploads/avatars", path.basename(avatar!)), { force: true });
+  }
+  await query("DELETE FROM trips WHERE owner_id IN (SELECT id FROM users WHERE email LIKE $1)", [`%-${run}@example.test`]);
   await query("DELETE FROM users WHERE email LIKE $1", [`%-${run}@example.test`]);
   server.close();
   server.closeAllConnections();
