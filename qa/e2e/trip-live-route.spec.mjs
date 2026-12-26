@@ -124,3 +124,45 @@ test("a route that did not load is not shown as empty and can be loaded again", 
   await page.getByRole("button", { name: "Повторить" }).click();
   await expect(timeline(page).getByText(places[0].name).first()).toBeVisible();
 });
+
+test("a calendar point joins the saved route also when the page could not load it", async ({ page }) => {
+  const before = (await savedRoute()).stops.map((stop) => stop.id);
+  let isBroken = true;
+  await page.route(new RegExp(`/trips/${tripId}/(route$|workspace)`), (route) =>
+    isBroken && route.request().method() === "GET"
+      ? route.fulfill({ status: 500, json: { error: "unavailable" } })
+      : route.fallback());
+  await enter(page, organizer, "/calendar");
+  const grid = page.locator('[data-alesya-target="calendar-grid"]');
+  await expect(grid.getByText(places[0].name).first()).toBeVisible({ timeout: 30_000 });
+  await grid.locator('[data-date="2027-03-02"]').getByRole("button", { name: /Добавить событие/ }).last().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Название").fill("Встреча у моста");
+  await dialog.getByRole("button", { name: "Добавить", exact: true }).click();
+  const map = dialog.locator(".leaflet-container");
+  await expect(map).toBeVisible();
+  await map.click({ position: { x: 120, y: 120 } });
+  isBroken = false;
+  await dialog.getByRole("button", { name: "Подтвердить", exact: true }).click();
+  await expect(page.getByText("Событие добавлено")).toBeVisible();
+
+  const { stops } = await savedRoute();
+  expect(stops.map((stop) => stop.id)).toEqual(expect.arrayContaining(before));
+  expect(stops).toHaveLength(before.length + 1);
+  expect(stops.some((stop) => stop.name.includes("Встреча у моста"))).toBe(true);
+});
+
+test("a catalog stop that nobody has chosen can be taken off the route", async ({ page }) => {
+  const route = await savedRoute();
+  const [first] = route.stops;
+  const [other] = (await api(organizer, "GET", "/locations/catalog?limit=4&q=QA")).items.slice(3);
+  const stray = { ...first, id: "stray", placeId: other.id, place_id: other.id, name: "Old stop", day: 5, time: "23:00" };
+  await api(organizer, "PUT", `/trips/${tripId}/route`, { stops: [...route.stops, stray], legs: [] });
+  await enter(page, organizer, "/route");
+  const card = timeline(page).locator("article").filter({ hasText: "Old stop" });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await card.getByRole("button", { name: "Ещё", exact: true }).dispatchEvent("click");
+  await page.getByRole("button", { name: "Убрать из маршрута" }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(async () => (await savedRoute()).stops.map((stop) => stop.name)).toEqual(route.stops.map((stop) => stop.name));
+});
