@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Download, FileSpreadsheet, List, Map as MapIcon, MapPin, Plus } from "lucide-react";
+import { AlertCircle, Download, FileSpreadsheet, List, Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -320,7 +320,19 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
                 </div>
               </div>
             )}
-            {stops.length === 0 && (
+            {stops.length === 0 && route.loadFailed && (
+              <div className={styles.emptyRouteState} role="alert">
+                <div className={styles.emptyRouteIcon} aria-hidden><AlertCircle size={22} /></div>
+                <div className={styles.emptyRouteCopy}>
+                  <strong>{t("tripWorkspace.route.loadError")}</strong>
+                  <span>{t("tripWorkspace.locations.loadErrorHint")}</span>
+                </div>
+                <Button size="sm" variant="primary" onClick={() => void route.refetch()}>
+                  {t("common.retry")}
+                </Button>
+              </div>
+            )}
+            {stops.length === 0 && !route.loadFailed && (
               <div className={styles.emptyRouteState}>
                 <div className={styles.emptyRouteIcon} aria-hidden><MapPin size={22} /></div>
                 <div className={styles.emptyRouteCopy}>
