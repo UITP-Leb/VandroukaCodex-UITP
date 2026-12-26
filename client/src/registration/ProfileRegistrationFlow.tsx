@@ -10,6 +10,7 @@ import { Button, Input, Select, Textarea } from "@/components/ui";
 import { api } from "@/lib/apiClient";
 import { authErrorMessage } from "@/lib/authErrorMessage";
 import { postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
+import { finishRegistration, registrationIdFor, rememberRegistration } from "@/lib/registrationRef";
 import { getTimezoneOptions } from "@/lib/timezones";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ import styles from "./ProfileRegistrationFlow.module.scss";
 import {
   LOCALE_LABELS,
   getBrowserLocale,
+  getLocaleFromPath,
   isSupportedLocale,
   persistLocale,
   withLocale,
@@ -47,8 +49,10 @@ function browserTimezone() {
   }
 }
 
+/** The language of the open page comes first: the person has already chosen it. */
 function browserLanguage(): AppLocale {
-  return getBrowserLocale() ?? "ru";
+  const pageLocale = typeof window === "undefined" ? null : getLocaleFromPath(window.location.pathname);
+  return pageLocale ?? getBrowserLocale() ?? "ru";
 }
 
 function readFileAsDataUrl(file: File) {
@@ -91,7 +95,6 @@ export function ProfileRegistrationFlow() {
   const [account, setAccount] = useState({ email: "", password: "", confirm: "" });
   const [verificationPending, setVerificationPending] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState("");
-  const [registrationId, setRegistrationId] = useState<string>();
   const [verificationCode, setVerificationCode] = useState("");
   const [verificationMessage, setVerificationMessage] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -126,6 +129,11 @@ export function ProfileRegistrationFlow() {
       setPrivacyDraft(state.privacy);
     });
   }, [isAuthenticated, isGuest, loadRemoteProfile, user?.avatar, user?.email, user?.name]);
+
+  // The session may be restored when the account form is already on screen.
+  useEffect(() => {
+    if (isAuthenticated && !isGuest && user?.profileComplete === false) setStep((current) => Math.max(current, 2));
+  }, [isAuthenticated, isGuest, user?.profileComplete]);
 
   useEffect(() => {
     if (!isHydratedRedirect()) return;
@@ -260,10 +268,10 @@ export function ProfileRegistrationFlow() {
       if (result.verificationRequired) {
         const nextEmail = result.email ?? account.email.trim().toLowerCase();
         setVerificationEmail(nextEmail);
-        setRegistrationId(result.registrationId);
+        rememberRegistration(nextEmail, result.registrationId);
         setVerificationCode("");
         setVerificationPending(true);
-        setVerificationMessage(result.message ?? t("auth.verifyCodeSent"));
+        setVerificationMessage(result.temporaryVerification ? result.message : t("auth.verifyCodeSent"));
         setAccount((current) => ({ ...current, email: nextEmail }));
         return;
       }
@@ -290,16 +298,18 @@ export function ProfileRegistrationFlow() {
     }
 
     setVerifying(true);
+    const codeEmail = verificationEmail || account.email.trim();
     try {
       const res = await fetch("/api/auth/verify-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ email: verificationEmail || account.email.trim(), code: verificationCode, registrationId }),
+        body: JSON.stringify({ email: codeEmail, code: verificationCode, registrationId: registrationIdFor(codeEmail) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
       loginWithOAuth(data);
+      finishRegistration(data, t);
       const verifiedEmail = data.user?.email ?? verificationEmail ?? account.email.trim();
       setIdentity((current) => ({
         ...current,
@@ -322,16 +332,17 @@ export function ProfileRegistrationFlow() {
     setError("");
     setVerificationMessage("");
     setSendingCodeAgain(true);
+    const codeEmail = verificationEmail || account.email.trim();
     try {
       const res = await fetch("/api/auth/verification-code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ email: verificationEmail || account.email.trim() }),
+        body: JSON.stringify({ email: codeEmail, registrationId: registrationIdFor(codeEmail) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
-      setVerificationMessage(data.message ?? t("auth.verifyCodeSent"));
+      setVerificationMessage(data.temporaryVerification ? data.message : t("auth.verifyCodeSent"));
       setVerificationCode("");
     } catch (err) {
       setError((err as Error).message || t("auth.verifyError"));

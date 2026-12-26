@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "@/lib/apiClient";
 import { SubscriptionTier, getFeatureAccess, type FeatureAccess } from "@/types/subscription";
+import { accountEpoch, onAccountChange } from "./accountState";
 import type {
   BillingMe,
   BillingPayment,
@@ -67,9 +68,11 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     return limit === null;
   },
   loadSubscription: async () => {
+    const account = accountEpoch();
     set({ isLoading: true });
     try {
       const data = await api.get<BillingMe>("/billing/me");
+      if (account !== accountEpoch()) return;
       const tier = data.tier ?? SubscriptionTier.FREE;
       set({
         subscription: data.subscription,
@@ -91,13 +94,16 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
   loadTripAccess: (tripId) => {
     const pending = accessRequests.get(tripId);
     if (pending) return pending;
+    const account = accountEpoch();
     const request = api
       .get<TripBillingAccess>(`/billing/access/${encodeURIComponent(tripId)}`)
       .then((access) => {
-        set((state) => ({ tripAccess: { ...state.tripAccess, [tripId]: access } }));
+        if (account === accountEpoch()) set((state) => ({ tripAccess: { ...state.tripAccess, [tripId]: access } }));
         return access;
       })
-      .finally(() => accessRequests.delete(tripId));
+      .finally(() => {
+        if (account === accountEpoch()) accessRequests.delete(tripId);
+      });
     accessRequests.set(tripId, request);
     return request;
   },
@@ -114,3 +120,8 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
   },
   reset: () => set(initial),
 }));
+
+onAccountChange(() => {
+  accessRequests.clear();
+  useSubscriptionStore.getState().reset();
+});

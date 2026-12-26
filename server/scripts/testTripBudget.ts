@@ -193,6 +193,15 @@ try {
     );
     assert.equal(Number(stored!.spent_amount), expected);
     assert.equal((await budgetOf(curator, trip)).total_spent, expected);
+
+    // Cents add up exactly: spending the whole plan is not overspending.
+    const exact = await newTrip(0.3);
+    await ok(owner, "POST", `/${exact}/budget/expenses`, { title: "Tea", categoryId: "food", amount: 0.1 });
+    await ok(owner, "POST", `/${exact}/budget/expenses`, { title: "Bun", categoryId: "food", amount: 0.2 });
+    for (const user of [owner, curator]) {
+      const { total_spent: spent, warnings } = await budgetOf(user, exact);
+      assert.deepEqual([spent, warnings], [0.3, []]);
+    }
   });
 
   for (const [name, path] of [["budget", "/budget"], ["trip settings", ""]] as const) {
@@ -259,12 +268,16 @@ try {
       ["/personal", personal(1_000_001)],
       ["/personal", { total_budget: 1, categories: [{ id: "food", limit: 1_000_001 }] }],
       ["", { total_budget: 1_000_001 }],
+      // A sum with a few extra zeros is explained in the same way.
+      ["/personal", personal(20_000_000_000)],
     ] as const) {
       const refused = await call(owner, "PATCH", `/${trip}/budget${path}`, body);
       assert.deepEqual([refused.status, refused.body.code], [400, "BUDGET_CAP_EXCEEDED"]);
     }
-    const refused = await call(owner, "POST", `/${trip}/budget/expenses`, expense(1_000_001));
-    assert.deepEqual([refused.status, refused.body.code], [400, "BUDGET_CAP_EXCEEDED"]);
+    for (const amount of [1_000_001, 20_000_000_000]) {
+      const refused = await call(owner, "POST", `/${trip}/budget/expenses`, expense(amount));
+      assert.deepEqual([refused.status, refused.body.code], [400, "BUDGET_CAP_EXCEEDED"]);
+    }
 
     await ok(owner, "PATCH", `/${trip}/budget`, { currency: "RUB" });
     const inRub = (await budgetOf(owner, trip)).total_budget;

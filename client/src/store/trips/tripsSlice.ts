@@ -6,6 +6,7 @@ import { buildGuestTripSummaryMessage } from "../../lib/tripSummarySystemMessage
 import type { Trip } from "../../types/trip";
 import { DEFAULT_TRIP_CREATION_STATE } from "../../types/tripCreationState";
 import type { TripCreationState } from "../../types/tripCreationState";
+import { accountEpoch } from "../accountState";
 import { prunePhantomMembers, shellTripIdsToHide } from "./cleanup";
 import { WELCOME_MESSAGE, keepChatState, mapApiMember, mapApiTrip } from "./mapping";
 import { getAuthUserId, getIsGuest } from "./session";
@@ -108,6 +109,7 @@ export const createTripsSlice: TripsSlice<
   },
 
   syncTrip: async (tripId) => {
+    const account = accountEpoch();
     try {
       const apiTrip = await api.get<any>(`/trips/${tripId}`);
       const rawMembers = (apiTrip.members ?? []).map(mapApiMember);
@@ -117,6 +119,7 @@ export const createTripsSlice: TripsSlice<
         const refreshed = await api.get<any>(`/trips/${tripId}`);
         updated = mapApiTrip(refreshed);
       }
+      if (account !== accountEpoch()) return "failed";
       set((state) => ({
         trips: !state.trips.some((t) => t.id === tripId) ? [...state.trips, updated] : state.trips.map((t) => {
           if (t.id !== tripId) return t;

@@ -7,7 +7,7 @@ const api = `${process.env.QA_API_URL}/api`;
 /** A signed-in page and a new trip with a plan of 3000 BYN. */
 async function openTrip(page, request) {
   await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Принять", exact: true }).click({ timeout: 1500 }).catch(() => {});
+  await page.getByRole("button", { name: "Принять", exact: true }).click({ timeout: 15_000 }).catch(() => {});
   await page.getByLabel("Электронная почта", { exact: true }).fill(email);
   await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
@@ -61,6 +61,39 @@ test("personal limit, overspending and currency survive a reload", async ({ page
     await page.reload({ waitUntil: "networkidle" });
     expect(await total.innerText()).toBe(converted);
     await expect(total).not.toContainText("$300");
+  } finally {
+    await trip.remove();
+  }
+});
+
+test("an expense saved again after a lost answer is counted once", async ({ page, request }) => {
+  test.skip(!email || !password, "QA account required");
+  test.setTimeout(120_000);
+  const trip = await openTrip(page, request);
+  try {
+    const total = page.locator('[data-alesya-target="budget-total"]');
+    const dialog = page.getByRole("dialog");
+    await page.goto(trip.url, { waitUntil: "domcontentloaded" });
+    await expect(total).toContainText("3 000 BYN");
+    let answers = 0;
+    await page.route(/\/budget\/expenses$/, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const response = await route.fetch();
+      answers += 1;
+      return answers === 1 ? route.abort() : route.fulfill({ response });
+    });
+    await page.locator('[data-alesya-target="budget-add"]').click();
+    await dialog.getByLabel("Название").fill("Taxi");
+    await dialog.getByLabel("Сумма").fill("20");
+    await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await expect.poll(() => answers).toBe(1);
+    // The page hears about the saved expense from the server before the person tries again.
+    await expect(total).toContainText("20 BYN");
+    await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(answers).toBe(2);
+    await expect(total).toContainText("20 BYN");
+    await expect(page.getByText("Taxi", { exact: true })).toHaveCount(1);
   } finally {
     await trip.remove();
   }

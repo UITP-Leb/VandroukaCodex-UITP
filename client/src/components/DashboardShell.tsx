@@ -6,6 +6,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTripsStore } from "@/store/tripsStore";
 import { stripLocaleFromPath } from "@/i18n/locales";
+import { currentPath } from "@/lib/postAuthRedirect";
 import { Loader } from "@/components/ui";
 import { AppShellNext } from "./AppShellNext";
 import { ProfileGate } from "./ProfileGate";
@@ -56,7 +57,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       return;
     }
     if (!isAuthenticated && !isRegisterRoute && normalized.startsWith("/dashboard")) {
-      router.replace("/auth");
+      // A link from a letter or a friend must survive the sign-in; a person who
+      // signed out, or came to the start page, simply starts again.
+      const startPage = ["/dashboard", "/dashboard/trips"].includes(normalized) && !window.location.search;
+      const comeBack = !startPage && !useAuthStore.getState().signedOut;
+      router.replace(comeBack ? `/auth?redirect=${encodeURIComponent(currentPath())}` : "/auth");
     }
   }, [isHydrated, isAuthenticated, isGuest, loginAsDevUser, pathname, router]);
 

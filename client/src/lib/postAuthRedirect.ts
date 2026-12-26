@@ -5,6 +5,11 @@ export function needsProfileSetup(user: User | null | undefined): boolean {
   return user.profileComplete === false;
 }
 
+/** The page to come back to, with the query of a link from a letter. */
+export function currentPath(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
 export function safePostAuthRedirect(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
