@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import { MapPin, Menu } from "lucide-react";
-import { AvatarGroup, Avatar } from "@/components/ui";
+import { AvatarGroup, Avatar, Loader } from "@/components/ui";
 import { GroupChatProvider } from "@/contexts/GroupChatContext";
 import { GroupChat } from "@/components/GroupChat";
 import { TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
@@ -33,23 +33,31 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
   const fetchGroupMessages = useTripsStore((s) => s.fetchGroupMessages);
   const { user, isGuest, isAuthenticated, isHydrated } = useAuthStore();
-  const { loadTripAccess, canUseForTrip } = useSubscriptionStore();
+  const { loadTripAccess, canUseForTrip, tripAccess } = useSubscriptionStore();
+  const tripBilling = tripAccess[tripId];
   const mobile = useTripWorkspaceMobile();
   const [toolbarPortal, setToolbarPortal] = useState<HTMLElement | null>(null);
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const participantsSheetRef = useRef<HTMLElement>(null);
   useAccessibleOverlay({ open: participantsOpen && Boolean(mobile?.isMobile), containerRef: participantsSheetRef, onClose: () => setParticipantsOpen(false) });
   const [composePrefill, setComposePrefill] = useState<string | null>(null);
+  const clearComposePrefill = useCallback(() => setComposePrefill(null), []);
+  const [accessCheckFailed, setAccessCheckFailed] = useState(false);
 
   const liveLocations = trip?.liveLocations ?? [];
   const mockMode = isGuest || !isAuthenticated;
   const liveChat = isAuthenticated && !isGuest;
   const canAccessGroupChat = mockMode || canUseForTrip(tripId, "canAccessGroupChat");
 
+  const checkAccess = useCallback(() => {
+    setAccessCheckFailed(false);
+    void loadTripAccess(tripId).catch(() => setAccessCheckFailed(true));
+  }, [tripId, loadTripAccess]);
+
   useEffect(() => {
     if (!isHydrated || !liveChat || !tripId) return;
-    void loadTripAccess(tripId).catch(() => undefined);
-  }, [isHydrated, liveChat, tripId, loadTripAccess]);
+    checkAccess();
+  }, [isHydrated, liveChat, tripId, checkAccess]);
 
   useEffect(() => {
     // Ждём isHydrated — иначе на холодной перезагрузке fetch уходит с пустым
@@ -179,7 +187,19 @@ export function TripChatView({ tripId }: TripChatViewProps) {
             </div>
           )}
           <div className={messengerStyles.chatArea}>
-            {!canAccessGroupChat && liveChat ? (
+            {!canAccessGroupChat && !tripBilling ? (
+              // No answer about the plan yet: only the server may ask to pay.
+              <div className={styles.paywall}>
+                {accessCheckFailed ? (
+                  <>
+                    <p role="alert">{t("subscription.accessCheckFailed")}</p>
+                    <button type="button" onClick={checkAccess}>{t("common.retry")}</button>
+                  </>
+                ) : (
+                  <Loader />
+                )}
+              </div>
+            ) : !canAccessGroupChat ? (
               <TripChatPaywall tripId={tripId} />
             ) : (
               <GroupChat
@@ -194,6 +214,7 @@ export function TripChatView({ tripId }: TripChatViewProps) {
                 alesyaBranding
                 toolbarPortal={toolbarPortal}
                 composePrefill={composePrefill}
+                onPrefillUsed={clearComposePrefill}
                 onCardAction={handleCardAction}
               />
             )}

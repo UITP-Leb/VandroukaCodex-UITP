@@ -129,6 +129,14 @@ try {
     assert.deepEqual(await mirror(id), { booking: null, budget: [], calendar: 0 });
   });
 
+  await check("a recorded payment reaches the budget but not the calendar", async () => {
+    const payment = { ...booking("Groceries", 30), type: "other", category: "food", details: { kind: "payment" } };
+    const id = (await call(owner, "POST", "/bookings", payment)).body.id as string;
+    assert.deepEqual(await mirror(id), { booking: "confirmed 30", budget: [30], calendar: 0 });
+    assert.equal((await call(owner, "DELETE", `/bookings/${id}`)).status, 204);
+    assert.deepEqual(await mirror(id), { booking: null, budget: [], calendar: 0 });
+  });
+
   await check("a failure in the calendar undoes the booking and the budget", async () => {
     const kept = (await call(owner, "POST", "/bookings", booking("Kept", 70))).body.id as string;
     const before = await queryOne<{ n: string }>("SELECT count(*) AS n FROM trip_bookings WHERE trip_id = $1", [tripId]);

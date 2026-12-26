@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button, Input, Modal } from "@/components/ui";
 import { normalizeAppLocale } from "@/lib/dateUtils";
 import { cn } from "@/lib/utils";
-import { EventCardContent } from "./CalendarEventCard";
+import { EventCardContent, eventTypeClassName } from "./CalendarEventCard";
 import { NEW_EVENT_KIND_OPTIONS, isRouteCalendarEvent, type NewCalendarEventKind } from "./calendarModel";
 import type { CreateCalendarEventForm } from "./useCreateCalendarEvent";
 import type { SelectedCalendarEvent } from "./useSelectedCalendarEvent";
@@ -71,11 +71,7 @@ export function CalendarEventDialog({
       {selectedEvent && (
         <div className={styles.modalEvent}>
           <article
-            className={cn(
-              styles.eventCard,
-              styles.eventCardStatic,
-              styles[`event${selectedEvent.type.charAt(0).toUpperCase()}${selectedEvent.type.slice(1)}`],
-            )}
+            className={cn(styles.eventCard, styles.eventCardStatic, eventTypeClassName(selectedEvent.type))}
           >
             <EventCardContent event={selectedEvent} />
           </article>

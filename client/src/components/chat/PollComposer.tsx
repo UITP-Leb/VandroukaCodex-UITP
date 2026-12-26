@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import modalStyles from "@/components/ui/Modal.module.scss";
 import { showToast } from "../../lib/toast";
 import { Modal } from "../ui";
 import type { GroupChatRoom } from "./useGroupChatRoom";
+import { sendKey, type FailedSend } from "./sendKey";
 import styles from "../GroupChat.module.scss";
 
 export function PollComposer({ room, open, onClose }: { room: GroupChatRoom; open: boolean; onClose: () => void }) {
@@ -13,6 +14,7 @@ export function PollComposer({ room, open, onClose }: { room: GroupChatRoom; ope
   const [pollQuestion, setPollQuestion] = useState("");
   const [pollOptions, setPollOptions] = useState(["", ""]);
   const [isSubmittingPoll, setIsSubmittingPoll] = useState(false);
+  const failedSend = useRef<FailedSend | null>(null);
 
   const handleSubmitPoll = async () => {
     const question = pollQuestion.trim();
@@ -27,10 +29,13 @@ export function PollComposer({ room, open, onClose }: { room: GroupChatRoom; ope
       return;
     }
     setIsSubmittingPoll(true);
+    const content = JSON.stringify([question, options]);
+    const messageKey = sendKey(content, failedSend.current);
     try {
-      await connection.createPoll(question, options);
+      await connection.createPoll(question, options, messageKey);
       resetPollComposer();
     } catch {
+      failedSend.current = { key: messageKey, content };
       showToast.error(t("groupChatExtra.pollCreateError"));
     } finally {
       setIsSubmittingPoll(false);
@@ -39,6 +44,7 @@ export function PollComposer({ room, open, onClose }: { room: GroupChatRoom; ope
 
   const resetPollComposer = () => {
     onClose();
+    failedSend.current = null;
     setPollQuestion("");
     setPollOptions(["", ""]);
   };

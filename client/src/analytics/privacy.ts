@@ -1,6 +1,15 @@
 const SENSITIVE_KEY = /(?:pass(?:word)?|token|secret|authorization|cookie|email|phone|message|chat|content|address|payment|card|billing|reset|code)/i;
-const SENSITIVE_QUERY_KEY = /(?:token|code|access_token|refresh_token|session|password|email|payment)/i;
+const SENSITIVE_QUERY_KEY = /(?:token|code|access_token|refresh_token|session|password|email|payment|invite|request)/i;
+/** Pages opened from a letter or by an identity provider. */
+const SECRET_PAGE = /\/(?:reset-password|verify-email|auth\/callback)(?:\/|$)/;
 
+/** The analytics library reads the page address on its own, so it must not start on such a page. */
+export function addressHoldsSecret(href: string): boolean {
+  try {
+    const url = new URL(href, window.location.origin);
+    return SECRET_PAGE.test(url.pathname) || [...url.searchParams.keys()].some((key) => SENSITIVE_QUERY_KEY.test(key));
+  } catch { return true; }
+}
 export function safePathname(input: string): string {
   try { return new URL(input, window.location.origin).pathname || "/"; } catch { return "/"; }
 }

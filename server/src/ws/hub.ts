@@ -1,16 +1,33 @@
 import type { WebSocket } from "ws";
+import { AI_GUIDE_USER_ID } from "../constants/aiGuide.js";
 
 export interface WsClient {
   ws: WebSocket;
   userId: string;
   userName: string;
   tripId: string;
+  /** Group chat is a paid feature: without it a member gets the trip's updates but no messages. */
+  canReadChat: boolean;
+  /** Asked Alesya and has not reported the end of her answer yet. */
+  awaitsAlesya?: boolean;
+}
+
+interface LiveLocation {
+  userId: string;
+  userName: string;
+  lat: number;
+  lng: number;
+  at: number;
 }
 
 interface Room {
   clients: Set<WsClient>;
-  locations: Map<string, { userId: string; userName: string; lat: number; lng: number; at: number }>;
+  /** The last point of each person and the connection that sent it: the point ends with that connection. */
+  locations: Map<string, { source: WsClient; point: LiveLocation }>;
 }
+
+/** Events with the content of the group chat. */
+const CHAT_EVENTS = new Set(["new_message", "message_updated", "message_deleted", "reaction_updated", "poll_voted"]);
 
 class Hub {
   private rooms = new Map<string, Room>();
@@ -27,12 +44,11 @@ class Hub {
       new Map(Array.from(room.clients).map((c) => [c.userId, { userId: c.userId, userName: c.userName }])).values()
     );
     this.send(client.ws, { type: "online_users", users });
-    if (room.locations.size > 0) {
-      this.send(client.ws, {
-        type: "locations_snapshot",
-        locations: Array.from(room.locations.values()),
-      });
-    }
+    // Sent even when empty: a client that reconnects has to forget the points of people who left meanwhile.
+    this.send(client.ws, {
+      type: "locations_snapshot",
+      locations: Array.from(room.locations.values(), ({ point }) => point),
+    });
     this.broadcast(
       client.tripId,
       { type: "user_online", userId: client.userId, userName: client.userName },
@@ -42,22 +58,20 @@ class Hub {
 
   leave(client: WsClient) {
     const room = this.rooms.get(client.tripId);
-    if (!room) return;
-    room.clients.delete(client);
+    if (!room?.clients.delete(client)) return;
+    if (room.locations.get(client.userId)?.source === client) this.clearLocation(client);
+    if (client.awaitsAlesya) this.broadcast(client.tripId, { type: "ai_stop_typing", userId: AI_GUIDE_USER_ID });
     const stillHere = Array.from(room.clients).some((c) => c.userId === client.userId);
-    if (!stillHere) {
-      room.locations.delete(client.userId);
-      this.broadcast(client.tripId, { type: "user_offline", userId: client.userId });
-    }
+    if (!stillHere) this.broadcast(client.tripId, { type: "user_offline", userId: client.userId });
     if (room.clients.size === 0) this.rooms.delete(client.tripId);
   }
 
   setLocation(client: WsClient, lat: number, lng: number) {
     const room = this.rooms.get(client.tripId);
-    if (!room) return;
-    const loc = { userId: client.userId, userName: client.userName, lat, lng, at: Date.now() };
-    room.locations.set(client.userId, loc);
-    this.broadcast(client.tripId, { type: "location_update", ...loc });
+    if (!room?.clients.has(client)) return;
+    const point = { userId: client.userId, userName: client.userName, lat, lng, at: Date.now() };
+    room.locations.set(client.userId, { source: client, point });
+    this.broadcast(client.tripId, { type: "location_update", ...point });
   }
 
   clearLocation(client: WsClient) {
@@ -71,8 +85,10 @@ class Hub {
     const room = this.rooms.get(tripId);
     if (!room) return;
     const data = JSON.stringify(payload);
+    const chatOnly = CHAT_EVENTS.has((payload as { type?: string }).type ?? "");
     for (const client of room.clients) {
       if (opts.exceptUser && client.userId === opts.exceptUser) continue;
+      if (chatOnly && !client.canReadChat) continue;
       try {
         client.ws.send(data);
       } catch {
@@ -104,6 +120,20 @@ class Hub {
       this.send(client.ws, { type: "access_revoked", tripId, reason });
       try {
         client.ws.close(4003, reason.slice(0, 120));
+      } catch {
+        this.leave(client);
+      }
+    }
+  }
+
+  /** The trip no longer exists: tell everybody who has it open and close their connections. */
+  closeTrip(tripId: string, userId: string) {
+    const room = this.rooms.get(tripId);
+    if (!room) return;
+    for (const client of Array.from(room.clients)) {
+      this.send(client.ws, { type: "trip_deleted", tripId, userId });
+      try {
+        client.ws.close(4003, "Trip deleted");
       } catch {
         this.leave(client);
       }

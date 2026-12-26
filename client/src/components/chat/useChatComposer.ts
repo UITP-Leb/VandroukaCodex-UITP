@@ -8,38 +8,61 @@ import { useTripsStore, type GroupMessage } from "../../store/tripsStore";
 import type { AlesyaInChat } from "./useAlesyaInChat";
 import type { ChatScroll } from "./useChatScroll";
 import type { GroupChatRoom } from "./useGroupChatRoom";
+import { sendKey, type FailedSend } from "./sendKey";
 
 interface ChatComposerOptions {
   isOpen: boolean;
   onOpen?: () => void;
   onRegisterSend?: (send: (text: string) => void) => void;
   prefill: string | null;
+  onPrefillUsed?: () => void;
+  /** Tells the unfinished messages of different chats and visitors apart. */
+  draftKey: string;
 }
+
+interface Draft {
+  text: string;
+  replyTo: GroupMessage | null;
+  failed: FailedSend | null;
+}
+
+/** Unfinished messages of the chats that are closed at the moment. */
+const drafts = new Map<string, Draft>();
 
 export function useChatComposer(
   room: GroupChatRoom,
   scroll: ChatScroll,
   alesya: AlesyaInChat,
-  { isOpen, onOpen, onRegisterSend, prefill }: ChatComposerOptions,
+  { isOpen, onOpen, onRegisterSend, prefill, onPrefillUsed, draftKey }: ChatComposerOptions,
 ) {
   const { t } = useTranslation();
   const { trip, user, currentUserId, localOnly, canTriggerAlesya, connection, participants } = room;
   const addGroupMessage = useTripsStore((state) => state.addGroupMessage);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(() => drafts.get(draftKey)?.text ?? "");
   const [sendError, setSendError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-  const [replyingTo, setReplyingTo] = useState<GroupMessage | null>(null);
+  const [replyingTo, setReplyingTo] = useState(() => drafts.get(draftKey)?.replyTo ?? null);
+  const failedSend = useRef(drafts.get(draftKey)?.failed ?? null);
   const [deliveredMessages, setDeliveredMessages] = useState<Set<string>>(new Set());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (input || replyingTo) drafts.set(draftKey, { text: input, replyTo: replyingTo, failed: failedSend.current });
+    else drafts.delete(draftKey);
+  }, [draftKey, input, replyingTo]);
+
+  useEffect(() => {
     if (!prefill || !isOpen) return;
-    setInput(prefill);
+    setInput((current) => {
+      if (current.endsWith(prefill)) return current;
+      return /\S$/.test(current) ? `${current} ${prefill}` : `${current}${prefill}`;
+    });
     setMentionQuery(null);
+    onPrefillUsed?.();
     setTimeout(() => textareaRef.current?.focus(), 80);
-  }, [prefill, isOpen]);
+  }, [prefill, isOpen, onPrefillUsed]);
 
   useEffect(() => {
     if (isOpen) {
@@ -95,6 +118,7 @@ export function useChatComposer(
   const handleInputChange = (value: string) => {
     setInput(value);
     setSendError(null);
+    if (!value.trim()) failedSend.current = null;
 
     const cursorPos = textareaRef.current?.selectionStart ?? value.length;
     const textBeforeCursor = value.slice(0, cursorPos);
@@ -149,6 +173,9 @@ export function useChatComposer(
     const asksAlesya = canTriggerAlesya && ALESYA_MENTION.test(text);
 
     const replyTarget = replyingTo;
+    const content = JSON.stringify([text, replyTarget?.id]);
+    const messageKey = sendKey(content, failedSend.current);
+    failedSend.current = null;
     setInput("");
     setReplyingTo(null);
     setMentionQuery(null);
@@ -178,7 +205,7 @@ export function useChatComposer(
 
         if (asksAlesya) alesya.reply(text);
       } else {
-        const message = await connection.sendMessage(text, replyTarget?.id);
+        const message = await connection.sendMessage(text, replyTarget?.id, messageKey);
         if (message?.id) {
           setDeliveredMessages((prev) => new Set(prev).add(message.id));
         }
@@ -187,6 +214,9 @@ export function useChatComposer(
       }
     } catch (error) {
       if (asksAlesya) alesya.setTyping(false);
+      // The server may have saved it: the same key keeps a second attempt from posting it twice.
+      failedSend.current = { key: messageKey, content };
+      drafts.set(draftKey, { text, replyTo: replyTarget, failed: failedSend.current });
       setInput(text);
       setReplyingTo(replyTarget);
       const planEnded = error instanceof ApiError && error.status === 402;

@@ -100,7 +100,7 @@ const BUDGET_CATEGORY_DEFINITIONS: Omit<BudgetCategory, "spent" | "limit">[] = [
 
 export function createEmptyBudget(): TripBudgetSnapshot {
   return {
-    currency: "USD",
+    currency: "BYN",
     totalBudget: 0,
     totalSpent: 0,
     travelerCount: 1,
@@ -111,6 +111,7 @@ export function createEmptyBudget(): TripBudgetSnapshot {
 
 export function formatBudgetAmount(value: number, currency = "USD", locale?: string): string {
   const abs = Math.abs(value);
+  const sign = value < 0 ? "-" : "";
   const activeLocale =
     locale ??
     (typeof document !== "undefined" ? document.documentElement.lang : undefined);
@@ -119,8 +120,8 @@ export function formatBudgetAmount(value: number, currency = "USD", locale?: str
     maximumFractionDigits: 2,
   });
 
-  if (currency === "USD") return `$${formatted}`;
-  if (currency === "EUR") return `€${formatted}`;
-  if (currency === "BYN") return `${formatted} BYN`;
-  return `${formatted} ${currency}`;
+  if (currency === "USD") return `${sign}$${formatted}`;
+  if (currency === "EUR") return `${sign}€${formatted}`;
+  if (currency === "BYN") return `${sign}${formatted} BYN`;
+  return `${sign}${formatted} ${currency}`;
 }

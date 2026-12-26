@@ -49,7 +49,7 @@ export function ChatToolbar({
         >
           <BarChart2 size={15} />
         </button>
-        {connected && typeof navigator !== "undefined" && navigator.geolocation && (
+        {(connected || location.isSharing) && typeof navigator !== "undefined" && navigator.geolocation && (
           <button
             type="button"
             className={cn(styles.toolbarBtn, location.isSharing && styles.locationActive)}

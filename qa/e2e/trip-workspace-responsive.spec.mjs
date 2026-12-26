@@ -102,3 +102,27 @@ test("trip chat composer prevents iOS input zoom at 390px",async({page})=>{
  const font=await input.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
  expect(font).toBeGreaterThanOrEqual(16);
 });
+test.describe("calendar on a touch screen",()=>{
+ test.skip(({browserName})=>browserName!=="chromium","The finger gesture goes through the Chrome protocol");
+ test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ test("a finger over the day leafs through the days and the buttons are there",async({page})=>{
+  test.skip(!email||!password||!tripId,"Disposable QA account and trip ID required");
+  await auth(page);
+  await page.goto(`/ru/dashboard/trip/${encodeURIComponent(tripId)}/calendar`,{waitUntil:"domcontentloaded"});
+  const grid=page.locator('[data-alesya-target="calendar-grid"]');
+  const day=grid.locator('[class*="dayDropArea"]').first();
+  await expect(day).toBeVisible();
+  await expect(page.getByRole("button",{name:"Сегодня",exact:true})).toBeVisible();
+  const box=await day.boundingBox();
+  const gesture=await page.context().newCDPSession(page);
+  const y=box.y+box.height/2;
+  const finger=(type,x)=>gesture.send("Input.dispatchTouchEvent",{type,touchPoints:x===undefined?[]:[{x,y}]});
+  await finger("touchStart",300);
+  for(let x=280;x>=60;x-=20){await finger("touchMove",x);await page.waitForTimeout(16);}
+  await finger("touchEnd");
+  await expect.poll(()=>grid.evaluate(el=>el.scrollLeft)).toBeGreaterThan(100);
+  // Without a mouse the hint of an empty day cannot wait for a hover.
+  const hint=grid.locator('[class*="addSlotLabel"],[class*="emptyStateHint"]').first();
+  await expect(hint).toHaveCSS("opacity","1");
+ });
+});

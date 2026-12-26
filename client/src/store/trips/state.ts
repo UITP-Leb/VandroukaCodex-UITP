@@ -30,7 +30,8 @@ export interface TripsState {
   // Group Chat
   addGroupMessage: (tripId: string, message: GroupMessage) => void;
   updateGroupMessage: (tripId: string, messageId: string, updates: Partial<GroupMessage>) => void;
-  fetchGroupMessages: (tripId: string) => Promise<void>;
+  /** `false` when it is worth trying again: the server did not answer. */
+  fetchGroupMessages: (tripId: string) => Promise<boolean>;
   loadMoreGroupMessages: (tripId: string) => Promise<boolean>;
   markChatRead: (tripId: string, lastReadMessageId: string) => Promise<void>;
   removeGroupMessage: (tripId: string, messageId: string) => void;
@@ -46,10 +47,11 @@ export interface TripsState {
   setRoutePoints: (tripId: string, points: Trip["routePoints"]) => void;
   updateBudget: (tripId: string, budget: number) => void;
 
-  // Bookings
-  addBooking: (tripId: string, booking: TripBooking) => void;
-  updateBooking: (tripId: string, bookingId: string, updates: Partial<TripBooking>) => void;
-  removeBooking: (tripId: string, bookingId: string) => void;
+  // Bookings: saved on the server first, except for guests. A failure is thrown to the caller.
+  fetchBookings: (tripId: string) => Promise<void>;
+  addBooking: (tripId: string, booking: TripBooking) => Promise<void>;
+  updateBooking: (tripId: string, bookingId: string, updates: Partial<TripBooking>) => Promise<void>;
+  removeBooking: (tripId: string, bookingId: string) => Promise<void>;
 
   // Tasks (shared checklist)
   fetchTasks: (tripId: string) => Promise<void>;

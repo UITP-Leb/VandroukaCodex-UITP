@@ -788,6 +788,11 @@ $chat-bubble-tail-radius: 14px;
   }
 }
 
+// Its height holds the rows that are not drawn: as a flexible item it would be squeezed to the window.
+.virtualList {
+  flex-shrink: 0;
+}
+
 .messages {
   container-type: inline-size;
   container-name: chat-messages;

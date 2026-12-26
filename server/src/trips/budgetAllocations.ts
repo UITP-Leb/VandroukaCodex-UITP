@@ -30,12 +30,15 @@ export class BudgetAllocationError extends Error {
   }
 }
 
+/** The largest amount the ledger columns hold. What a person may enter is limited where it is saved. */
+const MAX_STORED_AMOUNT = 9_999_999_999.99;
+
 export function moneyToMinorUnits(value: number): number {
-  if (!Number.isFinite(value) || value < 0 || value > 1_000_000) {
-    throw new BudgetAllocationError(400, "BUDGET_AMOUNT_INVALID", "Amount must be between 0 and 1,000,000");
+  if (!Number.isFinite(value) || value < 0 || value > MAX_STORED_AMOUNT) {
+    throw new BudgetAllocationError(400, "BUDGET_AMOUNT_INVALID", "Amount is outside the supported range");
   }
   const cents = Math.round(value * 100);
-  if (Math.abs(value * 100 - cents) > 1e-7) {
+  if (Math.abs(value * 100 - cents) > Math.max(1e-7, cents * 2 * Number.EPSILON)) {
     throw new BudgetAllocationError(400, "BUDGET_AMOUNT_PRECISION", "Amount supports at most two decimal places");
   }
   return cents;

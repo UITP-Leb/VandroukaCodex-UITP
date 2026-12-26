@@ -125,6 +125,11 @@
   object-position: left center;
 }
 
+/* The logo is dark blue on a transparent ground: swap light and dark, keep the hue. */
+:global([data-theme="dark"]) :is(.desktopBrandLogo, .mobileBrandLogo) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .backDashboard {
   min-height: 42px;
   padding: 0 16px;
@@ -805,6 +810,11 @@
     outline: 0;
     padding: 0 14px;
     box-shadow: none;
+
+    &:focus {
+      border-color: var(--c-brand);
+      box-shadow: 0 0 0 3px var(--c-brand-ring);
+    }
   }
 
   select {
@@ -1187,6 +1197,10 @@
 
   h2 {
     color: #7f1d1d;
+  }
+
+  :global([data-theme="dark"]) & h2 {
+    color: var(--c-danger);
   }
 
   p {

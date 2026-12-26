@@ -1,6 +1,8 @@
 # Analytics privacy and consent
 
-Analytics is opt-in through the pre-existing `vandrouka.cookie-consent` banner. `accepted` starts PostHog; `declined` resets the SDK and stops replay. There is no second banner. Users can opt out by changing the same stored consent value to `declined` until a product settings control is added.
+Analytics is opt-in through the pre-existing `vandrouka.cookie-consent` banner. `accepted` starts PostHog; `declined` resets the SDK and stops replay. There is no second banner. A signed-in user can also opt out with "Product analytics" in the profile privacy settings (`privacy.analytics`); that choice belongs to the account and applies in every browser once the profile is loaded.
+
+The SDK does not start on pages whose address holds a token, code, invitation or request (`addressHoldsSecret`), and its feature-flag request is disabled because `before_send` does not cover it.
 
 Allowed properties: stable internal user id, locale, onboarding state, signup date, plan/subscription state only after an authoritative backend source exists, app version, step number, non-sensitive feature/provider category, and UTM/referrer metadata after consent.
 
