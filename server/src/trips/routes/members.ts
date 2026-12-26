@@ -10,6 +10,7 @@ import { uuid } from "../../lib/ids.js";
 import { messageToApi } from "../mapper.js";
 import { sendMail } from "../../lib/email.js";
 import { actionEmailHtml, tripInviteEmailCopy, normalizePublicMessageLocale } from "../../lib/publicMessageCopy.js";
+import { notificationEnabled } from "../../profile/defaults.js";
 import {
   GroupServiceError,
   auditGroupMutation,
@@ -64,15 +65,15 @@ async function upsertTripInviteNotification(input: {
   inviterName: string;
 }) {
   if (!input.invite.email || !input.invite.token || input.invite.status !== "pending") return;
-  const recipients = await query<{ id: string; language: string | null }>(
-    `SELECT id::text, profile_json ->> 'language' AS language
+  const recipients = await query<{ id: string; language: string | null; notifications_json: unknown }>(
+    `SELECT id::text, profile_json ->> 'language' AS language, notifications_json
      FROM users
      WHERE lower(email) = lower($1)
      LIMIT 1`,
     [input.invite.email],
   );
   const recipient = recipients[0];
-  if (!recipient) return;
+  if (!recipient || !notificationEnabled(recipient.notifications_json, "friendInvites")) return;
   const copy = tripInviteCopy(recipient.language, input.inviterName, input.tripName);
   await query(
     `INSERT INTO user_notifications (id, user_id, trip_id, type, title, message, action_url)
@@ -134,12 +135,17 @@ async function deliverInvites(
     try {
       // For registered recipients, respect their saved language; for unregistered
       // invitees use the language selected by the sender when the email was sent.
-      const recipients = await query<{ language: string | null }>(
-        `SELECT profile_json ->> 'language' AS language FROM users WHERE lower(email) = lower($1) LIMIT 1`,
+      const recipients = await query<{ language: string | null; notifications_json: unknown }>(
+        `SELECT profile_json ->> 'language' AS language, notifications_json
+         FROM users WHERE lower(email) = lower($1) LIMIT 1`,
         [invite.email],
       );
-      await sendTripInviteEmail({ to: invite.email, tripName, inviterName: sender, url,
-        language: recipients[0]?.language || requestLanguage });
+      // A person who turned these messages off can still join by the link the organizer gets.
+      const choices = recipients[0]?.notifications_json;
+      if (notificationEnabled(choices, "friendInvites") && notificationEnabled(choices, "email")) {
+        await sendTripInviteEmail({ to: invite.email, tripName, inviterName: sender, url,
+          language: recipients[0]?.language || requestLanguage });
+      }
       return { id: invite.id, email: invite.email, status: "pending", url, expiresAt: invite.expiresAt };
     } catch (error) {
       console.warn("[invite] delivery failed", error);
