@@ -213,7 +213,7 @@ function EditProfileSection({
     setSaving(true);
     setStatus("");
     try {
-      const response = await api.patch<{ profile?: ProfileData; security?: SecuritySettings }>("/profile", { profile: draft });
+      const response = await api.patch<{ profile?: ProfileData; security?: SecuritySettings; pendingEmail?: string }>("/profile", { profile: draft });
       const saved = response.profile ? { ...draft, ...response.profile } : draft;
       useProfileStore.setState((state) => ({
         profile: { ...state.profile, ...saved },
@@ -232,7 +232,9 @@ function EditProfileSection({
           : state.user,
       }));
       setDraft(saved);
-      setStatus(t("profileScreen.status.profileSaved"));
+      setStatus(response.pendingEmail
+        ? t("profileScreen.status.emailChangePending", { email: response.pendingEmail })
+        : t("profileScreen.status.profileSaved"));
       onDone?.();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setStatus(t("profileScreen.status.emailInUse"));
