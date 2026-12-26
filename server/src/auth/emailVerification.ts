@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { query, queryOne, withTransaction } from "../db.js";
+import { pool, query, queryOne, withTransaction, type DbClient } from "../db.js";
 import { uuid } from "../lib/ids.js";
 
 export const EMAIL_VERIFICATION_CODE_TTL_MS =
@@ -9,6 +9,8 @@ export const EMAIL_VERIFICATION_CODE_TTL_MS =
 /** Wrong codes allowed per account within CODE_FAILURE_WINDOW. The e-mailed link keeps working. */
 export const MAX_CODE_FAILURES = 10;
 const CODE_FAILURE_WINDOW = "1 hour";
+/** Each request sends a letter to a mailbox that may belong to someone else. */
+export const MAX_EMAIL_CHANGES_PER_HOUR = 5;
 /** How long an unconfirmed registration keeps its password. */
 const REGISTRATION_LIFETIME = "1 day";
 
@@ -82,6 +84,59 @@ export async function storeVerificationCode(
   return challenge;
 }
 
+/**
+ * Prepares a change of the account address. Nothing changes until the link sent
+ * to the new mailbox is opened by the signed-in owner of the account. Returns
+ * null when the account asked for too many letters within an hour.
+ */
+export async function storeEmailChange(userId: string, newEmail: string): Promise<string | null> {
+  const token = randomBytes(32).toString("hex");
+  return withTransaction(async (client) => {
+    await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    const recent = await client.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM email_verification_challenges
+       WHERE user_id = $1 AND pending_email IS NOT NULL AND created_at > now() - interval '1 hour'`,
+      [userId]
+    );
+    if (recent.rows[0]!.count >= MAX_EMAIL_CHANGES_PER_HOUR) return null;
+    // Only the last requested address can be confirmed.
+    await cancelEmailChange(userId, client);
+    await client.query(
+      `INSERT INTO email_verification_challenges (id, user_id, token, code_hash, expires_at, pending_email)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      // The message carries no code, so the stored hash matches none.
+      [uuid(), userId, token, randomBytes(32).toString("hex"), new Date(Date.now() + EMAIL_VERIFICATION_CODE_TTL_MS).toISOString(), newEmail]
+    );
+    return token;
+  });
+}
+
+export async function cancelEmailChange(userId: string, client: Pick<DbClient, "query"> = pool): Promise<void> {
+  await client.query(
+    `UPDATE email_verification_challenges
+     SET consumed_at = now()
+     WHERE user_id = $1 AND pending_email IS NOT NULL AND consumed_at IS NULL`,
+    [userId]
+  );
+}
+
+/** Credentials of the registration a browser made, to repeat them in the next message it asks for. */
+export async function findRegistration(userId: string, registrationId: string | undefined): Promise<PendingCredentials | undefined> {
+  if (!registrationId) return undefined;
+  const row = await queryOne<{ pending_password_hash: string; pending_name: string }>(
+    `SELECT pending_password_hash, pending_name
+     FROM email_verification_challenges
+     WHERE user_id = $1
+       AND id::text = $2
+       AND pending_password_hash IS NOT NULL
+       AND consumed_at IS NULL
+       AND created_at > now() - interval '${REGISTRATION_LIFETIME}'`,
+    [userId, registrationId]
+  );
+  return row && { passwordHash: row.pending_password_hash, name: row.pending_name };
+}
+
 /** Credentials of an unconfirmed registration made with this password, if there is one. */
 export async function findPendingRegistration(userId: string, password: string): Promise<PendingCredentials | null> {
   const rows = await query<{ pending_password_hash: string; pending_name: string }>(
@@ -126,21 +181,27 @@ export async function reserveCodeAttempt(userId: string): Promise<boolean> {
   return Boolean(row);
 }
 
+/** The address was taken by another account while its confirmation was on the way. */
+export class EmailTakenError extends Error {}
+
 /**
  * Marks the mailbox as confirmed. The account takes the credentials of the
  * registration made in this browser (`registrationId`) or, for a link opened
- * elsewhere, of the registration that sent the message (`challengeId`).
+ * elsewhere, of the registration that sent the message (`challengeId`). Without
+ * either, the stored password was never tied to this mailbox: it is dropped,
+ * and the owner sets one through "Forgot password".
  */
 export async function completeEmailVerification(
   userId: string,
   source: { registrationId?: string; challengeId?: string } = {}
-): Promise<void> {
-  await withTransaction(async (client) => {
-    const user = await client.query<{ is_verified: boolean }>(
-      "SELECT is_verified FROM users WHERE id = $1 FOR UPDATE",
+): Promise<{ passwordCleared: boolean }> {
+  return withTransaction(async (client) => {
+    let passwordCleared = false;
+    const user = await client.query<{ is_verified: boolean; password_hash: string }>(
+      "SELECT is_verified, password_hash FROM users WHERE id = $1 FOR UPDATE",
       [userId]
     );
-    if (!user.rows[0]) return;
+    if (!user.rows[0]) return { passwordCleared };
 
     if (!user.rows[0].is_verified) {
       const registration = await client.query<{ pending_password_hash: string; pending_name: string }>(
@@ -162,9 +223,26 @@ export async function completeEmailVerification(
           pending.pending_name,
           userId,
         ]);
-        // Sessions opened under the previous credentials end here.
-        await client.query("DELETE FROM refresh_tokens WHERE user_id = $1", [userId]);
+      } else {
+        await client.query("UPDATE users SET password_hash = '' WHERE id = $1", [userId]);
+        passwordCleared = Boolean(user.rows[0].password_hash);
       }
+      // Sessions opened under the previous credentials end here.
+      await client.query("DELETE FROM refresh_tokens WHERE user_id = $1", [userId]);
+    }
+
+    const change = await client.query<{ pending_email: string }>(
+      `SELECT pending_email
+       FROM email_verification_challenges
+       WHERE user_id = $1 AND id::text = $2 AND pending_email IS NOT NULL AND consumed_at IS NULL`,
+      [userId, source.challengeId ?? ""]
+    );
+    const newEmail = change.rows[0]?.pending_email;
+    if (newEmail) {
+      const taken = await client.query("SELECT 1 FROM users WHERE lower(email) = lower($1) AND id <> $2", [newEmail, userId]);
+      if (taken.rowCount) throw new EmailTakenError();
+      // A reset link sent to the previous mailbox must not outlive the change.
+      await client.query("UPDATE users SET email = $1, reset_token = NULL, reset_expires = NULL WHERE id = $2", [newEmail, userId]);
     }
 
     await client.query(
@@ -172,8 +250,10 @@ export async function completeEmailVerification(
        SET consumed_at = COALESCE(consumed_at, now()),
            pending_password_hash = NULL,
            pending_name = NULL
-       WHERE user_id = $1`,
-      [userId]
+       WHERE user_id = $1
+         -- Signing in with a code must not cancel a change of address that is still on its way.
+         AND (pending_email IS NULL OR $2::boolean)`,
+      [userId, Boolean(newEmail)]
     );
     await client.query(
       `UPDATE users
@@ -188,5 +268,6 @@ export async function completeEmailVerification(
        WHERE id = $1`,
       [userId]
     );
+    return { passwordCleared };
   });
 }

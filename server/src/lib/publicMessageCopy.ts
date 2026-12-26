@@ -36,6 +36,17 @@ export function emailVerificationCopy(locale: PublicMessageLocale, isLogin: bool
   return { ...(isLogin ? data.login : data.verify), code: data.code, page: data.page, footer: `${data.expiry} ${data.ignore}` };
 }
 
+export function emailChangeCopy(locale: PublicMessageLocale, url: string, minutes: number) {
+  const copies: Record<PublicMessageLocale, { subject: string; intro: string; action: string }> = {
+    ru: { subject: "Подтвердите новый email в BELTRIP", intro: `Откройте ссылку в браузере, где вы вошли в аккаунт: email аккаунта изменится на этот адрес. Ссылка действует ${minutes} минут. Если вы не меняли email, проигнорируйте письмо.`, action: "Подтвердить новый email" },
+    be: { subject: "Пацвердзіце новы email у BELTRIP", intro: `Адкрыйце спасылку ў браўзеры, дзе вы ўвайшлі ў акаўнт: email акаўнта зменіцца на гэты адрас. Спасылка дзейнічае ${minutes} хвілін. Калі вы не мянялі email, праігнаруйце ліст.`, action: "Пацвердзіць новы email" },
+    en: { subject: "Confirm your new BELTRIP email", intro: `Open the link in a browser where you are signed in: your account email will change to this address. The link works for ${minutes} minutes. If you didn't change your email, ignore this message.`, action: "Confirm new email" },
+    zh: { subject: "确认您的 BELTRIP 新邮箱", intro: `请在已登录账户的浏览器中打开此链接，账户邮箱将更改为此地址。链接在 ${minutes} 分钟内有效。如果您没有更改邮箱，请忽略此邮件。`, action: "确认新邮箱" },
+  };
+  const copy = copies[locale];
+  return { ...copy, text: `${copy.intro}\n\n${copy.action}: ${url}` };
+}
+
 export function passwordResetEmailCopy(locale: PublicMessageLocale, url: string) {
   const copies: Record<PublicMessageLocale, { subject: string; text: string }> = {
     ru: { subject: "Сброс пароля BELTRIP", text: `Перейдите по ссылке для сброса пароля: ${url}` },

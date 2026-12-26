@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api } from "@/lib/apiClient";
+import { accountEpoch, onAccountChange } from "./accountState";
 
 export interface FriendModel {
   id: string;
@@ -92,12 +93,14 @@ export const useFriendsStore = create<FriendsStoreState>()(
       outgoingInvites: [],
       incomingRequests: [],
       loadRemoteFriends: async () => {
+        const account = accountEpoch();
         try {
           const [remote, invites, requests] = await Promise.all([
             api.get<FriendModel[]>("/friends"),
             api.get<FriendInvite[]>("/friends/invites"),
             api.get<FriendRequest[]>("/friends/requests"),
           ]);
+          if (account !== accountEpoch()) return;
           set({ friends: remote, outgoingInvites: invites, incomingRequests: requests });
         } catch {
           // Keep the last known state during a transient backend failure.
@@ -222,3 +225,5 @@ export const useFriendsStore = create<FriendsStoreState>()(
     },
   ),
 );
+
+onAccountChange(() => useFriendsStore.setState({ friends: [], outgoingInvites: [], incomingRequests: [] }));
