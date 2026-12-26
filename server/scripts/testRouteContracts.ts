@@ -8,6 +8,7 @@ import { routeGraphIssues } from "../src/trips/routeGraphValidation.js";
 process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:1/unused";
 const { tripCalendarDay } = await import("../src/trips/mapper.js");
 const { buildEnhancedRoutePlanFromPlaces } = await import("../src/trips/routeEnhancements.js");
+const { findStopSlot } = await import("../src/trips/routePlacement.js");
 
 if (process.env.PRINT_CALENDAR_DAY) {
   process.stdout.write(tripCalendarDay(new Date(2026, 10, 6)) ?? "");
@@ -63,4 +64,50 @@ for (const TZ of ["UTC", "Europe/Minsk", "America/Los_Angeles", "Pacific/Aucklan
   });
   assert.equal(output, "2026-11-06", TZ);
 }
+// A new route uses the whole trip instead of filling its first days.
+const minsk = { lat: 53.9006, lng: 27.559 };
+const nearby = (index: number) => ({ id: `p${index}`, name: `p${index}`, description: "", lat: minsk.lat + index * 0.01, lng: minsk.lng });
+for (const [places, tripDays, days] of [
+  [1, 7, [1]],
+  [2, 5, [1, 5]],
+  [3, 7, [1, 4, 7]],
+  [6, 3, [1, 1, 2, 2, 3, 3]],
+] as const) {
+  const plan = buildEnhancedRoutePlanFromPlaces(Array.from({ length: places }, (_, index) => nearby(index)), { tripDays });
+  assert.deepEqual(plan.stops.map((stop) => stop.day), days, `${places} places in ${tripDays} days`);
+}
+
+// One more place finds room among the stops the travellers have arranged.
+const stop = (day: number, time: string, type = "attraction") => ({ day, time, type, ...minsk, durationMinutes: 120 });
+const slot = (stops: ReturnType<typeof stop>[], tripDays: number, position?: number) =>
+  findStopSlot(stops, minsk, { tripDays, mode: "drive", position });
+assert.deepEqual(slot([], 3), { index: 0, day: 1, time: "09:30" });
+assert.deepEqual(slot([stop(1, "10:00")], 3), { index: 1, day: 2, time: "09:45" }, "the next free day");
+assert.deepEqual(slot([stop(1, "10:00"), stop(2, "10:00")], 2), { index: 2, day: 2, time: "12:45" }, "after the last stop");
+assert.deepEqual(
+  slot([stop(1, "10:00"), stop(2, "09:30"), stop(2, "12:30")], 2),
+  { index: 1, day: 1, time: "12:45" },
+  "the day with fewer stops"
+);
+assert.deepEqual(slot([stop(2, "10:00")], 2), { index: 1, day: 2, time: "12:45" });
+assert.deepEqual(slot([stop(3, "10:00")], 2), { index: 0, day: 1, time: "09:30" }, "a stop outside the dates is not a guide");
+assert.deepEqual(slot([stop(1, "09:30"), stop(1, "15:30")], 1, 1), { index: 1, day: 1, time: "12:15" }, "a gap between stops");
+assert.deepEqual(slot([stop(1, "09:30"), stop(1, "11:30")], 1, 1), { index: 1, day: 1, time: "10:30" }, "order without a gap");
+assert.deepEqual(slot([stop(1, "09:30"), stop(3, "09:30")], 3, 0), { index: 0, day: 1, time: "07:00" }, "before the first stop");
+assert.deepEqual(
+  slot([stop(1, "09:30"), stop(1, "21:00", "accommodation"), stop(2, "14:00")], 2, 1).index,
+  2,
+  "hotels and meals are not counted"
+);
+for (const count of [4, 12, 30]) {
+  const stops: ReturnType<typeof stop>[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const { index: at, day, time } = slot(stops, 3);
+    stops.splice(at, 0, stop(day, time));
+  }
+  const order = stops.map((item) => `${item.day} ${item.time}`);
+  assert.deepEqual(order, [...order].sort(), `${count} places in a row keep the time order`);
+  assert.ok(stops.every((item) => item.day >= 1 && item.day <= 3));
+}
+
 console.log(`Route contracts passed: ${cases.length} route graphs, trip dates in 4 time zones.`);

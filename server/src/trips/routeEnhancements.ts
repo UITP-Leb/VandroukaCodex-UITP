@@ -98,9 +98,9 @@ export type RouteEnhancementOptions = {
   preferredTransport?: string | null;
 };
 
-type PlannedRouteLegMode = PlannedRouteLeg["mode"];
+export type PlannedRouteLegMode = PlannedRouteLeg["mode"];
 
-function preferredTransportToLegMode(preferred?: string | null): PlannedRouteLegMode {
+export function preferredTransportToLegMode(preferred?: string | null): PlannedRouteLegMode {
   switch (preferred) {
     case "train":
       return "train";
@@ -132,7 +132,7 @@ function normalizeCount(value: number | undefined): number {
   return Math.max(1, Math.round(value));
 }
 
-function timeMinutes(time: string): number {
+export function timeMinutes(time: string): number {
   const [hoursRaw, minutesRaw] = time.split(":");
   const hours = Number.parseInt(hoursRaw ?? "0", 10);
   const minutes = Number.parseInt(minutesRaw ?? "0", 10);
@@ -160,7 +160,7 @@ function stopDayAndTime(index: number, total: number, tripDays: number): { day: 
   };
 }
 
-function formatTime(minutes: number): string {
+export function formatTime(minutes: number): string {
   const safe = Math.max(0, Math.min(23 * 60 + 59, Math.round(minutes)));
   return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
@@ -191,7 +191,7 @@ function distanceKm(a: Pick<RoutePlaceInput, "lat" | "lng">, b: Pick<RoutePlaceI
   return 2 * radius * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-function travelMinutes(
+export function travelMinutes(
   previous: RoutePlaceInput | undefined,
   next: RoutePlaceInput,
   defaultMode: PlannedRouteLegMode
@@ -218,6 +218,24 @@ export function defaultLegModeBetween(
   return km > 0 && km <= WALKABLE_LEG_KM ? "walk" : preferredTransportToLegMode(preferredTransport);
 }
 
+/** The texts a leg shows. All of them are estimates for the given transport. */
+export function describeLegBetween(
+  from: Pick<RoutePlaceInput, "lat" | "lng">,
+  to: Pick<RoutePlaceInput, "lat" | "lng">,
+  mode: PlannedRouteLegMode
+): Pick<PlannedRouteLeg, "duration" | "distance" | "via"> {
+  const estimate = estimateLocalTransportBetweenCoordinates(
+    { lat: from.lat, lon: from.lng },
+    { lat: to.lat, lon: to.lng },
+    mode
+  );
+  return {
+    duration: formatEstimatedLegDuration(estimate?.durationMinutes ?? 15),
+    distance: formatEstimatedLegDistance(estimate?.distanceKm ?? distanceKm(from, to)),
+    via: estimate?.via.length ? estimate.via.join(" → ") : null,
+  };
+}
+
 function scheduleAttractions(
   places: RoutePlaceInput[],
   tripDays: number,
@@ -231,6 +249,17 @@ function scheduleAttractions(
   let cursor = startMinutes;
 
   const planned = places.map((place, index) => {
+    // Few places are spread over the whole trip and many fill its days evenly. The
+    // browser plans a new route by the same rule (scheduleRouteSlots).
+    const desiredDay = places.length === 1
+      ? 1
+      : places.length <= days
+        ? Math.round((index * (days - 1)) / (places.length - 1)) + 1
+        : Math.min(days, Math.floor((index * days) / places.length) + 1);
+    if (desiredDay > day) {
+      day = desiredDay;
+      cursor = startMinutes;
+    }
     const move = travelMinutes(places[index - 1], place, defaultMode);
     const visit = 120;
     const proposed = cursor + (index === 0 ? 0 : move);
@@ -500,7 +529,7 @@ function anchorForDay(attractions: PlannedRouteStop[], day: number): PlannedRout
   );
 }
 
-function attractionStop(place: RoutePlaceInput, index: number, slot: { day: number; time: string; visitMinutes: number }): PlannedRouteStop {
+export function attractionStop(place: RoutePlaceInput, index: number, slot: { day: number; time: string; visitMinutes: number }): PlannedRouteStop {
   return {
     id: place.id,
     type: "attraction",
@@ -546,22 +575,13 @@ export function buildEnhancedRoutePlanFromPlaces(
 
   const legs = orderedStops.slice(0, -1).map((stop, index) => {
     const next = orderedStops[index + 1]!;
-    const km = distanceKm(stop, next);
-    const canWalk = km > 0 && km <= WALKABLE_LEG_KM;
-    const mode: PlannedRouteLegMode = canWalk ? "walk" : defaultLegMode;
-    const estimate = estimateLocalTransportBetweenCoordinates(
-      { lat: stop.lat, lon: stop.lng },
-      { lat: next.lat, lon: next.lng },
-      mode
-    );
+    const mode = defaultLegModeBetween(stop, next, options.preferredTransport);
     return {
       id: `leg-${stop.id}-${next.id}`,
       fromStopId: stop.id,
       toStopId: next.id,
       mode,
-      duration: formatEstimatedLegDuration(estimate?.durationMinutes ?? 15),
-      distance: formatEstimatedLegDistance(estimate?.distanceKm ?? km),
-      via: estimate?.via.length ? estimate.via.join(" → ") : null,
+      ...describeLegBetween(stop, next, mode),
     };
   });
 

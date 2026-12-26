@@ -2,7 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import bcrypt from "bcryptjs";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { query, queryOne, withTransaction } from "../db.js";
+import { query, queryOne, runInTransaction } from "../db.js";
 import type { UserRow } from "../db/types.js";
 import { uuid } from "../lib/ids.js";
 import { buildRegistrationDefaults } from "../profile/defaults.js";
@@ -23,6 +23,8 @@ import {
   type VerificationChallenge,
 } from "./emailVerification.js";
 import { publicFrontendUrl } from "../lib/publicUrl.js";
+import { releaseMemberPlacesInTx } from "../trips/selectionChanges.js";
+import { hub } from "../ws/hub.js";
 import { isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 import { emailVerificationCopy, passwordResetEmailCopy, normalizePublicMessageLocale, userMessageLocale, escapeMessageHtml, type PublicMessageLocale } from "../lib/publicMessageCopy.js";
 
@@ -641,7 +643,12 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
     }
   }
 
-  await withTransaction(async (client) => {
+  const changedTripIds: string[] = [];
+  await runInTransaction(async (client) => {
+    const memberships = await client.query<{ trip_id: string; membership_id: string }>(
+      "SELECT trip_id::text AS trip_id, membership_id FROM trip_members WHERE user_id = $1",
+      [user.id],
+    );
     const ownedTrips = await client.query<{ id: string }>(
       "SELECT id::text AS id FROM trips WHERE owner_id = $1 FOR UPDATE",
       [user.id],
@@ -705,12 +712,17 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
 
     // Remove membership in every surviving trip, not only trips the user owned.
     await client.query("DELETE FROM trip_members WHERE user_id = $1", [user.id]);
+    for (const { trip_id: tripId, membership_id: membershipId } of memberships.rows) {
+      const changed = await releaseMemberPlacesInTx(client, { tripId, membershipId, actorUserId: null });
+      if (changed) changedTripIds.push(tripId);
+    }
     await client.query("DELETE FROM friendships WHERE user_id = $1 OR friend_id = $1", [user.id]);
     await client.query("DELETE FROM refresh_tokens WHERE user_id = $1", [user.id]);
     await client.query("DELETE FROM user_notifications WHERE user_id = $1", [user.id]);
     await client.query("DELETE FROM users WHERE id = $1", [user.id]);
   });
 
+  for (const tripId of changedTripIds) hub.broadcast(tripId, { type: "activity_selections_updated", tripId });
   res.json({ ok: true, message: "Аккаунт удалён" });
 });
 
