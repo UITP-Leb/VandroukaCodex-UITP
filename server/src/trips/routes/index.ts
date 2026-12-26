@@ -418,6 +418,7 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
   const updated = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [trip.id]);
   if (!updated) return res.status(404).json({ error: "Trip not found" });
   if (route !== undefined) hub.broadcast(trip.id, { type: "route_updated" });
+  hub.broadcast(trip.id, { type: "trip_updated" });
   res.json({
     ...tripToApi(updated, tripPermissions(updated, req.user!.sub, access.role)),
     members: await tripMembers(trip.id),
@@ -433,6 +434,7 @@ tripsRouter.delete("/:tripId", async (req: AuthedRequest, res: Response) => {
     return res.status(403).json({ error: "Only owner can delete" });
   }
   await query("DELETE FROM trips WHERE id = $1", [access.trip.id]);
+  hub.closeTrip(access.trip.id, req.user!.sub);
   res.status(204).end();
 });
 

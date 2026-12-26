@@ -110,6 +110,20 @@ class Hub {
     }
   }
 
+  /** The trip no longer exists: tell everybody who has it open and close their connections. */
+  closeTrip(tripId: string, userId: string) {
+    const room = this.rooms.get(tripId);
+    if (!room) return;
+    for (const client of Array.from(room.clients)) {
+      this.send(client.ws, { type: "trip_deleted", tripId, userId });
+      try {
+        client.ws.close(4003, "Trip deleted");
+      } catch {
+        this.leave(client);
+      }
+    }
+  }
+
   private send(ws: WebSocket, payload: unknown) {
     try {
       ws.send(JSON.stringify(payload));

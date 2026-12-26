@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lockTrip, query, runInTransaction } from "../db.js";
 import type { TripRow } from "../db/types.js";
 import { backfillConfirmedBookingsToBudget } from "./bookingBudgetSync.js";
@@ -136,7 +137,7 @@ export async function loadRouteSection(tripId: string) {
     (leg) => visibleStopIds.has(leg.from_stop_id) && visibleStopIds.has(leg.to_stop_id)
   );
 
-  return {
+  const route = {
     stops: visibleStops.map((s) => ({
       id: s.id,
       day: s.day,
@@ -178,6 +179,9 @@ export async function loadRouteSection(tripId: string) {
       bookedBookingId: l.booked_booking_id,
     })),
   };
+  // Computed from the content, so every way of changing the route gives a new revision.
+  const revision = createHash("sha256").update(JSON.stringify(route)).digest("hex").slice(0, 32);
+  return { ...route, revision };
 }
 
 const REQUIRES_USER_CHOICE_WARNING = "tripWorkspace.budget.warnings.requiresUserChoice";

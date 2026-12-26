@@ -52,10 +52,20 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 
 ## Route and creation state
 
-- Full `PUT /trips/:tripId/route` validates every leg endpoint against stop IDs in the same submitted graph; stop IDs must be unique. Foreign or dangling stop IDs are rejected with 400 *before* route deletion. Route replacement obtains a `trips` row `FOR UPDATE` lock inside its PostgreSQL transaction, serializing full replacements for the same trip. This prevents interleaved DELETE/INSERT; it does **not** implement stale-client revision conflict detection.
+- Full `PUT /trips/:tripId/route` validates every leg endpoint against stop IDs in the same submitted graph; stop IDs must be unique. Foreign or dangling stop IDs are rejected with 400 *before* route deletion. Route replacement obtains a `trips` row `FOR UPDATE` lock inside its PostgreSQL transaction, serializing full replacements for the same trip. This prevents interleaved DELETE/INSERT; copies that became outdated are caught by the route revision (see below).
 - `PATCH /trips/:tripId/creation` merges against the latest state inside a row-locked transaction, protecting independent simultaneous partial edits. Lazy initial-state creation uses compare-and-set to avoid overwriting state saved by another request. Existing full `PUT` still needs revision-precondition design for stale snapshots.
 - Authenticated `/trips/:tripId/workspace` hides SQL/internal exceptions behind sanitized section errors; details remain server-side. Responses use `private, no-store`.
 - Regression: `npm --prefix server run test:route`, `npm run qa:db`, `npm run qa:api`.
+
+## One route for all members
+
+- `GET /trips/:tripId/route` returns a `revision` computed from the saved stops and legs. `PUT` with that revision answers 409 `ROUTE_REVISION_CONFLICT` with the current `route` when somebody has changed it since; the client applies its edit to that route and saves again. `PUT` without a revision replaces the route (creation of a trip, older pages). Stops and legs that stay keep their IDs.
+- Choosing, removing or reordering places changes only their own stops: other stops, days, times and transport stay. A new place takes the requested seat (`position`, counted among points of interest) or the next free day, then the day with the fewest stops. Marking who goes or a status never touches the route. The whole route is built from the chosen places only while it is empty. New routes are spread over the trip by the same rule on the server (`scheduleAttractions`) and in the browser (`scheduleRouteSlots`).
+- Only a new place has to be published in the catalog; a chosen place that was hidden later stays editable.
+- Whoever leaves a trip (or deletes the account) is taken off its places in the same transaction. A place nobody else has chosen is removed together with its stop and entry fee.
+- The worker restores a missing route only for a finished trip whose places were never edited by people.
+- Every open trip page listens to `/ws` with one connection per tab. Events name the changed section and the page reloads it; `trip_deleted` and `access_revoked` close the trip for that person.
+- Regression: `npm --prefix server run test:trip-route`, `npm --prefix server run test:route`.
 
 ## Responsive shell
 
