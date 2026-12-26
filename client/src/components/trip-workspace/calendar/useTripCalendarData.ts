@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTripCalendar, useTripLocations, useTripRoute } from "@/hooks/useTripWorkspaceSections";
 import { toDateInputValue } from "@/lib/dateUtils";
 import { resolveTripEndDate, resolveTripStartDate } from "@/lib/tripTravelDates";
+import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
 import type { CalendarDay } from "@/types/tripCalendar";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
@@ -19,6 +20,8 @@ import {
 /** Loads the week on screen and keeps an editable copy of its days. */
 export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset: number) {
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
+  const userId = useAuthStore((s) => s.user?.id);
+  const currentMembershipId = trip?.members?.find((member) => member.id === userId)?.membershipId ?? null;
 
   const baseWeekStart = resolveTripWeekStart(trip);
   const configuredTripEndDate = resolveTripEndDate(trip) || undefined;
@@ -71,15 +74,7 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
         ),
     [routeStops],
   );
-  const selectedLocations = useMemo(
-    () =>
-      (apiLocations?.selected ?? []) as Array<{
-        selectionId: string;
-        id: string;
-        revision: number;
-      }>,
-    [apiLocations],
-  );
+  const selectedLocations = useMemo(() => apiLocations?.selected ?? [], [apiLocations]);
   const [days, setDays] = useState<CalendarDay[]>(() =>
     clampCalendarDays(buildEmptyWeek(baseWeekStart, 0), baseWeekStart, tripEndDate),
   );
@@ -147,9 +142,11 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
 
   return {
     baseWeekStart,
+    currentMembershipId,
     days,
     hasLoaded,
     isLoading,
+    preferredTransport: routeEnhancementOptions.preferredTransport,
     refetch,
     refetchLocations,
     refetchRoute,
@@ -160,6 +157,7 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
     selectedLocations,
     setDays,
     setSelectedDate,
+    trip,
     tripEndDate,
     weekEnd,
     weekStart,

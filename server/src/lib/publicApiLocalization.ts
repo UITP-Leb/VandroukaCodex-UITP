@@ -310,6 +310,18 @@ const MESSAGES: Readonly<Record<string, Record<PublicMessageLocale, string>>> = 
     "en": "Incorrect email or password",
     "zh": "邮箱或密码错误"
   },
+  "Имя слишком длинное": {
+    "ru": "Имя слишком длинное",
+    "be": "Імя занадта доўгае",
+    "en": "The name is too long",
+    "zh": "姓名过长"
+  },
+  "У аккаунта ещё нет пароля. Задайте его по ссылке из письма.": {
+    "ru": "У аккаунта ещё нет пароля. Задайте его по ссылке из письма.",
+    "be": "У акаўнта яшчэ няма пароля. Задайце яго па спасылцы з ліста.",
+    "en": "This account has no password yet. Set one with the link from the email.",
+    "zh": "该账号尚未设置密码。请通过邮件中的链接设置。"
+  },
   "Not a poll": {
     "ru": "Это не опрос",
     "be": "Гэта не апытанне",

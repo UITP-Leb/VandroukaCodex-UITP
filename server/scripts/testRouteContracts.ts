@@ -33,6 +33,25 @@ for (const [name, stops, legs, expected] of cases) {
   assert.equal(issues.length, expected, name);
 }
 
+// A day that cannot hold all places keeps their order and gives every place its own time.
+const crowded = ["zoo", "theatre", "museum", "garden", "square", "library", "bridge", "arch"];
+for (const tripDays of [1, 2]) {
+  const { stops } = buildEnhancedRoutePlanFromPlaces(
+    crowded.map((id, index) => ({ id, name: id, description: "", lat: 53.9 + index * 0.004, lng: 27.55 })),
+    { tripDays }
+  );
+  assert.deepEqual(stops.map((stop) => stop.id), crowded);
+  const starts = stops.map((stop) => `${stop.day} ${stop.time}`);
+  assert.deepEqual(starts, [...new Set(starts)].sort(), "starts grow from place to place");
+  assert.equal(starts.at(-1), `${tripDays} 17:30`);
+}
+// Places that fit keep their usual times.
+const calm = buildEnhancedRoutePlanFromPlaces(
+  crowded.slice(0, 3).map((id, index) => ({ id, name: id, description: "", lat: 53.9 + index * 0.004, lng: 27.55 })),
+  { tripDays: 1 }
+);
+assert.deepEqual(calm.stops.map((stop) => stop.time), ["09:30", "12:06", "14:42"]);
+
 assert.equal(tripCalendarDay("2026-11-06"), "2026-11-06");
 assert.equal(tripCalendarDay("2026-11-06T00:00:00.000Z"), "2026-11-06");
 assert.equal(tripCalendarDay(null), null);

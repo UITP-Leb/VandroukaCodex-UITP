@@ -31,6 +31,14 @@ function localAvatarPath(url: string | null | undefined): string | null {
   return path.dirname(resolved) === UPLOAD_DIR ? resolved : null;
 }
 
+/** Deletes an uploaded picture, unless an account still shows it. */
+export async function removeUnusedAvatarFile(url: string | null | undefined): Promise<void> {
+  const file = localAvatarPath(url);
+  if (!file) return;
+  const shown = await queryOne("SELECT 1 FROM users WHERE avatar = $1 LIMIT 1", [`/uploads/avatars/${path.basename(file)}`]);
+  if (!shown) await fs.promises.unlink(file).catch(() => undefined);
+}
+
 uploadsRouter.post("/avatar", requireAuth, (req: AuthedRequest, res: Response) => {
   upload.single("avatar")(req, res, async (err) => {
     if (err) {
@@ -78,10 +86,7 @@ uploadsRouter.post("/avatar", requireAuth, (req: AuthedRequest, res: Response) =
       );
       if (!user) throw new Error("Failed to update avatar");
 
-      const previousPath = localAvatarPath(previous.avatar);
-      if (previousPath && previousPath !== outputPath) {
-        await fs.promises.unlink(previousPath).catch(() => undefined);
-      }
+      await removeUnusedAvatarFile(previous.avatar);
 
       res.json({ avatar: user.avatar ?? avatarUrl, url: avatarUrl });
     } catch (cause) {

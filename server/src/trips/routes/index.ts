@@ -3,6 +3,7 @@ import { z } from "zod";
 import { query, queryOne, withTransaction } from "../../db.js";
 import type { TripRow } from "../../db/types.js";
 import { uuid } from "../../lib/ids.js";
+import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
 import { requireAuth, type AuthedRequest } from "../../auth/middleware.js";
 import { assertTripMember, authorizeTrip, tripPermissions, type TripCapability } from "../access.js";
 import { ensureMember, seedTripWorkspace, touchTrip } from "../onboarding.js";
@@ -217,8 +218,8 @@ tripsRouter.get("/", async (req: AuthedRequest, res) => {
 
 const createSchema = z.object({
   id: z.string().min(1).optional(),
-  name: z.string().min(1),
-  description: z.string().optional(),
+  name: z.string().min(1).max(MAX_TITLE_LENGTH),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
 });
 
 // ── POST /trips ────────────────────────────────────────────────────────────────
@@ -298,9 +299,9 @@ tripsRouter.get("/:tripId", async (req: AuthedRequest, res) => {
 });
 
 const patchSchema = z.object({
-  name: z.string().optional(),
-  description: z.string().optional(),
-  note: z.string().optional(),
+  name: z.string().max(MAX_TITLE_LENGTH).optional(),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
+  note: z.string().max(MAX_TEXT_LENGTH).optional(),
   startDate: z.string().refine(strictIsoDate).optional().nullable(),
   endDate: z.string().refine(strictIsoDate).optional().nullable(),
   totalBudget: z.number().optional(),

@@ -6,6 +6,7 @@ import { uuid } from "../lib/ids.js";
 import { sendMail } from "../lib/email.js";
 import { actionEmailHtml, friendRequestEmailCopy, normalizePublicMessageLocale } from "../lib/publicMessageCopy.js";
 import { publicFrontendUrl } from "../lib/publicUrl.js";
+import { DEFAULT_PRIVACY, mergeProfileSection, notificationEnabled } from "../profile/defaults.js";
 import { ensureFriendship } from "./service.js";
 import { recomputeSharedCountsForUser } from "./sharedCount.js";
 
@@ -76,8 +77,8 @@ const FRIENDS_SELECT = `
 `;
 
 async function userIdentity(userId: string) {
-  return queryOne<{ id: string; email: string; name: string; avatar: string | null; language: string | null }>(
-    `SELECT id::text, email, name, avatar, profile_json ->> 'language' AS language
+  return queryOne<{ id: string; email: string; name: string; avatar: string | null; language: string | null; notifications_json: unknown }>(
+    `SELECT id::text, email, name, avatar, profile_json ->> 'language' AS language, notifications_json
      FROM users WHERE id = $1`,
     [userId],
   );
@@ -180,27 +181,32 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
     return res.status(400).json({ error: "Cannot add yourself" });
   }
 
-  const invitee = await queryOne<{ id: string; email: string; name: string; avatar: string | null; language: string | null }>(
-    `SELECT id::text, email, name, avatar, profile_json ->> 'language' AS language
+  const invitee = await queryOne<{
+    id: string; email: string; name: string; avatar: string | null; language: string | null;
+    notifications_json: unknown; privacy_json: Record<string, unknown> | null;
+  }>(
+    `SELECT id::text, email, name, avatar, profile_json ->> 'language' AS language,
+            notifications_json, privacy_json
      FROM users WHERE lower(email) = lower($1)`,
     [email],
   );
+  const friendship = invitee
+    ? await queryOne<{ ok: number }>(
+        "SELECT 1 AS ok FROM friendships WHERE user_id = $1 AND friend_id = $2",
+        [req.user!.sub, invitee.id],
+      )
+    : undefined;
+  if (friendship) {
+    return res.status(409).json({ error: "Already friends", code: "ALREADY_FRIENDS" });
+  }
 
-  if (!invitee) {
+  // Someone who does not want to be found gets the same answer as an unknown address.
+  const privacy = mergeProfileSection<Record<string, unknown>>(DEFAULT_PRIVACY, invitee?.privacy_json);
+  if (!invitee || privacy.friendDiscovery === false) {
     return res.status(404).json({
       error: "No registered user found with this email",
       code: "FRIEND_USER_NOT_FOUND",
     });
-  }
-
-  {
-    const friendship = await queryOne<{ ok: number }>(
-      "SELECT 1 AS ok FROM friendships WHERE user_id = $1 AND friend_id = $2",
-      [req.user!.sub, invitee.id],
-    );
-    if (friendship) {
-      return res.status(409).json({ error: "Already friends", code: "ALREADY_FRIENDS" });
-    }
   }
 
   await query(
@@ -246,30 +252,40 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
   if (!request) return res.status(500).json({ error: "Could not create friend request" });
 
   const requestUrl = `${publicFrontendUrl()}/dashboard/friends?request=${encodeURIComponent(request.token)}`;
-  const copy = friendRequestCopy(invitee.language, inviter.name);
-  await insertNotification({
-    id: `friend-request:${request.token}`,
-    userId: invitee.id,
-    title: copy.title,
-    message: copy.message,
-    actionUrl: "/dashboard/friends",
-  });
-
-  let emailDelivered = false;
-  try {
-    emailDelivered = await sendFriendRequestEmail({
-      to: email,
-      inviterName: inviter.name,
-      requestUrl,
-      language: invitee.language,
+  // The request itself always waits on the Friends page; these choices cover the notices about it.
+  const wantsNotice = notificationEnabled(invitee.notifications_json, "friendInvites");
+  if (wantsNotice) {
+    const copy = friendRequestCopy(invitee.language, inviter.name);
+    await insertNotification({
+      id: `friend-request:${request.token}`,
+      userId: invitee.id,
+      title: copy.title,
+      message: copy.message,
+      actionUrl: "/dashboard/friends",
     });
-  } catch (error) {
-    console.warn("[friends] request email delivery failed", error);
   }
 
+  let emailDelivered = false;
+  if (wantsNotice && notificationEnabled(invitee.notifications_json, "email")) {
+    try {
+      emailDelivered = await sendFriendRequestEmail({
+        to: email,
+        inviterName: inviter.name,
+        requestUrl,
+        language: invitee.language,
+      });
+    } catch (error) {
+      console.warn("[friends] request email delivery failed", error);
+    }
+  }
+
+  // Not a friend yet: only a public profile shows its name and picture here.
+  const shown = privacy.profileVisibility === "Public"
+    ? { name: invitee.name, avatar: invitee.avatar || initials(invitee.name) || "VT" }
+    : { name: email, avatar: initials(email) || "VT" };
   return res.status(202).json({
     ...requestToApi(request),
-    recipient: { id: invitee.id, name: invitee.name, email: invitee.email, avatar: invitee.avatar || initials(invitee.name) || "VT" },
+    recipient: { id: invitee.id, email, ...shown },
     emailDelivered,
   });
 }
@@ -364,7 +380,7 @@ friendsRouter.post("/requests/:token/accept", async (req: AuthedRequest, res) =>
     [req.user!.sub, request.inviter_id],
   );
   const inviter = await userIdentity(request.inviter_id);
-  if (inviter) {
+  if (inviter && notificationEnabled(inviter.notifications_json, "friendInvites")) {
     const copy = friendAcceptedCopy(inviter.language, me.name);
     await insertNotification({
       id: `friend-request-accepted:${request.token}`,
@@ -567,9 +583,11 @@ friendsRouter.post("/invites/:token/accept", async (req: AuthedRequest, res) => 
     status: string;
     expires_at: string;
   }>(
-    `SELECT token, inviter_id::text, inviter_name, inviter_email, inviter_avatar,
-            invitee_email, status, expires_at
-     FROM friend_invites WHERE token = $1`,
+    `SELECT fi.token, fi.inviter_id::text, u.name AS inviter_name, u.email AS inviter_email,
+            u.avatar AS inviter_avatar, fi.invitee_email, fi.status, fi.expires_at
+     FROM friend_invites fi
+     JOIN users u ON u.id = fi.inviter_id
+     WHERE fi.token = $1`,
     [req.params.token]
   );
 
