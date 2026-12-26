@@ -29,6 +29,7 @@ const DEFAULT_WORKSPACE_SECTIONS = "route,budget,bookings,locations";
 export async function prefetchTripWorkspaceSections(queryClient: QueryClient, tripId: string) {
   const { api } = await import("@/lib/apiClient");
   const sections = DEFAULT_WORKSPACE_SECTIONS;
+  const startedAt = Date.now();
   const data = await api.get<WorkspacePrefetchResponse>(
     `/trips/${tripId}/workspace?sections=${sections}`
   );
@@ -36,7 +37,9 @@ export async function prefetchTripWorkspaceSections(queryClient: QueryClient, tr
   if (data.route !== undefined) {
     queryClient.setQueryData(tripQueryKeys.route(tripId), data.route);
   }
-  if (data.budget !== undefined) {
+  // The budget page may have loaded or saved something newer while this answer was on its way.
+  const budgetLoadedAt = queryClient.getQueryState(tripQueryKeys.budget(tripId))?.dataUpdatedAt ?? 0;
+  if (data.budget !== undefined && budgetLoadedAt < startedAt) {
     queryClient.setQueryData(tripQueryKeys.budget(tripId), data.budget);
   }
   if (data.bookings !== undefined) {

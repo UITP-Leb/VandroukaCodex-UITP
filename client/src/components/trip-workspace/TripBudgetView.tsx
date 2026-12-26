@@ -489,13 +489,16 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
           split_policy: "individual",
         });
         pendingExpense.current = null;
-        refetch();
+        // The loaded budget already has the expense, adding it to the shown totals as well would count it twice.
+        await refetch();
+        setAddExpenseOpen(false);
+        showToast.success(t("tripWorkspace.budget.expenseAdded"));
       } catch (error) {
         showToast.error(budgetErrorText(error, t, "tripWorkspace.budget.expenseSaveError"));
-        return;
       } finally {
         setSavingExpense(false);
       }
+      return;
     }
 
     setBudget((prev) => {
