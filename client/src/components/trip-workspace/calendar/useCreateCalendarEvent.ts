@@ -43,6 +43,7 @@ export function useCreateCalendarEvent({
     preferredTransport,
     refetch,
     refetchRoute,
+    resetDays,
     routeStops,
     setDays,
     setSelectedDate,
@@ -163,7 +164,7 @@ export function useCreateCalendarEvent({
       void refetch();
       showToast.success(t("tripWorkspace.calendar.eventCreated"));
     } catch {
-      setDays(previousDays);
+      resetDays();
       showToast.error(t("tripWorkspace.calendar.createEventError"));
       void Promise.all([refetch(), refetchRoute()]);
     } finally {

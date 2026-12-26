@@ -47,6 +47,7 @@ export function useSelectedCalendarEvent({
     refetch,
     refetchLocations,
     refetchRoute,
+    resetDays,
     routeStops,
     selectedLocations,
     setDays,
@@ -64,8 +65,15 @@ export function useSelectedCalendarEvent({
 
   const handleSaveSelectedEventTime = async () => {
     if (!selectedEvent || savingSelectedEvent) return;
+    const currentEvent = days.flatMap((day) => day.events).find((event) => event.id === selectedEvent.id);
+    if (!currentEvent || currentEvent.date !== selectedEvent.date || currentEvent.time !== selectedEvent.time) {
+      // Another member has moved or deleted the event while its window was open.
+      showToast.error(t("tripWorkspace.calendar.staleError"));
+      setSelectedEvent(null);
+      return;
+    }
     const previousSelectedEvent = selectedEvent;
-    const updatedEvent = withCalendarEventTime(selectedEvent, selectedEventTime);
+    const updatedEvent = withCalendarEventTime(currentEvent, selectedEventTime);
     const previousDays = days;
     const nextDays = days.map((day) =>
       day.date === updatedEvent.date
@@ -96,9 +104,11 @@ export function useSelectedCalendarEvent({
       dispatchItineraryUpdated(tripId);
       showToast.success(t("tripWorkspace.calendar.timeUpdated"));
     } catch (error) {
-      setDays(previousDays);
-      setSelectedEvent(previousSelectedEvent);
-      showToast.error(t(calendarSaveErrorKey(error)));
+      const errorKey = calendarSaveErrorKey(error);
+      resetDays();
+      // The window of an outdated event is closed: opened again, it shows the current time.
+      setSelectedEvent(errorKey === "tripWorkspace.calendar.staleError" ? null : previousSelectedEvent);
+      showToast.error(t(errorKey));
       void Promise.all([refetch(), refetchRoute()]);
     } finally {
       setSavingSelectedEvent(false);
@@ -139,7 +149,6 @@ export function useSelectedCalendarEvent({
       return;
     }
 
-    const previousDays = days;
     setDays((current) =>
       current.map((day) => {
         const events = day.events.filter((item) => item.id !== event.id);
@@ -179,7 +188,7 @@ export function useSelectedCalendarEvent({
       dispatchItineraryUpdated(tripId);
       showToast.success(t("tripWorkspace.calendar.eventDeleted"));
     } catch {
-      setDays(previousDays);
+      resetDays();
       showToast.error(t("tripWorkspace.calendar.deleteEventError"));
       void Promise.all([refetch(), refetchRoute(), refetchLocations()]);
     }

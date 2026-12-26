@@ -55,9 +55,14 @@ export function useCalendarDrag({
   calendar: TripCalendarData;
 }) {
   const { t } = useTranslation();
-  const { days, refetch, refetchLocations, refetchRoute, setDays } = calendar;
+  const { days, loadedCalendar, refetch, refetchLocations, refetchRoute, resetDays, setDays } = calendar;
   const [activeId, setActiveId] = useState<string | null>(null);
-  const dragSnapshotRef = useRef<{ days: CalendarDay[]; date: string; position: number } | null>(null);
+  const dragSnapshotRef = useRef<{
+    days: CalendarDay[];
+    loadedCalendar: TripCalendarData["loadedCalendar"];
+    date: string;
+    position: number;
+  } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -72,7 +77,7 @@ export function useCalendarDrag({
     if (!event || !isMovableCalendarEvent(event)) return;
     setActiveId(activeEventId);
     const position = day?.events.findIndex((e) => e.id === activeEventId) ?? 0;
-    dragSnapshotRef.current = { days, date, position };
+    dragSnapshotRef.current = { days, loadedCalendar, date, position };
   };
 
   /** Escape, a rotated phone or a drop outside the calendar: the card returns to its day. */
@@ -80,7 +85,10 @@ export function useCalendarDrag({
     const snapshot = dragSnapshotRef.current;
     dragSnapshotRef.current = null;
     setActiveId(null);
-    if (snapshot) setDays(snapshot.days);
+    if (!snapshot) return;
+    // Another member's change may have arrived during the drag: it must stay on the screen.
+    if (snapshot.loadedCalendar === loadedCalendar) setDays(snapshot.days);
+    else resetDays();
   };
 
   const handleDragOver = ({ active, over }: DragOverEvent) => {
@@ -134,7 +142,7 @@ export function useCalendarDrag({
           showToast.success(t("tripWorkspace.calendar.eventMoved"));
         })
         .catch((error) => {
-          setDays(snapshot.days);
+          resetDays();
           showToast.error(t(calendarSaveErrorKey(error)));
           void Promise.all([refetch(), refetchRoute(), refetchLocations()]);
         });

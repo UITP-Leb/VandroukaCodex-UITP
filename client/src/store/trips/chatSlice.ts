@@ -1,6 +1,9 @@
 /** Messages of the group chat and what the visitor has read. */
 import { ApiError, api, getAccessToken, tryRefreshTokens } from "../../lib/apiClient";
 import { countUnreadMessages } from "../../lib/tripUnread";
+import type { TripBillingAccess } from "../../types/billing";
+import { getFeatureAccess } from "../../types/subscription";
+import { useSubscriptionStore } from "../subscriptionStore";
 import { applyLatestPage, mapApiMessage } from "./mapping";
 import { getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
@@ -28,6 +31,14 @@ export const createChatSlice: TripsSlice<
     // не подтянутся. Принудительно дёргаем refresh-флоу, если токена нет.
     if (!getAccessToken()) {
       try { await tryRefreshTokens(); } catch { /* ignore — основной api.get сам попытается */ }
+    }
+    // The chat belongs to the paid plan: without it the server only refuses the request.
+    // An earlier refusal is asked again, the plan may have been paid since.
+    const billing = useSubscriptionStore.getState();
+    const isOpen = (access?: TripBillingAccess | null) => Boolean(access && getFeatureAccess(access.tier).canAccessGroupChat);
+    if (!isOpen(billing.tripAccess[tripId])) {
+      const access = await billing.loadTripAccess(tripId).catch(() => null);
+      if (access && !isOpen(access)) return true;
     }
     set((state) => ({
       trips: state.trips.map((t) =>

@@ -40,7 +40,7 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 
 - Calendar upsert IDs are globally unique but writes are **trip-scoped**. A foreign trip's event ID must produce a conflict without changing any row. Batch upserts must roll back atomically if any ID belongs to another trip.
 - Calendar events are ordered by date and start time everywhere; `position` only settles events that start together. `POST /calendar/sync-route` writes that order back to the route: it recognises a place by `route_stops.place_id`, reorders the existing location selections and never adds or removes one. A new pair of stops gets a walking leg up to roughly 2 km and the preferred transport of the trip above it.
-- `PUT /calendar/events/batch` changes existing events and answers 409 `CALENDAR_STALE` for an ID that is gone or for an event that is no longer at `previous_date`/`previous_time`. The page sends only the events it changed, plus `order` with the IDs of the day. `PUT /calendar/events` creates manual events and never a `cal-stop-*`, `cal-leg-*` or `cal-booking-*` one.
+- `PUT /calendar/events/batch` changes existing events and answers 409 `CALENDAR_STALE` for an ID that is gone or for an event that is no longer at `previous_date`/`previous_time`. The page sends only the events it changed, plus `order` with the IDs of the day. After a refusal it shows the days as the server sent them last, never its own earlier copy. `PUT /calendar/events` creates manual events and never a `cal-stop-*`, `cal-leg-*` or `cal-booking-*` one.
 - Event kinds live in `server/src/trips/calendarEventTypes.ts` and in the constraint `calendar_events_type_check`; change both together.
 - A published event added to a trip becomes a custom stop among the stops of its own day (`eventRouteSlot` in `client/src/lib/calendarEventRoute.ts`): by its time, or beside the nearest stop of that day when it has none. CMS events have no time of day yet, so the events calendar puts them at 12:00.
 - Buttons on old Alesya cards add only a catalogue place with exactly that name and confirm with a notice. They never ask the assistant.
@@ -87,9 +87,17 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 - Every open trip page listens to `/ws` with one connection per tab. Events name the changed section and the page reloads it; `trip_deleted` and `access_revoked` close the trip for that person.
 - Regression: `npm --prefix server run test:trip-route`, `npm --prefix server run test:route`.
 
+## Trip list and opening a trip
+
+- The browser never deletes a trip on its own. `client/src/lib/tripList.ts` only leaves unfinished drafts out of the lists; a trip with other people or pending invitations is always listed. "My trips" shows every listed trip.
+- Opening `/dashboard/trip/:tripId` never creates a trip for a signed-in person. The workspace shows the trip once `GET /trips/:tripId` or the list has brought it; 403/404 shows "trip not found", any other failure offers a retry.
+- `POST /trips` with an id that belongs to another owner answers 409 `TRIP_ID_TAKEN`; repeating it with one's own id returns the existing trip.
+- Regression: `npm --prefix client run test:trips`, `npm run qa:db`, `qa/e2e/groups-invites-onboarding.spec.mjs`.
+
 ## Responsive shell
 
 - The global sidebar is hidden up to and including 1024px; the compact navigation and the More dialog must be available from 320px to 1024px.
-- The trip sidebar becomes an accessible off-canvas dialog up to and including 768px. The breakpoint of `TripWorkspaceMobileContext` must match the CSS.
+- The personal pages (`PersonalSessionPage`) have their own shell: up to and including 1024px the header holds notifications and the profile, the bottom bar has three sections, and the card that creates a trip is visible at every width.
+- The trip sidebar becomes an accessible off-canvas dialog up to and including 1024px. The breakpoint of `TripWorkspaceMobileContext` must match the CSS, also that of the menu button in the chat header: the chat hides the common mobile header.
 - Shared modal, drawer and compact navigation use `useAccessibleOverlay`: the topmost one owns Escape and Tab, locks body scroll and returns focus to its trigger.
-- Browser matrix: `qa/e2e/responsive-foundation.spec.mjs`, `qa/e2e/trip-workspace-responsive.spec.mjs`.
+- Browser matrix: `qa/e2e/responsive-foundation.spec.mjs`, `qa/e2e/dashboard-responsive.spec.mjs`, `qa/e2e/trip-workspace-responsive.spec.mjs`.

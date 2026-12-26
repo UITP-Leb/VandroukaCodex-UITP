@@ -1,7 +1,9 @@
-/** Budget amounts, the currency of an estimate and payments that are kept on the server. */
+/** Budget amounts, the currency of an estimate, the first load of a budget and payments that are kept on the server. */
 import assert from "node:assert/strict";
+import { QueryClient } from "@tanstack/react-query";
 import { createStore } from "zustand/vanilla";
 import { tripEstimate } from "../src/hooks/useTripEstimateSummary";
+import { prefetchTripWorkspaceSections, tripQueryKeys } from "../src/lib/tripQueryKeys";
 import { createPlanSlice } from "../src/store/trips/planSlice";
 import type { TripsState } from "../src/store/trips/state";
 import type { Trip, TripBooking } from "../src/types/trip";
@@ -35,8 +37,10 @@ const saved = { ...payment, id: "saved", created_at: payment.createdAt, updated_
 
 const requests: string[] = [];
 let answer: { status: number; body?: unknown } = { status: 500 };
+let network: Promise<unknown> = Promise.resolve();
 globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
   requests.push(`${init?.method ?? "GET"} ${new URL(String(url), "http://localhost").pathname.replace(/^.*\/trips\//, "/trips/")}`);
+  await network;
   return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
     status: answer.status,
     headers: { "content-type": "application/json" },
@@ -76,4 +80,18 @@ assert.deepEqual([...new Set(requests.filter((request) => request.includes(" /tr
   "GET /trips/trip/bookings",
 ]);
 
-console.log("trip budget: amounts, estimate currency and saved payments passed");
+// The first answer about the whole trip fills the budget page, but a slow one does not undo a limit saved meanwhile.
+const cache = new QueryClient();
+const shownLimit = () => cache.getQueryData<{ total_budget: number }>(tripQueryKeys.budget("trip"))?.total_budget;
+answer = { status: 200, body: { budget: { total_budget: 3000 } } };
+await prefetchTripWorkspaceSections(cache, "trip");
+assert.equal(shownLimit(), 3000);
+network = new Promise((resolve) => setTimeout(resolve, 50));
+const slow = prefetchTripWorkspaceSections(cache, "trip");
+await new Promise((resolve) => setTimeout(resolve, 20));
+cache.setQueryData(tripQueryKeys.budget("trip"), { total_budget: 100 });
+await slow;
+assert.equal(shownLimit(), 100);
+cache.clear();
+
+console.log("trip budget: amounts, estimate currency, first load and saved payments passed");
