@@ -59,6 +59,30 @@ for(const width of [320,390,768,820,1024,1025]){
   await expect(page).toHaveURL(/\/ru\/onboarding(?:\?|$)/,{timeout:20000});
  });
 }
+test("my trips list every trip, name the paid plan and report a failed deletion",async({page})=>{
+ test.skip(!email||!password,"Disposable QA account required");
+ await page.setViewportSize({width:1280,height:900});
+ await login(page);
+ const now=new Date().toISOString();
+ const trips=Array.from({length:9},(_,index)=>({
+  id:`many-${index+1}`,owner_id:"qa",name:`Trip number ${index+1}`,description:"",
+  start_date:"2027-05-01",end_date:"2027-05-03",created_at:now,updated_at:now,members:[],pending_invites:[],
+ }));
+ await page.route(/\/trips$/,(route)=>route.request().method()==="GET"&&route.request().resourceType()==="fetch"?route.fulfill({json:trips}):route.fallback());
+ await page.route(/\/trips\/many-\d(\/.*)?$/,(route)=>route.fulfill({status:500,json:{error:"down"}}));
+ await page.goto("/ru/dashboard/trips",{waitUntil:"domcontentloaded"});
+ await expect(page.getByRole("button",{name:/Открыть Trip number/})).toHaveCount(trips.length);
+ const plan=page.getByRole("button",{name:"Открыть настройки плана"});
+ await expect(plan).toContainText("Платный");
+ await expect(plan).not.toContainText("Улучшить план");
+
+ await page.getByRole("button",{name:/Удалить поездку/}).first().click();
+ const dialog=page.getByRole("dialog");
+ await dialog.getByRole("checkbox").check();
+ await dialog.getByRole("button",{name:"Удалить",exact:true}).click();
+ await expect(dialog.getByRole("alert")).toHaveText("Не удалось удалить поездку");
+ await expect(page.getByRole("button",{name:/Открыть Trip number/,includeHidden:true})).toHaveCount(trips.length);
+});
 test("notifications are closable with Escape and focus restoration",async({page})=>{
  test.skip(!email||!password,"Disposable QA account required");
  await page.setViewportSize({width:390,height:844});

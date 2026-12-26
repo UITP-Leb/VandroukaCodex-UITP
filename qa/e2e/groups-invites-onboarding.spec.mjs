@@ -69,6 +69,16 @@ test("member-safe onboarding completion persists the trip and opens its workspac
     });
     expect(creation.status()).toBe(200);
     expect((await creation.json()).onboardingCompleted).toBe(true);
+
+    // The chat explains the plan instead of sending requests that can only be refused.
+    const refused = [];
+    page.on("response", (response) => { if (response.status() === 402) refused.push(response.url()); });
+    const planText = page.getByText("Оплатите подписку, чтобы пользоваться групповым чатом в этой поездке.", { exact: true });
+    await page.getByRole("link", { name: "Чат", exact: true }).click();
+    await expect(planText).toBeVisible();
+    await page.goto("/ru/dashboard/groups", { waitUntil: "domcontentloaded" });
+    await expect(planText).toBeVisible({ timeout: 20_000 });
+    expect(refused).toEqual([]);
   } finally {
     if (createdTripId) {
       await request.delete(`${apiBase}/api/trips/${createdTripId}`, {

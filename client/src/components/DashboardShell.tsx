@@ -65,15 +65,16 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     void fetchTrips();
   }, [isHydrated, isAuthenticated, isGuest, fetchTrips]);
 
-  // The other pages get the plan from AppShellNext.
+  // The other pages get the plan from AppShellNext, a trip asks for its own access.
+  const showsPlan = isPersonalDashboard && !normalizedPathname.startsWith("/dashboard/trip/");
   useEffect(() => {
-    if (!isHydrated || !isPersonalDashboard) return;
+    if (!isHydrated || !showsPlan) return;
     if (!isAuthenticated || isGuest) {
       resetSubscription();
       return;
     }
     void loadSubscription().catch(() => undefined);
-  }, [isHydrated, isPersonalDashboard, isAuthenticated, isGuest, userId, loadSubscription, resetSubscription]);
+  }, [isHydrated, showsPlan, isAuthenticated, isGuest, userId, loadSubscription, resetSubscription]);
 
   if (!isHydrated) {
     return <Loader fullPage />;
