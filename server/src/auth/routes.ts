@@ -2,7 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import bcrypt from "bcryptjs";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { query, queryOne, withTransaction } from "../db.js";
+import { query, queryOne, runInTransaction } from "../db.js";
 import type { UserRow } from "../db/types.js";
 import { uuid } from "../lib/ids.js";
 import { buildRegistrationDefaults } from "../profile/defaults.js";
@@ -25,6 +25,8 @@ import {
   type VerificationChallenge,
 } from "./emailVerification.js";
 import { publicFrontendUrl } from "../lib/publicUrl.js";
+import { releaseMemberPlacesInTx } from "../trips/selectionChanges.js";
+import { hub } from "../ws/hub.js";
 import { isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 import { removeUnusedAvatarFile } from "../routes/uploads.js";
 import { emailVerificationCopy, passwordResetEmailCopy, normalizePublicMessageLocale, userMessageLocale, escapeMessageHtml, type PublicMessageLocale } from "../lib/publicMessageCopy.js";
@@ -642,7 +644,7 @@ authRouter.post("/change-password", requireAuth, async (req: AuthedRequest, res)
   }
   const hash = bcrypt.hashSync(parsed.data.newPassword, 10);
   const currentSession = refreshTokenFromCookie(req);
-  await withTransaction(async (client) => {
+  await runInTransaction(async (client) => {
     await client.query("UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2", [hash, user.id]);
     // Every other device signs in again; the browser that changed the password stays.
     await client.query("DELETE FROM refresh_tokens WHERE user_id = $1 AND token <> ALL($2::text[])", [
@@ -672,7 +674,12 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
     }
   }
 
-  await withTransaction(async (client) => {
+  const changedTripIds: string[] = [];
+  await runInTransaction(async (client) => {
+    const memberships = await client.query<{ trip_id: string; membership_id: string }>(
+      "SELECT trip_id::text AS trip_id, membership_id FROM trip_members WHERE user_id = $1",
+      [user.id],
+    );
     const ownedTrips = await client.query<{ id: string }>(
       "SELECT id::text AS id FROM trips WHERE owner_id = $1 FOR UPDATE",
       [user.id],
@@ -759,6 +766,10 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
 
     // Remove membership in every surviving trip, not only trips the user owned.
     await client.query("DELETE FROM trip_members WHERE user_id = $1", [user.id]);
+    for (const { trip_id: tripId, membership_id: membershipId } of memberships.rows) {
+      const changed = await releaseMemberPlacesInTx(client, { tripId, membershipId, actorUserId: null });
+      if (changed) changedTripIds.push(tripId);
+    }
     await client.query("DELETE FROM friendships WHERE user_id = $1 OR friend_id = $1", [user.id]);
     // Friend invitations carry the person's name and address, and so do the notices about them.
     await client.query(
@@ -779,6 +790,7 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
   });
   await removeUnusedAvatarFile(user.avatar);
 
+  for (const tripId of changedTripIds) hub.broadcast(tripId, { type: "activity_selections_updated", tripId });
   res.json({ ok: true, message: "Аккаунт удалён" });
 });
 

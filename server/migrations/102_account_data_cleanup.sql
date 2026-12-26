@@ -30,7 +30,7 @@ SET inviter_avatar = 'https://api.dicebear.com/7.x/avataaars/svg?seed=' || invit
 WHERE inviter_avatar LIKE 'https://api.dicebear.com/%'
   AND (position('%40' IN inviter_avatar) > 0 OR position('@' IN inviter_avatar) > 0);
 
--- Rows that outlived their account or trip go, and foreign keys keep it so.
+-- Friend rows that outlived their account go, and foreign keys keep it so.
 -- Both schemas are covered: TEXT ids of a new installation, UUID ids of production.
 DO $$
 DECLARE
@@ -42,9 +42,7 @@ BEGIN
     SELECT * FROM (VALUES
       ('friend_invites', 'inviter_id', 'users'),
       ('friendships', 'user_id', 'users'),
-      ('friendships', 'friend_id', 'users'),
-      ('trip_personal_budgets', 'user_id', 'users'),
-      ('trip_personal_budgets', 'trip_id', 'trips')
+      ('friendships', 'friend_id', 'users')
     ) AS links(child, child_column, parent)
   LOOP
     CONTINUE WHEN EXISTS (
@@ -79,8 +77,6 @@ BEGIN
     );
   END LOOP;
 END $$;
-
-CREATE INDEX IF NOT EXISTS trip_personal_budgets_user_id_fk_idx ON trip_personal_budgets (user_id);
 
 -- Notices about friend requests of deleted accounts name the person as well.
 DELETE FROM user_notifications AS notice
