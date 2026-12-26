@@ -43,10 +43,11 @@ export interface TripsState {
   setRoutePoints: (tripId: string, points: Trip["routePoints"]) => void;
   updateBudget: (tripId: string, budget: number) => void;
 
-  // Bookings
-  addBooking: (tripId: string, booking: TripBooking) => void;
-  updateBooking: (tripId: string, bookingId: string, updates: Partial<TripBooking>) => void;
-  removeBooking: (tripId: string, bookingId: string) => void;
+  // Bookings: saved on the server first, except for guests. A failure is thrown to the caller.
+  fetchBookings: (tripId: string) => Promise<void>;
+  addBooking: (tripId: string, booking: TripBooking) => Promise<void>;
+  updateBooking: (tripId: string, bookingId: string, updates: Partial<TripBooking>) => Promise<void>;
+  removeBooking: (tripId: string, bookingId: string) => Promise<void>;
 
   // Tasks (shared checklist)
   fetchTasks: (tripId: string) => Promise<void>;

@@ -208,7 +208,7 @@ function MessengerConnected({
         <button type="button" className={styles.statPill} onClick={() => onOpenContext("plan")}>
           <Receipt size={13} />
           <span>{estimate.total > 0 ? estimate.total : "—"}</span>
-          <span className={styles.statLabel}>BYN</span>
+          <span className={styles.statLabel}>{estimate.currency}</span>
         </button>
         {estimate.perPerson > 0 && (
           <button type="button" className={styles.statPill} onClick={() => onOpenContext("plan")}>

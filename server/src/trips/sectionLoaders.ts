@@ -10,34 +10,30 @@ import {
 } from "./budgetSync.js";
 import { safeJSON, tripMembers } from "./mapper.js";
 import { ensureBudgetAllocationsInTx } from "./budgetAllocations.js";
+import { inBudgetCurrency, recalculateBudgetCategoriesInTx } from "./budgetCurrency.js";
+import type { TripRole } from "./access.js";
 
-function computeBalances(
-  expenses: Array<{ id: string; paid_by: string; amount: string }>,
-  allocations: Array<{ expense_id: string; participant_user_id: string; amount: string }>,
+/** Who owes whom: the shares others have in what the user paid, less the user's shares in what they paid. */
+export function computeBalances(
+  shares: Array<{ paidBy: string; participantUserId: string; amount: number }>,
   members: Array<{ id: string; name: string; avatar?: string }>,
   currentUserId: string
 ) {
-  const net: Record<string, number> = {};
-  for (const m of members) net[m.id] = 0;
-
-  for (const exp of expenses) {
-    const amount = Number(exp.amount);
-    for (const allocation of allocations) {
-      if (allocation.expense_id !== exp.id) continue;
-      if (net[allocation.participant_user_id] !== undefined) {
-        net[allocation.participant_user_id] -= Number(allocation.amount);
-      }
-    }
-    if (net[exp.paid_by] !== undefined) net[exp.paid_by] += amount;
+  const owedToUser = new Map<string, number>();
+  const add = (memberId: string, amount: number) => owedToUser.set(memberId, (owedToUser.get(memberId) ?? 0) + amount);
+  for (const share of shares) {
+    if (share.paidBy === share.participantUserId) continue;
+    if (share.paidBy === currentUserId) add(share.participantUserId, share.amount);
+    else if (share.participantUserId === currentUserId) add(share.paidBy, -share.amount);
   }
 
   return members
     .filter((m) => m.id !== currentUserId)
     .map((m) => {
-      const diff = net[currentUserId] - net[m.id];
+      const diff = Math.round((owedToUser.get(m.id) ?? 0) * 100) / 100;
       let status: "owes_you" | "you_owe" | "settled" = "settled";
-      if (diff > 0.01) status = "owes_you";
-      else if (diff < -0.01) status = "you_owe";
+      if (diff > 0) status = "owes_you";
+      else if (diff < 0) status = "you_owe";
       return {
         id: m.id,
         name: m.name,
@@ -188,6 +184,48 @@ export async function loadRouteSection(tripId: string) {
   return { ...route, revision };
 }
 
+const REQUIRES_USER_CHOICE_WARNING = "tripWorkspace.budget.warnings.requiresUserChoice";
+
+function budgetWarnings(budget: {
+  limit: number;
+  spent: number;
+  accommodationLimit: number;
+  accommodationSpent: number;
+  hasEstimated: boolean;
+  requiresUserChoice: boolean;
+}) {
+  const warnings: Array<{ key: string; fallback: string; severity: "warning" | "danger" | "info" }> = [];
+  if (budget.limit > 0 && budget.spent > budget.limit) {
+    warnings.push({
+      key: "tripWorkspace.budget.warnings.budgetExceeded",
+      fallback: "Budget exceeded",
+      severity: "danger",
+    });
+  }
+  if (budget.accommodationLimit > 0 && budget.accommodationSpent > budget.accommodationLimit) {
+    warnings.push({
+      key: "tripWorkspace.budget.warnings.accommodationTooLow",
+      fallback: "Accommodation not included because budget is too low",
+      severity: "warning",
+    });
+  }
+  if (budget.hasEstimated) {
+    warnings.push({
+      key: "tripWorkspace.budget.warnings.estimatedCosts",
+      fallback: "Some costs are estimated",
+      severity: "info",
+    });
+  }
+  if (budget.requiresUserChoice) {
+    warnings.push({
+      key: REQUIRES_USER_CHOICE_WARNING,
+      fallback: "Some costs require user choice",
+      severity: "warning",
+    });
+  }
+  return warnings;
+}
+
 export async function loadBudgetSection(tripId: string, userId: string, trip: TripRow) {
   const tripCurrency = resolveTripBudgetCurrency(trip);
   // Opening the budget repairs it from bookings, places and transport. Several
@@ -199,19 +237,7 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
     await syncRouteEntryFeesToBudget(tripId, tripCurrency);
     await syncParticipantTransportCostsToBudget(tripId, tripCurrency);
     await ensureBudgetAllocationsInTx(client, tripId);
-    await client.query(
-      `INSERT INTO budget_categories (trip_id, id, limit_amount, spent_amount)
-       SELECT $1, category_id, 0, 0 FROM budget_expenses WHERE trip_id = $1 GROUP BY category_id
-       ON CONFLICT (trip_id, id) DO NOTHING`,
-      [tripId]
-    );
-    await client.query(
-      `UPDATE budget_categories c SET spent_amount = COALESCE((
-         SELECT SUM(e.amount) FROM budget_expenses e
-         WHERE e.trip_id = c.trip_id AND e.category_id = c.id
-       ), 0) WHERE c.trip_id = $1`,
-      [tripId]
-    );
+    await recalculateBudgetCategoriesInTx(client, tripId, tripCurrency);
   });
 
   const categories = await query<{
@@ -265,7 +291,7 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
     [tripId]
   );
 
-  const allocations = await query<{
+  const storedAllocations = await query<{
     expense_id: string;
     membership_id: string | null;
     participant_user_id: string;
@@ -280,6 +306,13 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
      ORDER BY participant_name_snapshot ASC, participant_user_id ASC`,
     [tripId]
   );
+  const expenseById = new Map(expenses.map((expense) => [expense.id, expense]));
+  // `amount` stays in the currency of the expense, `budgetAmount` counts in the totals.
+  const allocations = storedAllocations.map((allocation) => {
+    const expense = expenseById.get(allocation.expense_id);
+    const amount = Number(allocation.amount);
+    return { ...allocation, budgetAmount: expense ? inBudgetCurrency(expense, tripCurrency, amount) : amount };
+  });
   const allocationsByExpense = new Map<string, typeof allocations>();
   for (const allocation of allocations) {
     const rows = allocationsByExpense.get(allocation.expense_id) ?? [];
@@ -300,7 +333,7 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
     const member = memberById.get(id);
     return member ?? { id, name: id === userId ? "You" : "Traveler", avatar: undefined };
   });
-  const totalSpent = allocations.reduce((sum, allocation) => sum + Number(allocation.amount), 0);
+  const totalSpent = allocations.reduce((sum, allocation) => sum + allocation.budgetAmount, 0);
   const categoryIds = [...new Set(expenses.map((expense) => expense.category_id))];
   const participantTotals = [...participantIds].map((participantUserId) => {
     const member = memberById.get(participantUserId);
@@ -310,55 +343,29 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
     return {
       userId: participantUserId,
       name: member?.name ?? (participantUserId === userId ? "You" : "Former participant"),
-      amount: participantAllocations.reduce((sum, allocation) => sum + Number(allocation.amount), 0),
+      amount: participantAllocations.reduce((sum, allocation) => sum + allocation.budgetAmount, 0),
       categories: categoryIds.map((categoryId) => ({
         categoryId,
         amount: participantAllocations
-          .filter((allocation) => expenses.find((expense) => expense.id === allocation.expense_id)?.category_id === categoryId)
-          .reduce((sum, allocation) => sum + Number(allocation.amount), 0),
+          .filter((allocation) => expenseById.get(allocation.expense_id)?.category_id === categoryId)
+          .reduce((sum, allocation) => sum + allocation.budgetAmount, 0),
       })).filter((category) => category.amount > 0),
     };
   });
-  const warnings: Array<{ key: string; fallback: string; severity: "warning" | "danger" | "info" }> = [];
   const totalBudget = Number(trip.total_budget);
-  const hasEstimated = expenses.some((e) => e.estimated);
   const hasUserChoice = await query<{ ok: number }>(
     "SELECT 1 AS ok FROM route_stops WHERE trip_id = $1 AND requires_user_choice = true LIMIT 1",
     [tripId]
   );
   const accommodation = categories.find((c) => c.id === "accommodation");
-  if (totalBudget > 0 && totalSpent > totalBudget) {
-    warnings.push({
-      key: "tripWorkspace.budget.warnings.budgetExceeded",
-      fallback: "Budget exceeded",
-      severity: "danger",
-    });
-  }
-  if (
-    accommodation &&
-    Number(accommodation.limit_amount) > 0 &&
-    Number(accommodation.spent_amount) > Number(accommodation.limit_amount)
-  ) {
-    warnings.push({
-      key: "tripWorkspace.budget.warnings.accommodationTooLow",
-      fallback: "Accommodation not included because budget is too low",
-      severity: "warning",
-    });
-  }
-  if (hasEstimated) {
-    warnings.push({
-      key: "tripWorkspace.budget.warnings.estimatedCosts",
-      fallback: "Some costs are estimated",
-      severity: "info",
-    });
-  }
-  if (hasUserChoice.length > 0) {
-    warnings.push({
-      key: "tripWorkspace.budget.warnings.requiresUserChoice",
-      fallback: "Some costs require user choice",
-      severity: "warning",
-    });
-  }
+  const warnings = budgetWarnings({
+    limit: totalBudget,
+    spent: totalSpent,
+    accommodationLimit: Number(accommodation?.limit_amount ?? 0),
+    accommodationSpent: Number(accommodation?.spent_amount ?? 0),
+    hasEstimated: expenses.some((e) => e.estimated),
+    requiresUserChoice: hasUserChoice.length > 0,
+  });
 
   return {
     currency: tripCurrency,
@@ -373,7 +380,16 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
       spent: Number(c.spent_amount),
       limit: Number(c.limit_amount),
     })),
-    balances: computeBalances(expenses, allocations, balanceMembers, userId),
+    balances: computeBalances(
+      allocations.flatMap((allocation) => {
+        const expense = expenseById.get(allocation.expense_id);
+        return expense
+          ? [{ paidBy: expense.paid_by, participantUserId: allocation.participant_user_id, amount: allocation.budgetAmount }]
+          : [];
+      }),
+      balanceMembers,
+      userId
+    ),
     expenses: expenses.map((e) => ({
       id: e.id,
       category_id: e.category_id,
@@ -414,6 +430,93 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
       created_at: e.created_at,
       createdAt: e.created_at,
     })),
+  };
+}
+
+/**
+ * The budget as this person may see it. Every endpoint that returns a trip
+ * budget goes through here, so the same person always gets the same answer.
+ */
+export async function loadBudgetForRole(
+  tripId: string,
+  userId: string,
+  trip: TripRow,
+  role: Exclude<TripRole, "outsider">
+) {
+  const budget = await loadBudgetSection(tripId, userId, trip);
+  if (role === "curator") {
+    const { currency, total_budget, total_spent, traveler_count, warnings, categories } = budget;
+    return { currency, total_budget, total_spent, traveler_count, warnings, categories, read_only: true };
+  }
+  return personalBudget(tripId, userId, budget);
+}
+
+/**
+ * What one participant plans and spends: own manual expenses and own share of
+ * the linked ones (tickets, transport). The shared ledger remains intact in
+ * storage but is not exposed to other participants. Until the person sets a
+ * limit of their own, the plan of the trip applies.
+ */
+async function personalBudget(
+  tripId: string,
+  userId: string,
+  budget: Awaited<ReturnType<typeof loadBudgetSection>>
+) {
+  const [saved] = await query<{ total_limit: string; category_limits_json: Record<string, number> | null }>(
+    "SELECT total_limit, category_limits_json FROM trip_personal_budgets WHERE trip_id = $1 AND user_id = $2",
+    [tripId, userId]
+  );
+  const own = budget.expenses.flatMap((expense) => {
+    const money = { amount: expense.amount, currency: expense.currency, normalized_amount_byn: expense.normalizedAmountByn };
+    if (expense.sourceKind === "manual") {
+      return expense.paid_by === userId ? [{ expense, spent: inBudgetCurrency(money, budget.currency) }] : [];
+    }
+    const share = expense.allocations.find((allocation) => allocation.userId === userId);
+    if (!share) return [];
+    const mine = [userId];
+    return [{
+      expense: {
+        ...expense,
+        amount: share.amount,
+        normalizedAmountByn: null,
+        paid_by: userId,
+        paidBy: userId,
+        split_with: mine,
+        splitWith: mine,
+        allocations: [share],
+      },
+      spent: inBudgetCurrency(money, budget.currency, share.amount),
+    }];
+  });
+  const sum = (amounts: number[]) => Math.round(amounts.reduce((total, amount) => total + amount, 0) * 100) / 100;
+  const totalBudget = saved ? Number(saved.total_limit) : budget.total_budget;
+  const totalSpent = sum(own.map((entry) => entry.spent));
+  const categories = budget.categories.map((category) => ({
+    ...category,
+    limit: saved ? Number(saved.category_limits_json?.[category.id] ?? 0) : category.limit,
+    spent: sum(own.filter((entry) => entry.expense.categoryId === category.id).map((entry) => entry.spent)),
+  }));
+  const accommodation = categories.find((category) => category.id === "accommodation");
+  return {
+    currency: budget.currency,
+    total_budget: totalBudget,
+    total_spent: totalSpent,
+    my_total: totalSpent,
+    traveler_count: 1,
+    warnings: budgetWarnings({
+      limit: totalBudget,
+      spent: totalSpent,
+      accommodationLimit: accommodation?.limit ?? 0,
+      accommodationSpent: accommodation?.spent ?? 0,
+      hasEstimated: own.some((entry) => entry.expense.estimated),
+      requiresUserChoice: budget.warnings.some((warning) => warning.key === REQUIRES_USER_CHOICE_WARNING),
+    }),
+    categories,
+    balances: [],
+    expenses: own.map((entry) => entry.expense),
+    participant_totals: [],
+    view: "member",
+    can_edit_shared: false,
   };
 }
 

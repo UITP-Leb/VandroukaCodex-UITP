@@ -14,6 +14,12 @@ export const DEFAULT_NOTIFICATIONS = {
   alesyaSuggestions: true,
 } as const;
 
+/** A choice that was never saved means "on", the state the settings show. */
+export function notificationEnabled(stored: unknown, key: keyof typeof DEFAULT_NOTIFICATIONS): boolean {
+  const value = stored && typeof stored === "object" ? (stored as Record<string, unknown>)[key] : undefined;
+  return typeof value === "boolean" ? value : DEFAULT_NOTIFICATIONS[key];
+}
+
 export const DEFAULT_PRIVACY = {
   profileVisibility: "Friends",
   sharedTripsVisibility: "Invite-only",
