@@ -2,6 +2,7 @@ import type { AppEvent } from "@/landing/data/eventsData";
 import { api } from "@/lib/apiClient";
 import { saveTripRoute } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { defaultLegMode } from "@/lib/routeLegRouting";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { useTripsStore } from "@/store/tripsStore";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
@@ -13,6 +14,40 @@ export function eventHasRouteCoordinates(event: AppEvent | null | undefined): ev
   // Calendar events are Belarus tourism POIs, not arbitrary world coordinates.
   return Number.isFinite(lat) && Number.isFinite(lng)
     && lat >= 51 && lat <= 57 && lng >= 22 && lng <= 34;
+}
+
+function clockMinutes(value: string | undefined): number | null {
+  const match = value?.match(/^(\d{1,2}):(\d{2})/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+/**
+ * Where an event belongs in the route: always among the stops of its own day. With a known time it
+ * stands by the clock. Without one `nearestIndex`, the best place on the map, may choose a neighbour
+ * of that day, and the event takes over its time.
+ */
+export function eventRouteSlot(
+  stops: Array<Pick<RouteStop, "day" | "time">>,
+  day: number,
+  eventTime: string | undefined,
+  nearestIndex?: number,
+): { index: number; time: string } {
+  const later = stops.findIndex((stop) => stop.day > day);
+  const dayEnd = later < 0 ? stops.length : later;
+  let dayStart = dayEnd;
+  while (dayStart > 0 && stops[dayStart - 1]!.day === day) dayStart -= 1;
+
+  const known = eventTime?.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/)?.[0];
+  if (!known && nearestIndex !== undefined && dayEnd > dayStart) {
+    const index = Math.min(Math.max(nearestIndex, dayStart), dayEnd);
+    const neighbour = stops[index > dayStart ? index - 1 : index]!;
+    if (clockMinutes(neighbour.time) != null) return { index, time: neighbour.time };
+  }
+  const time = known ?? "12:00";
+  const minutes = clockMinutes(time)!;
+  let index = dayStart;
+  while (index < dayEnd && (clockMinutes(stops[index]!.time) ?? 0) <= minutes) index += 1;
+  return { index, time };
 }
 
 /** Create a custom geographic stop and let the route API rebuild the calendar.
@@ -39,14 +74,12 @@ export async function addCalendarEventToTrip(event: AppEvent, tripId: string): P
   if (stops.some((stop) => (stop.tags ?? []).some((tag) => tag?.id === `route-event:${event.id}`))) {
     throw new Error("EVENT_ALREADY_ADDED");
   }
-  const position = stops.findIndex((stop) => stop.day > day);
-  const index = position < 0 ? stops.length : position;
-  const time = event.eventTime?.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/);
+  const { index, time } = eventRouteSlot(stops, day, event.eventTime);
   const stop: RouteStop = {
     id: `route-event-${event.id}`,
     type: "custom",
     day,
-    time: time ? `${time[1]}:${time[2]}` : "12:00",
+    time,
     name: event.title,
     description: event.description,
     image: event.image,
@@ -56,17 +89,16 @@ export async function addCalendarEventToTrip(event: AppEvent, tripId: string): P
   };
   const nextStops = [...stops.slice(0, index), stop, ...stops.slice(index)];
   const byPair = new Map((route.legs ?? []).map((leg) => [`${leg.fromStopId}:${leg.toStopId}`, leg]));
+  const preferredTransport = trip?.creationState?.transport?.preferredTransport;
   const nextLegs: RouteLeg[] = nextStops.slice(0, -1).map((current, i) => {
     const next = nextStops[i + 1]!;
-    const old = byPair.get(`${current.id}:${next.id}`);
-    return {
-      id: old?.id ?? `event-leg-${i}`,
+    return byPair.get(`${current.id}:${next.id}`) ?? {
+      id: `event-leg-${current.id}-${next.id}`,
       fromStopId: current.id,
       toStopId: next.id,
-      mode: old?.mode ?? "drive",
-      duration: old?.duration ?? "—",
-      distance: old?.distance ?? "—",
-      via: old?.via,
+      mode: defaultLegMode(current.coordinates, next.coordinates, preferredTransport),
+      duration: "—",
+      distance: "—",
     };
   });
   await saveTripRoute(tripId, { stops: nextStops, legs: nextLegs });

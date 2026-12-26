@@ -1,7 +1,9 @@
 import { arrayMove } from "@dnd-kit/sortable";
 import { addWeeks, format } from "date-fns";
+import { ApiError } from "@/lib/apiClient";
 import { getPublicApiBase } from "@/lib/backendUrl";
 import { toDateInputValue } from "@/lib/dateUtils";
+import { defaultLegMode } from "@/lib/routeLegRouting";
 import { buildRoutePlanFromPlaces, type RouteEnhancementOptions } from "@/lib/tripLocationRouteSync";
 import { resolveTripStartDate, tripDurationDaysFromTrip } from "@/lib/tripTravelDates";
 import type { useTripsStore } from "@/store/tripsStore";
@@ -187,6 +189,18 @@ export function dayNumberFromBaseDate(baseWeekStart: string, date: string): numb
   return Math.max(1, diffDays + 1);
 }
 
+/** The current date in Belarus, where the trips take place. */
+export function belarusToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Minsk" }).format(now);
+}
+
+/** The week of the trip that holds `date`, or the nearest one when the date is outside the trip. */
+export function tripWeekOffset(baseWeekStart: string, tripEndDate: string | undefined, date: string): number {
+  if (!tripEndDate) return 0;
+  const nearest = date > tripEndDate ? tripEndDate : date;
+  return Math.floor((dayNumberFromBaseDate(baseWeekStart, nearest) - 1) / 7);
+}
+
 export function routeStopFromManualEvent(
   event: CalendarEvent,
   kind: NewCalendarEventKind,
@@ -216,7 +230,8 @@ export function routeStopFromManualEvent(
         ? (event.lines[0]!.fallback.match(/(\d{1,2}:\d{2})/)?.[1] ?? "10:00")
         : "10:00",
     name: `${namePrefix}: ${event.titleFallback}`,
-    description: event.lines[0]?.fallback ?? event.titleFallback,
+    // The stop has its own time field: a copy in the text would stay behind when the time changes.
+    description: event.lines[0]?.fallback.replace(/^\d{1,2}:\d{2}(?: • )?/, "") ?? "",
     coordinates: pickedCoordinates,
     tags: [
       {
@@ -235,21 +250,25 @@ export function routeStopSortValue(stop: RouteStop): number {
   return stop.day * 24 * 60 + (parseTimeFromLine(stop.time) ?? 0);
 }
 
-export function rebuildRouteLegs(nextStops: RouteStop[], currentLegs: RouteLeg[]): RouteLeg[] {
+/** A leg belongs to one ordered pair of stops. A new pair starts with the usual transport of the trip. */
+export function rebuildRouteLegs(
+  nextStops: RouteStop[],
+  currentLegs: RouteLeg[],
+  preferredTransport?: string | null,
+): RouteLeg[] {
   const legByPair = new Map(currentLegs.map((leg) => [`${leg.fromStopId}:${leg.toStopId}`, leg]));
   return nextStops.slice(0, -1).map((stop, index) => {
     const next = nextStops[index + 1]!;
-    const previous = legByPair.get(`${stop.id}:${next.id}`) ?? currentLegs[index];
-    return {
-      id: previous?.id ?? `manual-leg-${stop.id}-${next.id}`,
-      fromStopId: stop.id,
-      toStopId: next.id,
-      mode: previous?.mode ?? "drive",
-      duration: previous?.duration ?? "—",
-      distance: previous?.distance ?? "—",
-      via: previous?.via,
-      bookedBookingId: previous?.bookedBookingId,
-    };
+    return (
+      legByPair.get(`${stop.id}:${next.id}`) ?? {
+        id: `manual-leg-${stop.id}-${next.id}`,
+        fromStopId: stop.id,
+        toStopId: next.id,
+        mode: defaultLegMode(stop.coordinates, next.coordinates, preferredTransport),
+        duration: "—",
+        distance: "—",
+      }
+    );
   });
 }
 
@@ -334,13 +353,35 @@ export function buildCalendarDaysFromLocalRoute(
   });
 }
 
+function eventMinutes(event: CalendarEvent): number | null {
+  return parseTimeFromLine(event.time ?? event.lines[0]?.fallback);
+}
+
+/** Events that start together keep the order they came in: the sort is stable. */
 export function sortEventsChronologically(events: CalendarEvent[]): CalendarEvent[] {
-  return [...events].sort((a, b) => {
-    const aTime = parseTimeFromLine(a.time ?? a.lines[0]?.fallback) ?? 24 * 60;
-    const bTime = parseTimeFromLine(b.time ?? b.lines[0]?.fallback) ?? 24 * 60;
-    if (aTime !== bTime) return aTime - bTime;
-    return a.id.localeCompare(b.id);
-  });
+  return [...events].sort((a, b) => (eventMinutes(a) ?? 24 * 60) - (eventMinutes(b) ?? 24 * 60));
+}
+
+/**
+ * Moves a card inside its day. The cards between the two places take over the times that
+ * already stood there, as on the route page. Bookings and flights keep their own time.
+ */
+function reorderIntoExistingTimes(events: CalendarEvent[], oldIndex: number, newIndex: number): CalendarEvent[] {
+  const first = Math.min(oldIndex, newIndex);
+  const last = Math.max(oldIndex, newIndex);
+  const takesPart = (event: CalendarEvent, index: number) =>
+    index >= first && index <= last && isMovableCalendarEvent(event);
+  const times = events.filter(takesPart).map(eventMinutes);
+  let previous = first > 0 ? eventMinutes(events[first - 1]!) : null;
+  let slot = 0;
+  return sortEventsChronologically(
+    arrayMove(events, oldIndex, newIndex).map((event, index) => {
+      if (!takesPart(event, index)) return event;
+      // An old event without a time gets one an hour after its neighbour.
+      previous = times[slot++] ?? (previous == null ? 10 * 60 : previous + 60);
+      return withCalendarEventTime(event, formatTimeMinutes(previous));
+    }),
+  );
 }
 
 export function mapApiDay(raw: unknown): CalendarDay {
@@ -391,10 +432,12 @@ export function mapApiDay(raw: unknown): CalendarDay {
   };
 }
 
+/** `startDate` is the day the card was taken from. A card dropped on another day keeps its time and stands by it. */
 export function applyDragEnd(
   prev: CalendarDay[],
   activeEventId: string,
   overId: string,
+  startDate: string,
 ): { next: CalendarDay[]; changed: boolean } {
   const containerDate = findEventDay(prev, activeEventId);
   if (!containerDate) return { next: prev, changed: false };
@@ -407,9 +450,11 @@ export function applyDragEnd(
   const oldIndex = ids.indexOf(activeEventId);
   const newIndex = ids.indexOf(overId);
 
-  if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
+  if (containerDate === startDate && oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
     return {
-      next: prev.map((d) => (d.date === containerDate ? { ...d, events: arrayMove(d.events, oldIndex, newIndex) } : d)),
+      next: prev.map((d) =>
+        d.date === containerDate ? { ...d, events: reorderIntoExistingTimes(d.events, oldIndex, newIndex) } : d,
+      ),
       changed: true,
     };
   }
@@ -445,6 +490,43 @@ export function calendarEventPayload(event: CalendarEvent, date: string, positio
     time: timeMinutes == null ? undefined : formatTimeMinutes(timeMinutes),
     position,
   };
+}
+
+/**
+ * What has to be saved after `editedId` was moved or got another time: the changed events, with
+ * the place where this page found them, and the order of their days. Untouched events are not
+ * sent, so the edits other members made to them survive.
+ */
+export function calendarChanges(before: CalendarDay[], after: CalendarDay[], editedId: string) {
+  const previous = new Map(
+    before.flatMap((day) => day.events.map((event) => [event.id, { date: day.date, event }] as const)),
+  );
+  const events: Array<Record<string, unknown>> = [];
+  const order: string[] = [];
+  for (const day of after) {
+    const changed = day.events.flatMap((event, position) => {
+      const old = previous.get(event.id);
+      if (!old) return [];
+      const same = old.date === day.date && eventMinutes(old.event) === eventMinutes(event);
+      if (same && event.id !== editedId) return [];
+      return {
+        ...calendarEventPayload(event, day.date, position),
+        previous_date: old.date,
+        previous_time: old.event.time ?? null,
+      };
+    });
+    if (changed.length === 0) continue;
+    events.push(...changed);
+    order.push(...day.events.map((event) => event.id));
+  }
+  return { events, order };
+}
+
+/** The server refuses to overwrite a calendar that somebody has changed since this page loaded it. */
+export function calendarSaveErrorKey(error: unknown): string {
+  return error instanceof ApiError && error.body?.code === "CALENDAR_STALE"
+    ? "tripWorkspace.calendar.staleError"
+    : "tripWorkspace.calendar.saveError";
 }
 
 export function findEventDay(days: CalendarDay[], eventId: string): string | null {

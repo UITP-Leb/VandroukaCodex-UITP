@@ -7,6 +7,7 @@ import {
   parseTimeMinutes,
   toDateKey,
 } from "../lib/dates.js";
+import { inclusiveTripDays } from "../lib/strictTripDates.js";
 import { loadTripTravelDates } from "../lib/tripTravelDates.js";
 import { catalogPhotoPublicPath } from "../catalog/photos.js";
 
@@ -269,7 +270,8 @@ export async function rebuildCalendarFromRouteInTx(
     });
   }
 
-  timeline.sort((a, b) => a.sortKey - b.sortKey || a.id.localeCompare(b.id));
+  // Points that start at the same time keep their order in the route: the sort is stable.
+  timeline.sort((a, b) => a.sortKey - b.sortKey);
 
   let highlightedDate: string | null = null;
 
@@ -316,14 +318,20 @@ export async function rebuildCalendarFromRoute(tripId: string): Promise<void> {
 }
 
 export async function ensureCalendarMatchesRoute(tripId: string): Promise<boolean> {
+  const travelDates = await withTransaction((client) => loadTripTravelDates(client, tripId));
+  // Without dates there is no calendar to rebuild.
+  if (!travelDates) return false;
+  // The calendar never shows a stop outside the trip dates, so counting it would rebuild on every read.
+  const lastDay = inclusiveTripDays(travelDates.startDate, travelDates.endDate);
   const [routeRow, calendarRow] = await Promise.all([
     queryOne<{ count: number }>(
       `SELECT COUNT(*)::int AS count
        FROM route_stops
        WHERE trip_id = $1
+         AND day <= $2
          AND stop_type <> 'free-day'
          AND requires_user_choice = false`,
-      [tripId]
+      [tripId, lastDay]
     ),
     queryOne<{ count: number }>(
       `SELECT COUNT(*)::int AS count
@@ -331,9 +339,10 @@ export async function ensureCalendarMatchesRoute(tripId: string): Promise<boolea
        JOIN route_stops rs
          ON ce.id = ('cal-stop-' || $1::text || '-' || rs.id::text)
        WHERE rs.trip_id = $1
+         AND rs.day <= $2
          AND rs.stop_type <> 'free-day'
          AND rs.requires_user_choice = false`,
-      [tripId]
+      [tripId, lastDay]
     ),
   ]);
 

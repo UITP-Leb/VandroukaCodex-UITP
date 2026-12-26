@@ -306,8 +306,9 @@ export async function saveTripCalendarEvent(tripId: string, payload: Record<stri
   return api.put(`/trips/${tripId}/calendar/events`, payload);
 }
 
-export async function saveTripCalendarEvents(tripId: string, events: Record<string, unknown>[]) {
-  return api.put(`/trips/${tripId}/calendar/events/batch`, { events });
+/** Changes existing events. `order` lists the events of their days as the visitor sees them. */
+export async function saveTripCalendarEvents(tripId: string, events: Record<string, unknown>[], order: string[]) {
+  return api.put(`/trips/${tripId}/calendar/events/batch`, { events, order });
 }
 
 export async function syncTripRouteFromCalendar(tripId: string) {

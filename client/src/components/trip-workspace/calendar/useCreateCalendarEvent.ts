@@ -36,7 +36,17 @@ export function useCreateCalendarEvent({
   calendar: TripCalendarData;
 }) {
   const { t } = useTranslation();
-  const { baseWeekStart, days, refetch, refetchRoute, routeLegs, routeStops, setDays, setSelectedDate } = calendar;
+  const {
+    baseWeekStart,
+    days,
+    preferredTransport,
+    refetch,
+    refetchRoute,
+    routeLegs,
+    routeStops,
+    setDays,
+    setSelectedDate,
+  } = calendar;
   const [addEventOpen, setAddEventOpen] = useState(false);
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
   const [addEventTitle, setAddEventTitle] = useState("");
@@ -132,7 +142,7 @@ export function useCreateCalendarEvent({
         const nextStops = [...routeStops, routeStop].sort((a, b) => routeStopSortValue(a) - routeStopSortValue(b));
         await saveTripRoute(tripId, {
           stops: nextStops.map((stop, index) => ({ ...stop, showStart: index === 0 })),
-          legs: rebuildRouteLegs(nextStops, routeLegs),
+          legs: rebuildRouteLegs(nextStops, routeLegs, preferredTransport),
         });
         // Delete the manual event after route save — the route rebuild creates
         // a cal-stop-* event for the new stop, so keeping the cal-manual-*

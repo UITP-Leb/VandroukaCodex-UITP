@@ -2244,6 +2244,7 @@
       "dropHere": "拖放到此处",
       "dragHint": "将卡片拖到其他日期以重新安排",
       "saveError": "无法保存日历更改",
+      "staleError": "其他成员已更改日历。数据已刷新，请重试。",
       "saveTime": "保存时间",
       "timeUpdated": "活动时间已更新",
       "timeEditHint": "如果活动与路线点关联，修改时间会同步到该路线点。",
