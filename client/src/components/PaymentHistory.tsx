@@ -346,8 +346,10 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
     const byCategory: Record<string, number> = {};
     active.forEach((booking) => {
       const amount = inTripCurrency(booking);
-      const share = amount / (booking.splitWith.length || 1);
-      booking.splitWith.forEach((uid) => {
+      // Nobody chosen: the payer paid for themselves and nobody owes anything.
+      const sharers = booking.splitWith.length > 0 ? booking.splitWith : [booking.paidBy];
+      const share = amount / sharers.length;
+      sharers.forEach((uid) => {
         balances[uid] = (balances[uid] ?? 0) - share;
       });
       balances[booking.paidBy] = (balances[booking.paidBy] ?? 0) + amount;
