@@ -1,4 +1,5 @@
 import "../src/env.js";
+import { hiddenByEditorSql } from "../src/catalog/contracts.js";
 import { query } from "../src/db.js";
 
 const apply = process.argv.includes("--apply");
@@ -16,10 +17,12 @@ type Candidate = {
   alesya_enabled: boolean;
   source_count: string | number;
   photo_ok: boolean;
+  hidden_by_editor: boolean;
 };
 
 const rows = await query<Candidate>(
   `SELECT lc.id,lc.name,lc.description,lc.city,lc.region,lc.address,lc.lat,lc.lng,lc.alesya_enabled,
+          ${hiddenByEditorSql("lc")} AS hidden_by_editor,
           COUNT(DISTINCT lcs.id)::int AS source_count,
           COALESCE(bool_or(
             lcp.is_approved=true AND lcp.attribution IS NOT NULL AND btrim(lcp.attribution)<>'' AND
@@ -73,16 +76,17 @@ const NEVER_PUBLISH_IDS = new Set<string>([
   "official-polesie-radiation-reserve",
 ]);
 
+// A draft that an editor has saved or taken out of the catalog waits for that editor.
 const publishableRows = rows.filter(
-  (row) => !NEVER_PUBLISH_IDS.has(row.id),
+  (row) => !NEVER_PUBLISH_IDS.has(row.id) && !row.hidden_by_editor,
 );
 
 const excluded = rows
-  .filter((row) => NEVER_PUBLISH_IDS.has(row.id))
+  .filter((row) => NEVER_PUBLISH_IDS.has(row.id) || row.hidden_by_editor)
   .map((row) => ({
     id: row.id,
     name: row.name,
-    reason: "intentional-non-public-policy",
+    reason: NEVER_PUBLISH_IDS.has(row.id) ? "intentional-non-public-policy" : "hidden-by-editor",
   }));
 
 const ready = publishableRows.filter((row) => valid(row).length === 0);

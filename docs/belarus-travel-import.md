@@ -4,13 +4,13 @@
 
 `server/scripts/importBelarusTravelCatalog.ts` discovers public Russian-language landmark pages under `https://ru.belarus.travel/landmarks/*`, parses source-backed catalog fields, and upserts them into canonical PostgreSQL `location_catalog` without deleting unrelated rows.
 
-The importer is deliberately idempotent. It first matches a normalized `source_url` (trailing slash does not matter), then a normalized name plus matching locality/proximity, so a rerun refreshes the same catalog row instead of multiplying duplicates or collapsing same-named places in different cities. Rows that have `moderated_at` are not overwritten by the crawler; only missing provenance/contact metadata and verification timestamps are filled. Once a canonical seed row becomes source-backed, the startup seed no longer overwrites it, so imported facts survive server restarts.
+The importer is deliberately idempotent. It first matches the source page itself: a normalized `source_url` (trailing slash does not matter), the source reference or the id made of the address. A row without a page of the source is recognised by its normalized name, only within 3 km of the card. So a rerun refreshes the same catalog row, and places that share a name stay apart also within one city. The snapshot import and the photo repair use the same rule (`server/src/catalog/belarusTravelMatch.ts`). Rows that have `moderated_at` are not overwritten by the crawler; only missing provenance/contact metadata and verification timestamps are filled. Once a canonical seed row becomes source-backed, the startup seed no longer overwrites it, so imported facts survive server restarts.
 
 ## Collected fields
 
 For each discovered card the runtime report keeps: source URL/slug, title, description, normalized application category, original rubric tags, address, locality, region, coordinates, geocoding source, verified minimum entry fee when the page contains a current-price statement, full price details, working hours, visit/tour duration when explicitly stated, primary image URL, website, email, phone, and fetch timestamp.
 
-Unknown values remain null. A historical sentence such as an old construction cost is not accepted as a current entry fee. Group/package prices such as “480 BYN per group” remain in `price_details` for display but are deliberately not written to per-person `entry_fee`, because `entry_fee` participates in trip budget calculations. No rating is invented. No `[0,0]` or Minsk fallback coordinate is permitted.
+Unknown values remain null. The fee is zero only when the source calls the general admission free; free entry for children, on some days or a free car park leaves the lowest price of the text, or null when the text has no price. A snapshot import reads the fee from the stored price text again. A historical sentence such as an old construction cost is not accepted as a current entry fee. Group/package prices such as “480 BYN per group” remain in `price_details` for display but are deliberately not written to per-person `entry_fee`, because `entry_fee` participates in trip budget calculations. No rating is invented. No `[0,0]` or Minsk fallback coordinate is permitted.
 
 Accommodation pages are still parsed and recorded in the report, but are not published into `location_catalog`: lodging is owned by the live lodging-provider flow. Restaurants/food and tourist attractions may enter the canonical catalog.
 
@@ -35,7 +35,7 @@ npm run test:belarus-travel-parser
 npm run catalog:import:belarus-travel -- --dry-run --limit=20 --no-photos
 ```
 
-Inspect `server/.cache/belarus-travel-import-report.json`. The report contains every parsed card in the run plus counts by status/region/locality, unresolved-locality/coordinate quality counters, lodging counts, and explicit failures/skips.
+Inspect `server/.cache/belarus-travel-import-report.json`. The report contains every parsed card in the run plus counts by status/region/locality, unresolved-locality/coordinate quality counters, lodging counts, and explicit failures/skips. Lodging is recognised by the title and the tags of the source; an attraction whose description only mentions a hotel is imported and carries a `check:` reason in the report.
 
 Then run a small real import:
 
@@ -69,9 +69,12 @@ Optional flags:
 --no-photos
 --no-geocode
 --report=C:\path\report.json
+--max-failed=10
 ```
 
-Do not use `--no-geocode` for the final full import unless source pages already expose coordinates: rows without trustworthy Belarus coordinates are reported and skipped instead of receiving invented coordinates.
+The run ends with exit code 1 when more than `--max-failed` percent of the pages (10 by default) could not be read or when no card could be used; the summary names the reason.
+
+Do not use `--no-geocode` for the final full import unless source pages already expose coordinates: rows without trustworthy Belarus coordinates are reported and skipped instead of receiving invented coordinates. An address without a house number is looked up by the name of the place first; the centre of its town, village or district is never taken as the point, and such a card stays in the report for a manual check.
 
 For small local dry-runs, the importer can still use Nominatim when `GEOAPIFY_API_KEY` is absent. The full snapshot scraper does not bulk-query the public Nominatim service. Configure `GEOAPIFY_API_KEY` in `server/.env.local` and it uses Geoapify structured/free-form forward geocoding for missing coordinates. The key stays local and must never be committed.
 
@@ -117,7 +120,9 @@ The import does not remove existing canonical locations. Re-running it refreshes
 
 ## Staged real publication: 100-card preview, then 3000-card batch
 
-The recommended publication path is now snapshot-first. Both commands require at least 75% trustworthy coordinate coverage before PostgreSQL is touched, store real source photos as local WebP in the snapshot, import only `ready` attraction rows, and run `rag:index` automatically after the DB write. Lodging, unresolved coordinates, and parser failures remain in the snapshot report and are not published as tourist POIs.
+The recommended publication path is now snapshot-first. Both commands require at least 75% trustworthy coordinate coverage before PostgreSQL is touched, store real source photos as local WebP in the snapshot, import only `ready` attraction rows, and run `rag:index` automatically after the DB write. Lodging, unresolved coordinates, and parser failures remain in the snapshot report and are not published as tourist POIs. Pages that could not be read are no part of the coverage, so the 20-card preflight, the scrape and the import each refuse a run in which more than 10% of them failed (`--max-failed=<percent>`).
+
+With `--clean` the scrape collects into `<out>.partial` and replaces the former snapshot only after the quality gate has passed; a snapshot that failed the gate stays in `.partial` for diagnostics. The list of pages has one order for every `--offset`/`--limit`, so parts neither repeat nor skip a page as long as the source itself does not change.
 
 From `C:\vandrouka\server`:
 
@@ -133,7 +138,7 @@ After reviewing the 100-card result:
 npm run catalog:belarus-travel:production3000
 ```
 
-This repeats the same guarded flow for exactly 3000 landmark pages using `.cache/belarus-travel-production-3000`. The production command is idempotent by source URL/name/locality/proximity and preserves moderated rows.
+This repeats the same guarded flow for exactly 3000 landmark pages using `.cache/belarus-travel-production-3000`. The production command is idempotent by source page (and name with proximity for rows without one) and preserves moderated rows.
 
 A local Windows run changes the local PostgreSQL database and therefore the local platform. It does not copy database rows through Git. To publish the same cards on `beltripplanner.com`, deploy the code and run the corresponding command on the VPS with the production server environment/`DATABASE_URL`.
 
