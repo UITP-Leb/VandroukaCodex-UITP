@@ -2976,6 +2976,7 @@
     "detectingLocation": "正在定位...",
     "departurePlaceholder": "输入城市或地址",
     "departureDefault": "明斯克，白俄罗斯",
+    "departureNotFound": "未能在地图上找到该地点。请检查名称或输入最近的城市。",
     "geoDenied": "位置访问被拒绝。请手动输入出发地点。",
     "geoUnavailable": "此浏览器不支持地理定位。",
     "currentLocation": "当前位置",
