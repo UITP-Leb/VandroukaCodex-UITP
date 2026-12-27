@@ -126,7 +126,7 @@ The public `/payment-info` page intentionally describes these missing items as p
 
 After applying migration `048`:
 
-1. FREE user: Alesya and group chat are blocked; a 6th counted route point is rejected.
+1. FREE user: Alesya and group chat are blocked; a 6th counted route point is rejected. A route that is already longer can be edited and shortened.
 2. Individual mode: invited member accepts invite -> FREE workspace opens immediately; optional card/ERIP payment upgrades that participant -> paid chat/Alesya and other paid features become available.
 3. Organizer mode: before payment all accepted members can use the FREE workspace; organizer pays once -> trip subscription -> all accepted members receive paid access without individual checkout.
 4. Failed/cancelled mock payment does not grant entitlement.

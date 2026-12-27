@@ -79,6 +79,23 @@ export function tripInviteEmailCopy(locale: PublicMessageLocale, inviter: string
   return { ...copy, text: `${copy.intro}\n\n${copy.action}: ${url}` };
 }
 
+/** Saved instead of a missing name, in the language of the person who saves the route. */
+export function unnamedStopCopy(
+  locale: PublicMessageLocale,
+  type: string | undefined,
+  day: number,
+  number: number,
+): string {
+  const copies: Record<PublicMessageLocale, { stay: string; meal: string; stop: string }> = {
+    ru: { stay: `Проживание, день ${day}`, meal: `Питание, день ${day}`, stop: `Точка маршрута ${number}` },
+    be: { stay: `Начлег, дзень ${day}`, meal: `Харчаванне, дзень ${day}`, stop: `Пункт маршруту ${number}` },
+    en: { stay: `Accommodation, day ${day}`, meal: `Meal stop, day ${day}`, stop: `Route stop ${number}` },
+    zh: { stay: `住宿，第 ${day} 天`, meal: `用餐，第 ${day} 天`, stop: `路线点 ${number}` },
+  };
+  const copy = copies[locale];
+  return type === "accommodation" ? copy.stay : type === "restaurant" ? copy.meal : copy.stop;
+}
+
 /** Minimal email HTML: escape external/user-authored strings, only link to a generated application URL. */
 export function actionEmailHtml(title: string, intro: string, action: string, url: string) {
   return `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#23312b"><h2>BELTRIP</h2><h3>${escapeMessageHtml(title)}</h3><p>${escapeMessageHtml(intro)}</p><p><a href="${escapeMessageHtml(url)}">${escapeMessageHtml(action)}</a></p></div>`;

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { runInTransaction } from "../../db.js";
+import { queryOne, runInTransaction } from "../../db.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { assertTripMember, authorizeTrip } from "../access.js";
 import { touchTrip } from "../onboarding.js";
@@ -13,7 +13,8 @@ import { estimateLocalTransportBetweenCoordinates } from "../transportEstimator.
 import { routeGraphIssues } from "../routeGraphValidation.js";
 import type { DbClient } from "../../db.js";
 import { inclusiveTripDays } from "../../lib/strictTripDates.js";
-import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
+import { ensureTripTravelDatesInTx, loadTripTravelDates } from "../../lib/tripTravelDates.js";
+import { unnamedStopCopy, userMessageLocale, type PublicMessageLocale } from "../../lib/publicMessageCopy.js";
 
 export const routeRouter = Router({ mergeParams: true });
 
@@ -80,6 +81,8 @@ const routePutSchema = z.object({
   }
 });
 
+const FREE_ROUTE_POINTS = 5;
+
 function countedRoutePointCount(stops: z.infer<typeof stopSchema>[]): number {
   return stops.filter((stop) => {
     const type = stop.type ?? "attraction";
@@ -89,13 +92,31 @@ function countedRoutePointCount(stops: z.infer<typeof stopSchema>[]): number {
   }).length;
 }
 
-function fallbackStopName(stop: z.infer<typeof stopSchema>, index: number): string {
-  const name = stop.name?.trim() ?? "";
-  if (name && !/нет названия|без названия|no name|untitled|unknown/i.test(name)) return name;
-  const day = Number.isFinite(stop.day) ? stop.day : index + 1;
-  if (stop.type === "accommodation") return `Accommodation, day ${day}`;
-  if (stop.type === "restaurant") return `Meal stop, day ${day}`;
-  return `Route stop ${index + 1}`;
+/**
+ * True when the plan allows fewer points than submitted. A route that is already longer, for
+ * example from the time of a paid plan, may be edited and shortened, but not extended.
+ */
+async function exceedsFreePlan(
+  client: DbClient,
+  tripId: string,
+  stops: z.infer<typeof stopSchema>[]
+): Promise<boolean> {
+  const submitted = countedRoutePointCount(stops);
+  if (submitted <= FREE_ROUTE_POINTS) return false;
+  const saved = await client.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM route_stops WHERE trip_id = $1 AND stop_type IN ('attraction', 'custom')",
+    [tripId]
+  );
+  return submitted > (saved.rows[0]?.count ?? 0);
+}
+
+/** Only an empty name or a whole service string counts: a real name may contain such a word. */
+function isUnnamed(name: string): boolean {
+  return /^(?:нет названия|без названия|no name|untitled|unknown)?$/i.test(name.trim());
+}
+
+function savedStopName(stop: z.infer<typeof stopSchema>, index: number, locale: PublicMessageLocale): string {
+  return isUnnamed(stop.name) ? unnamedStopCopy(locale, stop.type, stop.day, index + 1) : stop.name.trim();
 }
 
 function formatEstimatedDuration(minutes: number): string {
@@ -155,13 +176,10 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
 
   const billing = await getEffectiveBillingAccess(req.user!.sub, tripId);
-  if (billing.tier === "FREE" && countedRoutePointCount(parsed.data.stops) > 5) {
-    return res.status(402).json({
-      error: "The free plan allows up to 5 route points",
-      code: "ROUTE_POINT_LIMIT",
-      maxRoutePoints: 5,
-    });
-  }
+  const author = parsed.data.stops.some((stop) => isUnnamed(stop.name))
+    ? await queryOne<{ profile_json: unknown }>("SELECT profile_json FROM users WHERE id = $1", [req.user!.sub])
+    : null;
+  const nameLocale = userMessageLocale(author?.profile_json, req.get("accept-language"));
 
   const stopIdMap = new Map<string, string>();
   const stopMetaById = new Map<string, { coordinates: [number, number]; type: string }>();
@@ -177,6 +195,13 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
       if (current.revision !== parsed.data.revision) {
         return { error: "The route has changed", code: "ROUTE_REVISION_CONFLICT", route: current };
       }
+    }
+    if (billing.tier === "FREE" && (await exceedsFreePlan(client, tripId, parsed.data.stops))) {
+      return {
+        error: `The free plan allows up to ${FREE_ROUTE_POINTS} route points`,
+        code: "ROUTE_POINT_LIMIT",
+        maxRoutePoints: FREE_ROUTE_POINTS,
+      };
     }
     if (await hasStopOutsideTrip(client, tripId, parsed.data.stops)) {
       return { error: "A route stop is outside the trip dates", code: "ROUTE_DAY_OUT_OF_RANGE" };
@@ -215,7 +240,7 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
           tripId,
           stop.day,
           stop.time,
-          fallbackStopName(stop, idx),
+          savedStopName(stop, idx, nameLocale),
           stop.description ?? "",
           lat,
           lng,
@@ -276,10 +301,12 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
       );
     }
 
+    // A trip without chosen dates keeps the ones its first content was put on.
+    if (parsed.data.stops.length > 0) await ensureTripTravelDatesInTx(client, tripId);
     await rebuildCalendarFromRouteInTx(client, tripId);
     return null;
   });
-  if (refusal) return res.status(409).json(refusal);
+  if (refusal) return res.status(refusal.code === "ROUTE_POINT_LIMIT" ? 402 : 409).json(refusal);
 
   await touchTrip(tripId);
   hub.broadcast(tripId, { type: "route_updated" });
