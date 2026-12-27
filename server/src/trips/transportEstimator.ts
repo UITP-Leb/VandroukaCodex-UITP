@@ -65,6 +65,9 @@ function haversineKm(a: LocalTransportPoint, b: LocalTransportPoint): number {
   return radius * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+/** A rail way longer than this many direct distances is not a way anybody would take. */
+const MAX_RAIL_DETOUR = 2;
+
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
@@ -158,8 +161,9 @@ function estimateTrain(from: LocalTransportPoint, to: LocalTransportPoint, direc
   const destinationNode = nearestRailNode(to);
   if (originNode && destinationNode && originNode.distanceKm <= 45 && destinationNode.distanceKm <= 45) {
     const graph = railShortestPath(originNode.node.id, destinationNode.node.id);
-    if (graph && graph.minutes > 0) {
-      const accessKm = originNode.distanceKm + destinationNode.distanceKm;
+    const accessKm = originNode.distanceKm + destinationNode.distanceKm;
+    // Two neighbouring places may belong to different stations: nobody travels through both of them.
+    if (graph && graph.minutes > 0 && graph.distanceKm + accessKm <= directKm * MAX_RAIL_DETOUR) {
       return {
         distanceKm: round3(graph.distanceKm + accessKm),
         durationMinutes: Math.max(15, Math.round(graph.minutes + (accessKm / 35) * 60 + (accessKm > 3 ? 12 : 0))),

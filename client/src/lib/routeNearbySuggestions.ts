@@ -28,10 +28,14 @@ const GOAL_KEYWORDS: Record<TripGoal, string[]> = {
   gastro: ["gastro", "food", "restaurant", "cafe", "кухн", "ресторан", "кафе", "еда", "дегустац", "гастра", "рэстаран"],
   castles: ["castle", "palace", "manor", "fort", "замок", "дворец", "усадьб", "крепост", "палац", "сядзіб", "форт"],
   nature: ["nature", "park", "reserve", "lake", "forest", "marsh", "природ", "парк", "озер", "лес", "болот", "заповед", "прырод", "возер", "лес", "балот"],
-  active: ["active", "sport", "trail", "hike", "bike", "kayak", "ski", "вел", "поход", "байдар", "лыж", "спорт", "маршрут", "актив"],
+  active: ["active", "sport", "trail", "hike", "bike", "kayak", "ski", "вело", "вела", "поход", "байдар", "лыж", "спорт", "маршрут", "актив"],
   culture: ["culture", "museum", "history", "heritage", "культур", "музей", "истор", "наслед", "культура", "гістор", "спадч"],
   family: ["family", "children", "kids", "zoo", "park", "семейн", "дет", "зоопарк", "ребен", "сямейн", "дзец"],
 };
+
+/** Words that only begin like a keyword: a cathedral is not a cafe and a car park is not a park. */
+const OTHER_WORDS =
+  /^(?:кафедр|фортеп|фортун|fort(?:un|n|h|y)|парковк|парковоч|паркинг|паркет|паркоўк|паркінг|parking|parquet|лестни|лесть|детал|детек|детокс|детон|детер|велось|вело$|ski(?:ll|n|p|r|t)|marshal)/;
 
 export interface RouteCorridorSegment {
   legId: string;
@@ -222,8 +226,18 @@ function projectPointToRoute(
   return best;
 }
 
-function normalizedSearchText(place: CatalogLocation): string {
-  return [
+/** Words of a text in one line, each after a space: " " + the beginning of a word finds the word. */
+function searchableWords(text: string): string {
+  return text
+    .toLocaleLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((word) => ` ${word}`)
+    .join("");
+}
+
+function placeSearchText(place: CatalogLocation): string {
+  return searchableWords([
     place.name,
     place.displayName,
     place.nameRu,
@@ -240,15 +254,14 @@ function normalizedSearchText(place: CatalogLocation): string {
     ...(place.protectedAreaTags ?? []),
   ]
     .filter(Boolean)
-    .join(" ")
-    .toLocaleLowerCase();
+    .join(" "));
 }
 
 function wishTokens(value: string): string[] {
   return [...new Set(
     value
       .toLocaleLowerCase()
-      .split(/[^\p{L}\p{N}-]+/u)
+      .split(/[^\p{L}\p{N}]+/u)
       .map((token) => token.trim())
       .filter((token) => token.length >= 3)
       .slice(0, 18),
@@ -264,7 +277,8 @@ function interestScore(
   matchedGoals: TripGoal[];
   preferenceMatched: boolean;
 } {
-  const text = normalizedSearchText(place);
+  const text = placeSearchText(place);
+  const keywordText = text.split(" ").filter((word) => !OTHER_WORDS.test(word)).join(" ");
   const matchedGoals: TripGoal[] = [];
   let relevanceScore = 0;
 
@@ -275,7 +289,7 @@ function interestScore(
       relevanceScore += 4;
       matched = true;
     }
-    const keywordMatches = GOAL_KEYWORDS[goal].filter((keyword) => text.includes(keyword)).length;
+    const keywordMatches = GOAL_KEYWORDS[goal].filter((keyword) => keywordText.includes(` ${keyword}`)).length;
     if (keywordMatches > 0) {
       relevanceScore += Math.min(4, keywordMatches * 1.4);
       matched = true;
@@ -283,7 +297,9 @@ function interestScore(
     if (matched) matchedGoals.push(goal);
   }
 
-  const matchedWishTokens = customWishTokens.filter((token) => text.includes(token)).length;
+  const matchedWishTokens = customWishTokens.filter((token) =>
+    (OTHER_WORDS.test(token) ? text : keywordText).includes(` ${token}`)
+  ).length;
   if (matchedWishTokens > 0) relevanceScore += Math.min(6, matchedWishTokens * 1.5);
 
   let qualityScore = 0;
@@ -511,12 +527,10 @@ export function buildRouteEventSuggestions({
       const coordinates: [number, number] = [lat, lng];
       const projection = projectPointToRoute(coordinates, corridor);
       if (!projection || projection.distanceKm > radiusKm) return [];
-      const dateBits = [event.dateLabel, event.eventTime].filter(Boolean).join(" · ");
-      const description = [dateBits ? `Событие: ${dateBits}.` : "Событие.", event.description].filter(Boolean).join(" ");
       return [{
         id: event.id,
         name: event.title,
-        description,
+        description: event.description ?? "",
         image: event.image || undefined,
         coordinates,
         category: "event",

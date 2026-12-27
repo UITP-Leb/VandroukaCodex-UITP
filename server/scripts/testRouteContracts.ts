@@ -9,6 +9,8 @@ process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:1/unused";
 const { tripCalendarDay } = await import("../src/trips/mapper.js");
 const { buildEnhancedRoutePlanFromPlaces } = await import("../src/trips/routeEnhancements.js");
 const { findStopSlot } = await import("../src/trips/routePlacement.js");
+const { estimateLocalTransportBetweenCoordinates } = await import("../src/trips/transportEstimator.js");
+const { tripDurationDays } = await import("../src/lib/tripTravelDates.js");
 
 if (process.env.PRINT_CALENDAR_DAY) {
   process.stdout.write(tripCalendarDay(new Date(2026, 10, 6)) ?? "");
@@ -51,6 +53,25 @@ const calm = buildEnhancedRoutePlanFromPlaces(
   { tripDays: 1 }
 );
 assert.deepEqual(calm.stops.map((stop) => stop.time), ["09:30", "12:06", "14:42"]);
+
+// A long trip is filled to its last day.
+assert.equal(tripDurationDays("2027-06-01", "2027-06-21"), 21);
+for (const [count, tripDays] of [[5, 21], [40, 20]] as const) {
+  const { stops } = buildEnhancedRoutePlanFromPlaces(
+    Array.from({ length: count }, (_, index) => ({ id: `p${index}`, name: `p${index}`, description: "", lat: 53.9 + index * 0.004, lng: 27.55 })),
+    { tripDays }
+  );
+  assert.equal(stops[0]!.day, 1);
+  assert.equal(stops.at(-1)!.day, tripDays);
+}
+
+// Neighbouring places between two stations are not linked through both of them.
+const byTrain = (from: [number, number], to: [number, number]) =>
+  estimateLocalTransportBetweenCoordinates({ lat: from[0], lon: from[1] }, { lat: to[0], lon: to[1] }, "train")!;
+const neighbours = byTrain([54.2, 30.37], [54.25, 30.37]);
+assert.ok(neighbours.distanceKm < 10 && neighbours.durationMinutes < 40, JSON.stringify(neighbours));
+const minskBrest = byTrain([53.9006, 27.559], [52.0976, 23.7341]);
+assert.ok(minskBrest.via.length > 0 && minskBrest.distanceKm > 300, JSON.stringify(minskBrest));
 
 assert.equal(tripCalendarDay("2026-11-06"), "2026-11-06");
 assert.equal(tripCalendarDay("2026-11-06T00:00:00.000Z"), "2026-11-06");

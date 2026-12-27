@@ -3,6 +3,7 @@ import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
 import { defaultLegMode } from "@/lib/routeLegRouting";
 import { saveRouteEdit } from "@/lib/routeEdits";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
+import { resolveTripEndDate, resolveTripStartDate } from "@/lib/tripTravelDates";
 import { useTripsStore } from "@/store/tripsStore";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 
@@ -54,8 +55,8 @@ export function eventRouteSlot(
 export async function addCalendarEventToTrip(event: AppEvent, tripId: string): Promise<void> {
   if (!eventHasRouteCoordinates(event)) throw new Error("EVENT_COORDINATES_MISSING");
   const trip = useTripsStore.getState().trips.find((item) => item.id === tripId);
-  const tripStart = (trip?.startDate ?? trip?.creationState?.travelDates?.departureDate)?.slice(0, 10);
-  const tripEnd = (trip?.endDate ?? trip?.creationState?.travelDates?.returnDate ?? tripStart)?.slice(0, 10);
+  const tripStart = resolveTripStartDate(trip);
+  const tripEnd = resolveTripEndDate(trip) || tripStart;
   const eventStart = event.eventDate?.slice(0, 10);
   const eventEnd = event.eventEndDate?.slice(0, 10) ?? eventStart;
   if (!tripStart || !tripEnd || !eventStart || !eventEnd) throw new Error("EVENT_DATE_MISSING");

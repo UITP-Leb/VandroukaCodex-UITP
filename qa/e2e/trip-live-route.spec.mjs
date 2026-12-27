@@ -107,7 +107,7 @@ test("an edit of an outdated route keeps the stop another member has added", asy
   await choose(member, places[2]);
 
   const card = timeline(page).locator("article").filter({ hasText: places[0].name });
-  await card.getByRole("button", { name: "Ещё", exact: true }).dispatchEvent("click");
+  await card.getByRole("button", { name: "Ещё", exact: true }).click();
   await page.getByRole("button", { name: "Изменить время" }).click();
   await page.getByRole("dialog").locator("input").first().fill("08:15");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
@@ -167,7 +167,7 @@ test("a catalog stop that nobody has chosen can be taken off the route", async (
   await enter(page, organizer, "/route");
   const card = timeline(page).locator("article").filter({ hasText: "Old stop" });
   await expect(card).toBeVisible({ timeout: 30_000 });
-  await card.getByRole("button", { name: "Ещё", exact: true }).dispatchEvent("click");
+  await card.getByRole("button", { name: "Ещё", exact: true }).click();
   await page.getByRole("button", { name: "Убрать из маршрута" }).click();
   await expect(card).toHaveCount(0);
   await expect.poll(async () => (await savedRoute()).stops.map((stop) => stop.name)).toEqual(route.stops.map((stop) => stop.name));
