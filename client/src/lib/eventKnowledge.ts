@@ -63,7 +63,6 @@ const MONTHS: Array<[RegExp, number]> = [
   [/(?<!\p{L})(?:сентябр|верас(?:ен|н)|september)/iu, 9], [/(?<!\p{L})(?:октябр|кастрыч|october)/iu, 10],
   [/(?<!\p{L})(?:ноябр|лістапад|november)/iu, 11], [/(?<!\p{L})(?:декабр|снеж(?:ан|ня|ні)|december)/iu, 12],
 ];
-const CHINESE_MONTHS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
 
 function queryMonths(question: string): Set<number> {
   const result = new Set<number>();
@@ -71,7 +70,8 @@ function queryMonths(question: string): Set<number> {
     if (pattern.test(question)) result.add(month);
   }
   for (const [, month] of question.matchAll(/(十[一二]?|[一二三四五六七八九]|(?<!\d)(?:1[0-2]|0?[1-9]))月/gu)) {
-    result.add(Number(month) || CHINESE_MONTHS.indexOf(month!) + 1);
+    // 十一 is ten and one.
+    result.add(Number(month) || [...month!].reduce((sum, digit) => sum + "一二三四五六七八九十".indexOf(digit) + 1, 0));
   }
   return result;
 }

@@ -234,7 +234,7 @@ test("other ways to ask about the days of a trip give the events of these days f
 test("a month is understood in every language and in every form", () => {
   for (const [question, month] of [
     ["Какие фестивали проходят в мае?", "05"], ["Якія падзеі будуць у маі?", "05"], ["Which festivals are in May?", "05"],
-    ["Якія падзеі будуць у жніўні?", "08"], ["七月有什么节日？", "07"], ["11月有什么活动？", "11"],
+    ["Якія падзеі будуць у жніўні?", "08"], ["七月有什么节日？", "07"], ["11月有什么活动？", "11"], ["十二月有什么活动？", "12"],
   ] as const) {
     const events = found(question, "2027-02-01", "2027-02-05");
     assert.equal(events.length, 5, question);
