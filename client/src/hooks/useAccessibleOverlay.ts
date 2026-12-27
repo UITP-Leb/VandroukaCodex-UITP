@@ -34,7 +34,9 @@ export function useAccessibleOverlay({
     const restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (bodyScrollLocks === 0) savedBodyOverflow = document.body.style.overflow;
     bodyScrollLocks += 1;
-    document.body.style.overflow = "hidden";
+    // "clip" stops the page like "hidden" where the overflow of body belongs to the window, but it
+    // never turns body into a scroll container, which would throw sticky headers off the screen.
+    document.body.style.overflow = "clip";
 
     const getFocusables = (): HTMLElement[] =>
       Array.from(containerRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])

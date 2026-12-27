@@ -208,7 +208,7 @@ function EventsSection() {
                 events.map((event) => (
                   <Link
                     key={event.id}
-                    href={withLocale(`/event/${event.id}`, locale)}
+                    href={withLocale(`/event/${encodeURIComponent(event.id)}`, locale)}
                     className="group relative aspect-square w-full overflow-hidden rounded-3xl bg-neutral-100 transition-transform duration-300 md:hover:-translate-y-2"
                   >
                     <div className="absolute inset-0 bg-black">

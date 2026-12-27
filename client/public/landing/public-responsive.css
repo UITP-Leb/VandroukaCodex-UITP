@@ -281,6 +281,16 @@ html { -webkit-text-size-adjust: 100%; }
   }
 }
 
+/* Logo, language, sign-in and menu do not fit into one line here: the sign-in label takes two. */
+@media (max-width: 345px) {
+  .beltrip-landing-header .beltrip-header-login {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: center;
+    white-space: normal !important;
+  }
+}
+
 /* Landing card polish: annual date caveats are shown once outside card images. */
 .beltrip-annual-date-notice {
   margin: 12px 0 0;
@@ -317,6 +327,14 @@ html { -webkit-text-size-adjust: 100%; }
 @media (min-width: 768px) {
   .beltrip-landing-events .beltrip-event-cards h3 { font-size: 21px; }
   .beltrip-landing-journal .beltrip-landing-journal-grid h3 { font-size: 15px; }
+}
+/* Next to the calendar a card is narrow, and a long title ran over the category and out of the card. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .beltrip-event-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .beltrip-landing-events .beltrip-event-cards h3,
+  [data-beltrip-page="events"] .beltrip-event-cards h3 { font-size: clamp(17px, 1.33vw, 19px); }
 }
 @media (min-width: 1024px) {
   /* The selected day is always centered in the wheel; the cards share that row. */
