@@ -24,7 +24,10 @@ export function canAddEventToRoute(event: AppEvent | null | undefined, today = n
   return lastDay >= toDateInputValue(today);
 }
 
-/** The first day of the event inside the trip, and the day the trip starts. */
+/**
+ * The first day of the event inside the trip, and the day the trip starts. A trip without dates of its
+ * own keeps the ones that the wizard offers: an event on other days needs the person to pick them first.
+ */
 function eventDateInTrip(event: AppEvent, trip: Trip | undefined): { date: string; tripStart: string } {
   const tripStart = resolveTripStartDate(trip);
   const tripEnd = resolveTripEndDate(trip) || tripStart;
@@ -32,13 +35,17 @@ function eventDateInTrip(event: AppEvent, trip: Trip | undefined): { date: strin
   const eventEnd = event.eventEndDate?.slice(0, 10) ?? eventStart;
   if (!tripStart || !tripEnd || !eventStart || !eventEnd) throw new Error("EVENT_DATE_MISSING");
   const date = eventStart > tripStart ? eventStart : tripStart;
-  if (date > eventEnd || date > tripEnd) throw new Error("EVENT_OUTSIDE_TRIP");
+  if (date > eventEnd || date > tripEnd) throw new Error(trip?.startDate ? "EVENT_OUTSIDE_TRIP" : "EVENT_DATE_MISSING");
   return { date, tripStart };
 }
 
-/** Outside the planner no trip is open: take the one whose dates include the event, else the active one. */
+/**
+ * Outside the planner no trip is open: take the one whose dates include the event, else the active one.
+ * A trip of others whose route this person may not change does not count.
+ */
 export function tripForEvent(event: AppEvent, trips: Trip[], activeTripId: string | null): string | null {
   const fits = trips.filter((trip) => {
+    if (trip.permissions?.can_edit_route === false) return false;
     try {
       return Boolean(eventDateInTrip(event, trip));
     } catch {

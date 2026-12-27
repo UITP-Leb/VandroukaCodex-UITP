@@ -338,6 +338,11 @@ export function eventDateConfirmedForYear(event: AppEvent, year: number): boolea
   return eventYear(event) === year && parseCalendarDate(event.eventDate) !== null;
 }
 
+/** For the notice "date to be confirmed": the date of a later year than the one on the screen is confirmed as well. */
+export function annualDateIsOpen(event: AppEvent, year: number): boolean {
+  return isAnnualSourceEvent(event) && !eventDateConfirmedForYear(event, Math.max(year, eventYear(event) ?? 0));
+}
+
 /**
  * Month(s) of an historic edition are only a SEASONAL hint for later years.
  * In particular, this does not transfer its day of month to the selected year.
@@ -405,10 +410,17 @@ export function eventsForCalendarSelectionAcrossYears(
     .filter((event) => eventDateConfirmedForYear(event, year))
     .map((event) => Number(event.sourceIndex ?? event.sourceRow))
     .filter((index) => Number.isInteger(index) && index >= 1 && index <= 179));
+  // In other years the newest edition stands for the series: together with the older ones it would be listed twice.
+  const newestEdition = new Map<number, number>();
+  for (const event of source) {
+    const index = Number(event.sourceIndex ?? event.sourceRow);
+    if (historicSeasonMonths(event).length) newestEdition.set(index, Math.max(newestEdition.get(index) ?? 0, eventYear(event) ?? 0));
+  }
 
   const seasonal = source
     .filter((event) => isAnnualSourceEvent(event) && eventYear(event) !== year && belongsToCategory(event)
       && !confirmedSeries.has(Number(event.sourceIndex ?? event.sourceRow))
+      && newestEdition.get(Number(event.sourceIndex ?? event.sourceRow)) === (eventYear(event) ?? 0)
       && historicSeasonMonths(event).includes(month))
     .sort((a, b) => seasonalDistance(a, selectedDate) - seasonalDistance(b, selectedDate)
       || (parseCalendarDate(a.eventDate)?.getDate() ?? 32) - (parseCalendarDate(b.eventDate)?.getDate() ?? 32)
