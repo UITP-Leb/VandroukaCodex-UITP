@@ -154,7 +154,7 @@ test("the preview of a PDF is shown and can be closed on a phone", async ({ page
     route: {
       destination: "Brest", description: "Two days", totalDuration: "2 days",
       points: [{ id: "fortress", name: "Fortress", description: "Memorial", category: "culture", coordinates: [52.08, 23.65], estimatedCost: 80 }],
-      budget: { transport: 120, accommodation: 200, food: 50, activities: 80, total: 450 },
+      budget: { transport: 120, accommodation: 200, food: 50, activities: 80, total: 1450 },
     },
   });
   const refused = [];
@@ -163,7 +163,7 @@ test("the preview of a PDF is shown and can be closed on a phone", async ({ page
   });
   await page.setViewportSize(phone);
   await enter(page, "/en/dashboard/estimates");
-  await expect(page.getByText("450 BYN").first()).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText("1,450 BYN").first()).toBeVisible({ timeout: 40_000 });
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("button", { name: "PDF preview" }).click();
   await expect(page.locator('iframe[src^="blob:"]')).toBeVisible({ timeout: 40_000 });
@@ -175,4 +175,7 @@ test("the preview of a PDF is shown and can be closed on a phone", async ({ page
   expect(box.x + box.width).toBeLessThanOrEqual(phone.width);
   await close.click();
   await expect(page.locator('iframe[src^="blob:"]')).toHaveCount(0);
+
+  await page.goto("/be/dashboard/estimates", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("1 450 р.").first()).toBeVisible({ timeout: 40_000 });
 });
