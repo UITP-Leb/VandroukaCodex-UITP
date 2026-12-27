@@ -579,8 +579,8 @@
       "chatTitle": "新的聊天消息",
       "chatMessage": "“{{trip}}”：{{message}}",
       "subscriptionTitle": "订阅已生效",
-      "subscriptionFreeMessage": "{{tier}} 套餐已生效。升级后可使用团队规划。",
-      "subscriptionPaidMessage": "{{tier}} 套餐已生效。所有功能均可使用。",
+      "subscriptionFreeMessage": "“{{tier}}”套餐已生效。升级后可使用团队规划。",
+      "subscriptionPaidMessage": "“{{tier}}”套餐已生效。所有功能均可使用。",
       "welcomeTitle": "欢迎使用 BELTRIP！",
       "welcomeMessage": "创建首次旅行，并请 AI 导游 Alesya 规划白俄罗斯路线。"
     }

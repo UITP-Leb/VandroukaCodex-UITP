@@ -579,8 +579,8 @@
       "chatTitle": "Новае паведамленне ў чаце",
       "chatMessage": "«{{trip}}»: {{message}}",
       "subscriptionTitle": "Падпіска актыўная",
-      "subscriptionFreeMessage": "Тарыф {{tier}} актыўны. Абнавіце яго для супольнага планавання.",
-      "subscriptionPaidMessage": "Тарыф {{tier}} актыўны. Усе функцыі даступныя.",
+      "subscriptionFreeMessage": "Тарыф «{{tier}}» актыўны. Абнавіце яго для супольнага планавання.",
+      "subscriptionPaidMessage": "Тарыф «{{tier}}» актыўны. Усе функцыі даступныя.",
       "welcomeTitle": "Вітаем у BELTRIP!",
       "welcomeMessage": "Стварыце першую паездку і папрасіце AI-гіда Алесю скласці маршрут па Беларусі."
     }
