@@ -17,7 +17,7 @@ export type TripChange = {
   workspaceMode?: string;
 };
 
-/** The form sends every field back. Only a real change goes on, so that saving a name does not re-check the dates. */
+/** A request may name fields that keep their value. Only a real change goes on, so that saving a name does not re-check the dates. */
 export function changedTripFields(form: TripChange, stored: StoredTripFields): TripChange {
   const before: Required<TripChange> = {
     name: stored.name,
