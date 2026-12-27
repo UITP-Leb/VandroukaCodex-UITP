@@ -261,6 +261,9 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
               store.removeGroupMessage(tid, msg.messageId);
             }
             break;
+          case "message_restored":
+            if (tid) void store.fetchGroupMessages(tid);
+            break;
           case "message_updated":
             if (tid && msg.message) {
               store.updateGroupMessage(tid, msg.message.id, {
