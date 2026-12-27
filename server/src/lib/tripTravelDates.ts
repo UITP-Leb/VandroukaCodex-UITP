@@ -21,8 +21,7 @@ export function tripDurationDays(startDate: string, endDate: string): number {
   if (!endDate) return 3;
   const start = new Date(`${startDate}T12:00:00`);
   const end = new Date(`${endDate}T12:00:00`);
-  const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
-  return Math.min(days, 14);
+  return Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
 }
 
 /** Morning / afternoon slots on consecutive trip days from onboarding start. */
@@ -101,7 +100,7 @@ export async function ensureTripTravelDatesInTx(
     `UPDATE trips
      SET start_date = $1::date,
          end_date = $2::date
-     WHERE id = $3`,
+     WHERE id = $3 AND (start_date IS NULL OR end_date IS NULL)`,
     [dates.startDate, dates.endDate, tripId]
   );
 

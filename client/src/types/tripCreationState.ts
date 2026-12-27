@@ -1,3 +1,5 @@
+import { toDateInputValue } from "@/lib/dateUtils";
+
 export interface TripBudgetAllocation {
   transport: number;
   stay: number;
@@ -71,6 +73,13 @@ export interface TripCreationState {
   transport: TripTransportPlanning;
 }
 
+/** Real dates, not "in a week": a new trip must not move to the next day every day. */
+function dateInDays(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return toDateInputValue(date);
+}
+
 export const DEFAULT_TRIP_CREATION_STATE: TripCreationState = {
   onboardingCompleted: false,
   step: "placeholder",
@@ -96,10 +105,10 @@ export const DEFAULT_TRIP_CREATION_STATE: TripCreationState = {
   selectedTripGoals: ["culture"],
   customTripGoal: "",
   travelDates: {
-    startDate: "auto +7 days",
-    endDate: "auto +14 days",
-    departureDate: "auto +7 days",
-    returnDate: "auto +14 days",
+    startDate: dateInDays(7),
+    endDate: dateInDays(14),
+    departureDate: dateInDays(7),
+    returnDate: dateInDays(14),
     flexibleDates: false,
   },
   routePlanning: {

@@ -12,23 +12,25 @@ export function resolveTravelDateString(value: string | null | undefined): strin
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     d.setDate(d.getDate() + Number(autoMatch[1]));
-    return toDateInputValue(d.toISOString()) ?? "";
+    return toDateInputValue(d);
   }
   return "";
 }
 
+/** A relative date of the wizard moves every day, so it is used only until the trip has its own date. */
+function resolveTripDate(trip: Trip | undefined, column?: string, creation?: string | null): string {
+  if (trip?.creationState?.onboardingCompleted && toDateInputValue(creation)) return toDateInputValue(creation);
+  return toDateInputValue(column) || resolveTravelDateString(creation);
+}
+
 export function resolveTripStartDate(trip: Trip | undefined): string {
-  const fromCreation = resolveTravelDateString(trip?.creationState?.travelDates?.departureDate);
-  if (trip?.creationState?.onboardingCompleted && fromCreation) return fromCreation;
-  const fromColumn = toDateInputValue(trip?.startDate);
-  return fromColumn || fromCreation;
+  const dates = trip?.creationState?.travelDates;
+  return resolveTripDate(trip, trip?.startDate, dates?.departureDate ?? dates?.startDate);
 }
 
 export function resolveTripEndDate(trip: Trip | undefined): string {
-  const fromCreation = resolveTravelDateString(trip?.creationState?.travelDates?.returnDate);
-  if (trip?.creationState?.onboardingCompleted && fromCreation) return fromCreation;
-  const fromColumn = toDateInputValue(trip?.endDate);
-  return fromColumn || fromCreation;
+  const dates = trip?.creationState?.travelDates;
+  return resolveTripDate(trip, trip?.endDate, dates?.returnDate ?? dates?.endDate);
 }
 
 export function tripDurationDays(startDate: string, endDate: string): number {
@@ -36,8 +38,7 @@ export function tripDurationDays(startDate: string, endDate: string): number {
   if (!endDate) return 3;
   const start = new Date(`${startDate}T00:00:00`);
   const end = new Date(`${endDate}T00:00:00`);
-  const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
-  return Math.min(days, 14);
+  return Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
 }
 
 export function tripDurationDaysFromTrip(trip: Trip | undefined): number {
@@ -125,7 +126,7 @@ export function scheduleRouteSlots(
   tripDays: number,
   transportMode: RouteLegMode = "drive"
 ): ScheduledRouteSlot[] {
-  const days = Math.max(1, Math.min(14, Math.round(tripDays || 3)));
+  const days = Math.max(1, Math.round(tripDays || 3));
   const startMinutes = 9 * 60 + 30;
   const latestStart = 17 * 60 + 30;
   const dayEnd = 19 * 60;

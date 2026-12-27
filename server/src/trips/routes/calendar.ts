@@ -12,7 +12,7 @@ import { syncRouteFromCalendar } from "../routeFromCalendar.js";
 import { catalogPhotoPublicPath } from "../../catalog/photos.js";
 import { ensureCalendarMatchesRoute } from "../calendarFromRoute.js";
 import { CALENDAR_EVENT_TYPES } from "../calendarEventTypes.js";
-import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
+import { ensureTripTravelDatesInTx, loadTripTravelDates } from "../../lib/tripTravelDates.js";
 import { strictIsoDate } from "../../lib/strictTripDates.js";
 
 export const calendarRouter = Router({ mergeParams: true });
@@ -195,7 +195,11 @@ const STALE_CALENDAR = { error: "The calendar has changed since it was loaded", 
 async function eventDatesWithinTrip(tripId: string, dates: string[]): Promise<boolean> {
   return withTransaction(async (client) => {
     const window = await loadTripTravelDates(client, tripId);
-    return !window || dates.every((date) => date >= window.startDate && date <= window.endDate);
+    if (!window) return true;
+    if (dates.some((date) => date < window.startDate || date > window.endDate)) return false;
+    // A trip without chosen dates keeps the ones its first content was put on.
+    await ensureTripTravelDatesInTx(client, tripId);
+    return true;
   });
 }
 

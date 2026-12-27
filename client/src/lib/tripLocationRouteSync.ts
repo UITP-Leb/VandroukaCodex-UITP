@@ -55,7 +55,7 @@ const WALKABLE_LEG_KM = 2;
 
 function clampDays(value: number | undefined): number {
   if (!value || !Number.isFinite(value)) return 3;
-  return Math.max(1, Math.min(14, Math.round(value)));
+  return Math.max(1, Math.round(value));
 }
 
 function normalizeCount(value: number | undefined): number {
