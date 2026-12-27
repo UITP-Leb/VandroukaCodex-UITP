@@ -185,3 +185,12 @@
     );
   }
 }
+
+// AuthPageShell gives the picture no row on low screens. It must stay in the grid
+// with no height: without it the form would take that empty row.
+@media (max-height: 580px) and (max-width: $bp-lg - 1) {
+  .hero {
+    min-height: 0;
+    max-height: 0;
+  }
+}
