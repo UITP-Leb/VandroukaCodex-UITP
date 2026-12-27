@@ -44,6 +44,9 @@ const { api } = await import("../src/lib/apiClient");
 const { useAuthStore } = await import("../src/store/authStore");
 const { useProfileStore } = await import("../src/store/profileStore");
 const { useFriendsStore } = await import("../src/store/friendsStore");
+// Bookmarks saved before their owner was recorded stay with the account that opens them first.
+stored.set("vandrouka.bookmarks", JSON.stringify({ state: { savedIds: ["earlier"] }, version: 0 }));
+const { useBookmarksStore } = await import("../src/store/bookmarksStore");
 
 const anna = { id: "anna", email: "anna@example.test", name: "Anna", profileComplete: true };
 const boris = { id: "boris", email: "boris@example.test", name: "Boris", profileComplete: true };
@@ -76,6 +79,18 @@ assert.equal(useProfileStore.getState().profile.bio, "");
 assert.deepEqual(useFriendsStore.getState().friends, []);
 assert.ok(![...stored.values()].some((value) => /secret|friend@example/.test(value)), "nothing stays in the browser storage");
 assert.equal(state().signedOut, true);
+
+// Bookmarks have no copy on the server: each account finds its own list again.
+const bookmarks = () => useBookmarksStore.getState();
+assert.deepEqual(bookmarks().savedIds, ["earlier"]);
+bookmarks().toggleSave("saved-by-anna");
+state().loginWithOAuth({ accessToken: "token-boris", user: boris });
+assert.deepEqual(bookmarks().savedIds, []);
+bookmarks().toggleSave("saved-by-boris");
+void state().logout();
+state().loginWithOAuth({ accessToken: "token-anna", user: anna });
+assert.deepEqual(bookmarks().savedIds, ["earlier", "saved-by-anna"]);
+void state().logout();
 
 // A session check that answers after the sign-in changes nothing, in the page or in the cookies.
 requests = [];

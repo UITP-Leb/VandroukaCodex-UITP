@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { normalizeAppLocale } from "@/i18n/locales";
+import { mergeArticles } from "@/lib/articleFeed";
 import type { Article } from "../data/articles";
 import { curateCalendarEvents, type AppEvent } from "../data/eventsData";
 
@@ -30,6 +31,7 @@ function postToArticle(post: BlogPost): Article {
     title: post.title,
     image: post.coverImage,
     content: content.length ? content : [{ type: "paragraph", text: post.excerpt }],
+    fromCms: true,
   };
 }
 
@@ -64,7 +66,7 @@ export function useCmsArticles(fallback: Article[]) {
       .then((response) => response.ok ? response.json() : null)
       .then((payload) => {
         if (Array.isArray(payload?.posts) && payload.posts.length > 0) {
-          setState({ locale, articles: payload.posts.map((post: BlogPost) => postToArticle(post)) });
+          setState({ locale, articles: mergeArticles(payload.posts.map((post: BlogPost) => postToArticle(post)), fallback) });
         }
       })
       .catch((error) => {

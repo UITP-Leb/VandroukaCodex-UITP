@@ -13,6 +13,8 @@ export interface Article {
   title: string;
   image: string;
   content: ArticleContentBlock[];
+  /** Written in the CMS, which sends the text in the visitor's language. */
+  fromCms?: boolean;
 }
 
 export const articles: Article[] = [

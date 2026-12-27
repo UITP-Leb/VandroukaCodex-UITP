@@ -43,20 +43,15 @@ export async function prefetchTripWorkspaceSections(queryClient: QueryClient, tr
     `/trips/${tripId}/workspace?sections=${sections}`
   );
 
-  if (data.route !== undefined) {
-    queryClient.setQueryData(tripQueryKeys.route(tripId), data.route);
-  }
-  // The budget page may have loaded or saved something newer while this answer was on its way.
-  const budgetLoadedAt = queryClient.getQueryState(tripQueryKeys.budget(tripId))?.dataUpdatedAt ?? 0;
-  if (data.budget !== undefined && budgetLoadedAt < startedAt) {
-    queryClient.setQueryData(tripQueryKeys.budget(tripId), data.budget);
-  }
-  if (data.bookings !== undefined) {
-    queryClient.setQueryData(tripQueryKeys.bookings(tripId), data.bookings);
-  }
-  if (data.locations !== undefined) {
-    queryClient.setQueryData(tripQueryKeys.locations(tripId), data.locations);
-  }
+  // A page may have loaded or saved something newer while this answer was on its way.
+  const showUnlessNewer = (queryKey: readonly string[], section: unknown) => {
+    if (section === undefined || (queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) >= startedAt) return;
+    queryClient.setQueryData(queryKey, section);
+  };
+  showUnlessNewer(tripQueryKeys.route(tripId), data.route);
+  showUnlessNewer(tripQueryKeys.budget(tripId), data.budget);
+  showUnlessNewer(tripQueryKeys.bookings(tripId), data.bookings);
+  showUnlessNewer(tripQueryKeys.locations(tripId), data.locations);
 
   queryClient.setQueryData(tripQueryKeys.workspace(tripId, sections), data);
 }

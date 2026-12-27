@@ -86,7 +86,19 @@ const checks = {
   },
 
   "the event source is the approved document"() {
-    const source = JSON.parse(read("data/events-2024-05-05.json"));
+    const text = read("data/events-2024-05-05.json").replaceAll("\r\n", "\n");
+    // sourceSha256 inside the file names the document it was made from. This is the hash of the file itself.
+    assert.equal(
+      crypto.createHash("sha256").update(text).digest("hex"),
+      "f7c25254aa51df9aefd26886739376bc84b1ef626e553eae1e8a236c9c583bf5",
+      "the event source differs from the approved one",
+    );
+    // The CMS reads the copy of the client first.
+    assert.ok(
+      read("client/src/landing/data/eventsDocument2024.json").replaceAll("\r\n", "\n") === text,
+      "client/src/landing/data/eventsDocument2024.json differs from data/events-2024-05-05.json",
+    );
+    const source = JSON.parse(text);
     assert.equal(source.sourceSha256, "e3ecef7f3e09c9ffaf72d5fde5a535e5be4aa60bf87898ecd1ea1568c55c6ff0");
     assert.equal(source.generatedEventCount, 179);
     assert.equal(source.events.length, 179);

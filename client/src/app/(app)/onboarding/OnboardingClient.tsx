@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import i18n from "@/i18n/config";
 import type { AppLocale } from "@/i18n/locales";
+import { Toaster } from "@/lib/toast";
 import { OnboardingFlow } from "@/onboarding/OnboardingFlow";
 
 interface OnboardingClientProps {
@@ -24,6 +25,7 @@ export default function OnboardingClient({ initialLocale }: OnboardingClientProp
   return (
     <ThemeProvider>
       <OnboardingFlow />
+      <Toaster />
     </ThemeProvider>
   );
 }

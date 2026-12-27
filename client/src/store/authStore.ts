@@ -18,6 +18,7 @@ import {
   isDevAuthEnabled,
   loginDevUserViaBackend,
 } from "../lib/devAuth";
+import { clearOnboardingDraft } from "../lib/onboardingDraft";
 import { clearAccountStores } from "./accountState";
 
 /** Empties everything this browser keeps about the person who was signed in. */
@@ -27,6 +28,7 @@ function clearAccountData() {
 }
 
 function clearPersistedTripsForAuth() {
+  clearOnboardingDraft();
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { useTripsStore } = require("./tripsStore");

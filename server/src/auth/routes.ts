@@ -28,6 +28,7 @@ import {
   type VerificationChallenge,
 } from "./emailVerification.js";
 import { publicFrontendUrl } from "../lib/publicUrl.js";
+import { FORMER_MEMBER_SOURCE } from "../trips/budgetAllocations.js";
 import { releaseMemberPlacesInTx } from "../trips/selectionChanges.js";
 import { hub } from "../ws/hub.js";
 import { isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
@@ -699,8 +700,13 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
 
   const changedTripIds: string[] = [];
   await runInTransaction(async (client) => {
+    // Every trip is locked first, like in any other change of a trip.
     const memberships = await client.query<{ trip_id: string; membership_id: string }>(
-      "SELECT trip_id::text AS trip_id, membership_id FROM trip_members WHERE user_id = $1",
+      `SELECT member.trip_id::text AS trip_id, member.membership_id
+       FROM trip_members AS member JOIN trips AS trip ON trip.id = member.trip_id
+       WHERE member.user_id = $1
+       ORDER BY trip.id
+       FOR UPDATE OF trip`,
       [user.id],
     );
     const ownedTrips = await client.query<{ id: string }>(
@@ -748,15 +754,17 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
 
     // Shared trips survive account deletion. Legacy schemas contain several
     // non-cascading user references, so move financial/activity ownership to
-    // the surviving trip owner before deleting the user row.
+    // the surviving trip owner before deleting the user row. The new payer did
+    // not spend this money, so their personal budget leaves the costs out.
     await client.query(
       `UPDATE budget_expenses AS expense
-       SET paid_by = trip.owner_id
+       SET paid_by = trip.owner_id,
+           source = CASE WHEN expense.source_kind = 'manual' THEN $2 ELSE expense.source END
        FROM trips AS trip
        WHERE expense.trip_id = trip.id
          AND expense.paid_by = $1
          AND trip.owner_id <> $1`,
-      [user.id],
+      [user.id, FORMER_MEMBER_SOURCE],
     );
     await client.query(
       `UPDATE trip_bookings AS booking
@@ -813,7 +821,7 @@ const oauthSchema = z.object({
   provider: z.enum(["google", "apple", "telegram"]),
   providerId: z.string().min(1),
   email: z.string().email(),
-  /** The provider's own statement about the address; missing means it makes none. */
+  /** The provider's own statement about the address. Google always makes one; only a client of the previous release leaves it out. */
   emailVerified: z.boolean().optional(),
   name: z.string(),
   avatar: z.string().nullish(),
@@ -892,9 +900,10 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
 
     if (!user) return res.status(500).json({ error: "Failed to resolve user" });
 
+    let passwordCleared = false;
     if (!user.is_verified && parsed.data.emailVerified !== false && user.email.toLowerCase() === email) {
       // The provider vouches for the mailbox, which confirms the account like a code does.
-      await completeEmailVerification(user.id);
+      ({ passwordCleared } = await completeEmailVerification(user.id));
       user = (await queryOne<UserRow>("SELECT * FROM users WHERE id = $1", [user.id])) ?? user;
     }
 
@@ -909,7 +918,7 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
     }
 
     const tokens = await issueTokens(user);
-    res.json({ user: publicUser(user), ...tokens });
+    res.json({ user: publicUser(user), ...tokens, passwordCleared });
   } catch (err) {
     console.error("[auth] oauth failed", err);
     res.status(503).json({ error: "Auth service temporarily unavailable" });

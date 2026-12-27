@@ -6,7 +6,8 @@ import ru from "../../i18n/locales/ru/translation.json";
 import be from "../../i18n/locales/be/translation.json";
 import en from "../../i18n/locales/en/translation.json";
 import zh from "../../i18n/locales/zh/translation.json";
-import { isCmsEditableSiteTextKey } from "../lib/siteTextPolicy";
+import { isCmsEditableSiteTextKey, isOutdatedBundledCopy } from "../lib/siteTextPolicy";
+import { openContentSeedLog } from "../lib/contentSeedLog";
 
 const envLocalPath = path.resolve(process.cwd(), ".env.local");
 if (existsSync(envLocalPath)) {
@@ -89,7 +90,10 @@ function tagText(value: unknown): string {
   return Array.isArray(value) ? value.map(String).filter(Boolean).join(", ") : String(value ?? "");
 }
 
-async function syncLegacyBlog(payload: Awaited<ReturnType<typeof getPayload>>) {
+async function syncLegacyBlog(
+  payload: Awaited<ReturnType<typeof getPayload>>,
+  seedLog: Awaited<ReturnType<typeof openContentSeedLog>>,
+) {
   const connectionString = process.env.DATABASE_URL?.trim();
   if (!connectionString) return { source: 0, created: 0, skipped: 0, available: false };
 
@@ -115,15 +119,10 @@ async function syncLegacyBlog(payload: Awaited<ReturnType<typeof getPayload>>) {
         where: { slug: { equals: post.slug } },
         limit: 1,
       });
-      if (existing.totalDocs > 0) {
-        skipped += 1;
-        continue;
-      }
-
       const allowedCategory = ["routes", "tips", "culture", "nature", "food", "history"].includes(post.category)
         ? post.category
         : "tips";
-      await payload.create({
+      const imported = await seedLog.offer(`blog-post:${post.slug}`, existing.totalDocs > 0, () => payload.create({
         collection: "blog-posts",
         overrideAccess: true,
         data: {
@@ -145,8 +144,9 @@ async function syncLegacyBlog(payload: Awaited<ReturnType<typeof getPayload>>) {
           published_at: post.published_at?.toISOString() ?? null,
           rejection_reason: post.rejection_reason ?? undefined,
         },
-      });
-      created += 1;
+      }));
+      if (imported) created += 1;
+      else skipped += 1;
     }
     return { source: legacy.rowCount ?? legacy.rows.length, created, skipped, available: true };
   } finally {
@@ -177,6 +177,7 @@ async function run() {
 
   const { default: config } = await import("../payload.config");
   const payload = await getPayload({ config });
+  const seedLog = await openContentSeedLog(payload);
   const flattened = {
     ru: flatten(ru),
     be: flatten(be),
@@ -218,7 +219,7 @@ async function run() {
         },
       });
       createdTexts += 1;
-    } else if (overwrite) {
+    } else if (overwrite || isOutdatedBundledCopy(existing, values)) {
       await payload.update({
         collection: "site-texts",
         id: existing.id,
@@ -319,8 +320,8 @@ async function run() {
   }
   let createdMedia = 0;
   for (const item of mediaSeeds) {
-    if (!item.url || mediaSlots.has(item.slot_key)) continue;
-    await payload.create({
+    if (!item.url) continue;
+    const created = await seedLog.offer(`media:${item.slot_key}`, mediaSlots.has(item.slot_key), () => payload.create({
       collection: "site-media",
       overrideAccess: true,
       data: {
@@ -332,8 +333,8 @@ async function run() {
         url: item.url,
         alt_ru: item.alt_ru,
       },
-    });
-    createdMedia += 1;
+    }));
+    if (created) createdMedia += 1;
   }
 
   const pageSeeds = [
@@ -344,16 +345,15 @@ async function run() {
   const pageKeys = new Set(existingPages.docs.map((doc) => `${String((doc as any).slug)}:${String((doc as any).locale || "ru")}`));
   let createdPages = 0;
   for (const [slug, title] of pageSeeds) {
-    if (pageKeys.has(`${slug}:ru`)) continue;
-    await payload.create({
+    const created = await seedLog.offer(`page:${slug}:ru`, pageKeys.has(`${slug}:ru`), () => payload.create({
       collection: "pages",
       overrideAccess: true,
       data: { page_key: `${slug}:ru`, slug, locale: "ru", status: "draft", title },
-    });
-    createdPages += 1;
+    }));
+    if (created) createdPages += 1;
   }
 
-  const legacyBlog = await syncLegacyBlog(payload);
+  const legacyBlog = await syncLegacyBlog(payload, seedLog);
 
   const existingLinks = await payload.find({
     collection: "site-links",
@@ -364,9 +364,8 @@ async function run() {
   const linkKeys = new Set(existingLinks.docs.map((doc) => `${(doc as any).zone}:${(doc as any).href}`));
   let createdLinks = 0;
   for (const [zone, href, labelKey] of defaultLinks) {
-    if (linkKeys.has(`${zone}:${href}`)) continue;
     const position = defaultLinks.filter(([candidateZone]) => candidateZone === zone).findIndex(([, candidateHref]) => candidateHref === href);
-    await payload.create({
+    const created = await seedLog.offer(`link:${zone}:${href}`, linkKeys.has(`${zone}:${href}`), () => payload.create({
       collection: "site-links",
       overrideAccess: true,
       data: {
@@ -380,8 +379,8 @@ async function run() {
         label_en: getNestedString(en as TranslationTree, labelKey),
         label_zh: getNestedString(zh as TranslationTree, labelKey),
       },
-    });
-    createdLinks += 1;
+    }));
+    if (created) createdLinks += 1;
   }
 
   console.log(

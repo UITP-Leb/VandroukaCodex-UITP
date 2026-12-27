@@ -19,14 +19,15 @@ import { Button, Input, Modal, Select } from "@/components/ui";
 import { CatalogImage } from "@/components/trip-workspace/CatalogImage";
 import { prefetchCatalogPhotos } from "@/lib/catalogPhoto";
 import { catalogDisplayName, catalogDescription, defaultVisitDuration } from "@/lib/catalogLocations";
-import { catalogLocalizedCityLabel, citiesMatchingTranslation } from "@/lib/catalogLocalization";
+import { catalogLocalizedCityLabel, catalogLocalizedMeta, citiesMatchingTranslation } from "@/lib/catalogLocalization";
 import {
   LOCATION_CATEGORIES,
   type CatalogLocation,
   type LocationCategory,
 } from "@/types/tripLocationsCatalog";
 import { showToast } from "@/lib/toast";
-import { api, ApiError } from "@/lib/apiClient";
+import { api } from "@/lib/apiClient";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { cn } from "@/lib/utils";
 import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { useTripsStore } from "@/store/tripsStore";
@@ -68,12 +69,6 @@ function mapsUrl(coords: [number, number]): string {
     ll: `${coords[1]},${coords[0]}`,
     z: "14",
   }).toString()}`;
-}
-
-function routePointLimitFromError(error: unknown): number | null {
-  if (!(error instanceof ApiError) || error.body?.code !== "ROUTE_POINT_LIMIT") return null;
-  const value = Number(error.body?.maxRoutePoints ?? 5);
-  return Number.isFinite(value) && value > 0 ? value : 5;
 }
 
 function LocationImage({
@@ -374,7 +369,8 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       setRoutePoints(
         tripId,
         places.map((p) => {
-          const cachedDuration = placeCacheRef.current.get(p.id)?.duration?.trim();
+          const cachedPlace = placeCacheRef.current.get(p.id);
+          const cachedDuration = cachedPlace && catalogLocalizedMeta(cachedPlace, "duration", locale);
           const existingDuration = trip?.routePoints.find((point) => point.id === p.id)?.estimatedTime?.trim();
           return {
             id: p.id,
@@ -649,12 +645,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       } catch (error) {
         skipServerSyncRef.current = false;
         applyRoutePoints(previousIds);
-        const maxRoutePoints = routePointLimitFromError(error);
-        showToast.error(
-          maxRoutePoints
-            ? t("tripWorkspace.locations.freeRoutePointLimit", { max: maxRoutePoints })
-            : t("tripWorkspace.locations.saveError")
-        );
+        showToast.error(routeSaveErrorText(error, t, "tripWorkspace.locations.saveError"));
         void refetch();
       } finally {
         setSavingRoute(false);
@@ -831,7 +822,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
             : null;
           const durationLabel = place.durationKey && place.duration
             ? t(place.durationKey, place.duration)
-            : place.duration?.trim() || defaultVisitDuration(locale);
+            : catalogLocalizedMeta(place, "duration", locale) || defaultVisitDuration(locale);
 
           return (
             <article
@@ -1067,7 +1058,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
                   <span>
                     {detailPlace.durationKey && detailPlace.duration
                       ? t(detailPlace.durationKey, detailPlace.duration)
-                      : detailPlace.duration?.trim() || defaultVisitDuration(locale)}
+                      : catalogLocalizedMeta(detailPlace, "duration", locale) || defaultVisitDuration(locale)}
                   </span>
                 </div>
               </div>

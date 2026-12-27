@@ -1,5 +1,8 @@
 import type { DbClient } from "../db.js";
 
+/** `budget_expenses.source` of a cost whose payer has deleted the account; `paid_by` then names the organizer. */
+export const FORMER_MEMBER_SOURCE = "former-member";
+
 export type BudgetSplitPolicy = "equal" | "exact" | "percentage" | "individual";
 
 export type BudgetParticipant = {

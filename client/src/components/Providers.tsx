@@ -19,7 +19,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <SessionProvider>
+    // authStore restores the session. Another request from here would bring the
+    // cookies of the previous session after a sign-in or a sign-out.
+    <SessionProvider session={null}>
       <QueryProvider>
         <ThemeProvider>
           <ErrorBoundary>

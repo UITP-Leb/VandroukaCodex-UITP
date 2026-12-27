@@ -157,7 +157,7 @@ profileRouter.patch("/", async (req: AuthedRequest, res) => {
   const emailSpecified = Boolean(d.profile && Object.prototype.hasOwnProperty.call(d.profile, "email"));
   let nextEmail: string | null = null;
   if (emailSpecified) {
-    const parsedEmail = z.string().trim().email().safeParse(d.profile?.email);
+    const parsedEmail = z.string().trim().email().max(254).safeParse(d.profile?.email);
     if (!parsedEmail.success) {
       return res.status(400).json({ error: "Введите корректный email", code: "INVALID_EMAIL" });
     }

@@ -9,6 +9,8 @@ import styles from "./DatesStep.module.scss";
 interface DatesStepProps {
   travelDates: TravelDates;
   onTravelDatesChange: (dates: TravelDates) => void;
+  /** Why the wizard returned to the dates; shown instead of the hint. */
+  notice?: string;
 }
 
 type DragTarget = "start" | "end";
@@ -78,6 +80,7 @@ function isValidRange(start: Date | null, end: Date | null): boolean {
 export function DatesStep({
   travelDates,
   onTravelDatesChange,
+  notice,
 }: DatesStepProps) {
   const { t, i18n } = useTranslation();
   const today = useMemo(() => startOfDay(new Date()), []);
@@ -86,7 +89,7 @@ export function DatesStep({
   const departure = departureIso ? fromISO(departureIso) : null;
   const returnD = returnIso ? fromISO(returnIso) : null;
   const [visibleMonth, setVisibleMonth] = useState(() => {
-    const base = departure ?? today;
+    const base = departure && departure > today ? departure : today;
     return { year: base.getFullYear(), month: base.getMonth() };
   });
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null);
@@ -203,7 +206,7 @@ export function DatesStep({
       <h1 className={styles.title}>{t("onboarding.datesTitle")}</h1>
       <div className={styles.calendarCard}>
         <div className={styles.helperRow}>
-          <span className={styles.helperText}>{helperText}</span>
+          <span className={styles.helperText} role={notice ? "alert" : undefined}>{notice ?? helperText}</span>
         </div>
 
         <div className={styles.monthNav}>
