@@ -57,13 +57,12 @@ export function FaqContent() {
         <p className={styles.heroSubtitle}>{cmsPage?.subtitle || t("faqPage.subtitle")}</p>
       </div>
 
-      {nonFaqBlocks.length > 0 ? (
-        <CmsPageBlocks blocks={nonFaqBlocks} />
-      ) : hasCmsBody(cmsPage) && (
+      {hasCmsBody(cmsPage) && (
         <div className={styles.prose}>
           <CmsRichText value={cmsPage?.body} />
         </div>
       )}
+      <CmsPageBlocks blocks={nonFaqBlocks} />
 
       <div className={styles.faqCategoryNav}>
         {["all", ...categories].map((cat) => (

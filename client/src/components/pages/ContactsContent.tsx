@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
 import { BadgeInfo, Building2, Clock, Mail, MapPin, MessageSquare, Phone } from "lucide-react";
-import { useCmsPage, hasCmsBody, hasCmsBlocks } from "@/lib/useCmsPage";
+import { useCmsPage, hasCmsBody } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 import styles from "./PublicPage.module.scss";
@@ -89,13 +89,12 @@ export function ContactsContent() {
         <p className={styles.heroSubtitle}>{cmsPage?.subtitle || t("contacts.subtitle")}</p>
       </div>
 
-      {hasCmsBlocks(cmsPage) ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : hasCmsBody(cmsPage) && (
+      {hasCmsBody(cmsPage) && (
         <div className={styles.prose}>
           <CmsRichText value={cmsPage?.body} />
         </div>
       )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
 
       <div className={styles.contactGrid}>
         <div className={styles.contactInfo}>

@@ -21,17 +21,22 @@ const report = await importBelarusByCatalog({
   maxAutoUpdates: positiveIntFlag("--max-auto-updates"),
   maxAutoCreates: positiveIntFlag("--max-auto-creates"),
   allowLargeChange: flag("--allow-large-change"),
+  requireNoReview: flag("--require-no-review"),
 });
 
 console.log(JSON.stringify(report, null, 2));
 console.log(
   `[belarus-by] ${report.mode}: matched=${report.matched}, unchanged=${report.unchanged}, ` +
-  `safe-updates=${report.plannedUpdates}, safe-creates=${report.plannedCreates}, needs-review=${report.needsReview.length}`,
+  `safe-updates=${report.plannedUpdates}, safe-creates=${report.plannedCreates}, needs-review=${report.needsReview.length}, ` +
+  `kept-by-editor=${report.keptByEditor.length}`,
 );
 if (report.safety.blocked) {
   console.error(`[belarus-by] SAFETY BLOCK: ${report.safety.reasons.join("; ")}`);
   process.exitCode = 2;
 } else if (report.needsReview.length) {
   console.warn(`[belarus-by] needs review: ${report.needsReview.length}`);
-  if (flag("--require-no-review")) process.exitCode = 3;
+  if (flag("--require-no-review")) {
+    if (apply) console.error("[belarus-by] nothing was written: --require-no-review stops the import until every entry is resolved");
+    process.exitCode = 3;
+  }
 }

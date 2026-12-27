@@ -6,6 +6,7 @@ import { X, Download, Copy, Check } from "lucide-react";
 import { requestInviteShareLink, requestReadonlyShareLink } from "../lib/pdfExport";
 import { showToast } from "../lib/toast";
 import { useTranslation } from "react-i18next";
+import { useOverlayClick } from "../hooks/useAccessibleOverlay";
 import styles from "./QRModal.module.scss";
 
 interface QRModalProps {
@@ -23,6 +24,7 @@ export function QRModal({ isOpen, onClose, tripId, tripName, mode = "invite" }: 
   const [generated, setGenerated] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
   const [loadError, setLoadError] = useState(false);
+  const overlayClick = useOverlayClick(onClose);
 
   useEffect(() => {
     if (!isOpen) {
@@ -99,7 +101,7 @@ export function QRModal({ isOpen, onClose, tripId, tripName, mode = "invite" }: 
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className={styles.overlay}
-          onClick={onClose}
+          {...overlayClick}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 12 }}

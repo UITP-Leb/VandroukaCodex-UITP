@@ -19,7 +19,13 @@ function loadEnvFile(path: string) {
 
 loadEnvFile(".env.local");
 
-const date = "2026-07-20";
+if (!process.env.YANDEX_RASP_API_KEY?.trim()) {
+  console.log("SKIPPED: YANDEX_RASP_API_KEY is not set, nothing was checked");
+  process.exit(2);
+}
+
+// A date in the past has no schedules, and a broken search would look like a correct answer.
+const date = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
 const mapsKey = process.env.NEXT_PUBLIC_YANDEX_MAPS_API_KEY?.trim() ?? "";
 const raspKey = process.env.YANDEX_RASP_API_KEY?.trim() ?? "";
 const cityTransitAvailable = Boolean(mapsKey && mapsKey !== raspKey);
@@ -36,6 +42,8 @@ const route: TransitRoute = {
 
 if (!cityTransitAvailable) {
   route.warnings?.push("SKIPPED city transit: NEXT_PUBLIC_YANDEX_MAPS_API_KEY missing or equals YANDEX_RASP_API_KEY");
+} else {
+  route.warnings?.push("SKIPPED city transit: only the map in the browser asks for it, this script checks the train");
 }
 
 try {
@@ -78,4 +86,8 @@ writeFileSync(resolve(artifactsDir, "door-to-door.json"), JSON.stringify({ date,
 console.log(`${route.status.toUpperCase()} door-to-door: ${route.segments.map((segment) => `${segment.mode}:${segment.routeName ?? segment.routeNumber ?? segment.source}`).join(" -> ") || "no-segments"}`);
 console.log(`Artifacts: ${artifactsDir}`);
 
+for (const warning of route.warnings ?? []) console.log(`  ${warning}`);
+
 if (route.status === "unavailable") process.exit(1);
+// The city legs were not checked: that is neither a success nor a failure.
+if (route.status === "skipped") process.exit(2);

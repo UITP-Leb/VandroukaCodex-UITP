@@ -66,3 +66,87 @@ test("an article keeps its language versions, and broken JSON is not saved", asy
     await page.request.delete(`/api/blog-posts/${doc.id}`, { headers });
   }
 });
+
+/** A field of the editor of the data manager, whose name is a text beside it. */
+const editorField = (page, label) => page.getByRole("dialog").locator(".vandrouka-editor-field").filter({ has: page.getByText(label, { exact: true }) });
+
+/** Answers the requests that change a place; the list is read from the server. */
+async function answerCatalogSaves(page, answer) {
+  const sent = [];
+  await page.route(/\/api\/admin\/content\/catalog/, async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") return route.fallback();
+    const kind = `${request.method()} ${/\/photo$/.test(new URL(request.url()).pathname) ? "photo" : "card"}`;
+    sent.push(kind);
+    const { status = 200, json } = answer(kind, sent);
+    await route.fulfill({ status, json });
+  });
+  return sent;
+}
+
+test("a place is published in one save together with the photo chosen for it", async ({ page }) => {
+  // The server publishes a place only when its photo is stored.
+  const sent = await answerCatalogSaves(page, (kind, before) =>
+    kind === "PATCH card" && !before.includes("POST photo")
+      ? { status: 400, json: { error: "Перед публикацией выберите фотографию" } }
+      : { json: { ok: true, row: { id: "qa-poi-draft-hidden" } } });
+  await page.goto("/admin/data?resource=catalog", { waitUntil: "domcontentloaded" });
+  const search = page.getByRole("searchbox");
+  await search.fill("QA Draft hidden");
+  await page.getByRole("button", { name: "Найти" }).click();
+  await page.getByRole("article", { name: "Редактировать: QA Draft hidden" }).click();
+  const editor = page.getByRole("dialog", { name: "Редактирование записи" });
+  await editor.locator('input[type="file"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PIXEL });
+  await editorField(page, "Статус публикации").locator("select").selectOption("published");
+  await editor.getByRole("button", { name: "Сохранить изменения" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Место сохранено. Фото загружено." })).toBeVisible();
+  expect(sent).toEqual(["POST photo", "PATCH card"]);
+});
+
+test("a second attempt to save a new place changes its draft and creates no other", async ({ page }) => {
+  const sent = await answerCatalogSaves(page, (kind) => kind === "POST card"
+    ? { status: 201, json: { ok: true, row: { id: "qa-poi-new-draft" } } }
+    : { status: 400, json: { error: "Название BE: не длиннее 200 символов" } });
+  await page.goto("/admin/data?resource=catalog", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Добавить место" }).click();
+  await editorField(page, "Название (основное)").locator("input").fill("QA новое место");
+  await page.getByRole("button", { name: "Сохранить черновик" }).click();
+  const refusal = page.getByRole("alert").filter({ hasText: "Название BE" });
+  await expect(refusal).toBeVisible();
+  await page.getByRole("button", { name: "Сохранить изменения" }).click();
+  await expect.poll(() => sent).toEqual(["POST card", "PATCH card", "PATCH card"]);
+  await expect(editorField(page, "Название (основное)").locator("input")).toHaveValue("QA новое место");
+});
+
+test("a text typed while a picture uploads stays in the form, and a closed form stays closed", async ({ page }) => {
+  let finishUpload;
+  await page.route("**/api/admin/content/media-upload", async (route) => {
+    await new Promise((resolve) => { finishUpload = resolve; });
+    await route.fulfill({ json: { ok: true, url: "/uploads/cms/example.webp" } });
+  });
+  await page.goto("/admin/data?resource=news", { waitUntil: "domcontentloaded" });
+  const image = editorField(page, "Изображение");
+  const title = editorField(page, "Заголовок").locator("input");
+  const writeDuringUpload = async () => {
+    await page.getByRole("button", { name: "Добавить новость" }).click();
+    await image.locator('input[type="file"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PIXEL });
+    finishUpload = undefined;
+    await image.getByRole("button", { name: "Загрузить", exact: true }).click();
+    await expect.poll(() => Boolean(finishUpload)).toBe(true);
+    await title.fill("Набрано во время загрузки");
+  };
+  await writeDuringUpload();
+  finishUpload();
+  await expect(image.locator('input:not([type="file"])')).toHaveValue("/uploads/cms/example.webp");
+  await expect(title).toHaveValue("Набрано во время загрузки");
+  await page.getByRole("button", { name: "Отмена", exact: true }).click();
+
+  await writeDuringUpload();
+  await page.getByRole("button", { name: "Отмена", exact: true }).click();
+  const answered = page.waitForResponse("**/api/admin/content/media-upload");
+  finishUpload();
+  await answered;
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

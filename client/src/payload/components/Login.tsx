@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { adminLoginTarget } from "../lib/adminLoginRedirect";
 import { AdminToast, useAdminToast } from "./AdminToast";
 
 export default function Login() {
@@ -15,7 +16,7 @@ export default function Login() {
     fetch("/api/admin-users/me", { credentials: "include" })
       .then((response) => response.json())
       .then((data) => {
-        if (data?.user) window.location.replace("/admin");
+        if (data?.user) window.location.replace(adminLoginTarget(window.location.search));
       })
       .catch(() => undefined);
   }, []);
@@ -35,7 +36,7 @@ export default function Login() {
         const data = await response.json().catch(() => ({}));
         throw new Error(String(data?.errors?.[0]?.message ?? data?.message ?? "Не удалось войти"));
       }
-      window.location.assign("/admin");
+      window.location.assign(adminLoginTarget(window.location.search));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Не удалось войти");
     } finally {

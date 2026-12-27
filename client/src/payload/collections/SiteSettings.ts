@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canManageContent } from "./contentAccess";
 import { ROLE_SETS, roleAllowed } from "@/admin/rolePolicy";
@@ -190,7 +191,7 @@ export const SiteSettings: CollectionConfig = {
         ];
         const missing = required.filter(([key]) => !String(merged[key] ?? "").trim()).map(([, label]) => label);
         if (missing.length > 0) {
-          throw new Error(`Перед публикацией настроек заполните: ${missing.join(", ")}`);
+          throw editorError(`Перед публикацией настроек заполните: ${missing.join(", ")}`);
         }
         return data;
       },

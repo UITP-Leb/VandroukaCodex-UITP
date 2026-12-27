@@ -1,12 +1,19 @@
 import {
   cityFromAddress,
   decodeHtmlEntities,
+  discoverBelarusTravelLandmarks,
+  entryFeeFromPriceDetails,
   extractPrice,
+  failedPagesProblem,
   hasBelarusTravelReuseNotice,
   geocodeBelarusTravelCard,
+  maxFailedPercent,
+  mentionsLodging,
   parseBelarusTravelLandmark,
   regionFromAddress,
+  type BelarusTravelCard,
 } from "../src/catalog/belarusTravel.js";
+import { PRICE_TEXTS } from "./samplePriceTexts.js";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -49,6 +56,9 @@ const free = extractPrice("<h2>Стоимость</h2><p>Вход свободн
 assert(free.entryFee === 0, "free price parsing failed");
 const historical = extractPrice("<p>В 1899 году был приобретён колокол стоимостью 635 руб. серебром.</p>");
 assert(historical.entryFee === null, "historical price must not become current admission price");
+for (const [text, entryFee] of PRICE_TEXTS) {
+  assert(entryFeeFromPriceDetails(text) === entryFee, `admission fee of "${text}": ${entryFeeFromPriceDetails(text)}, expected ${entryFee}`);
+}
 const range = extractPrice("<p>Цена разового посещения музея составляет от 5 до 10 рублей.</p>");
 assert(range.entryFee === 5, "price range minimum parsing failed");
 const routePrice = extractPrice("<p>Ориентировочная стоимость на группу 6 человек: 480,00 бел. руб.</p>");
@@ -113,6 +123,38 @@ const sport = parseBelarusTravelLandmark(
   "https://ru.belarus.travel/landmarks/fok-texas",
 );
 assert(sport.category === "entertainment", `sport rubric must map to entertainment: ${sport.category}`);
+
+// Short Cyrillic words and labels end where the word ends.
+const titled = (title: string, text = "На территории замка работает музейная экспозиция") => parseBelarusTravelLandmark(
+  fixture.replaceAll("Исторический центр «Мозырский замок»", title).replace("На территории замка работает музейная экспозиция", text),
+  "https://ru.belarus.travel/landmarks/titled",
+);
+for (const [title, category] of [
+  ["Бар «Огонёк»", "food"], ["ФОК «Старт»", "entertainment"], ["Лес у деревни Проба", "nature"],
+  ["Дворец Радзивилла Барбары", "culture"], ["Лестница в парк", "culture"],
+] as const) assert(titled(title).category === category, `category of "${title}": ${titled(title).category}`);
+assert(titled("Костёл", "За костёлом начинается лес, на первом этаже был бар, рядом").category === "culture", "a word of the text must not set the category");
+const prose = "Вход в замок украшен гербом рода, а сайт раскопок на р. Припять открыт для гостей круглый год без перерыва на обед.";
+const withServiceLines = parseBelarusTravelLandmark(
+  fixture.replace("<h2>Стоимость</h2>", [
+    "Адрес: Гомельская область, г. Мозырь, ул. Гора Комунаров, 8, вход со двора",
+    "Телефон +375 236 25 82 47, звоните заранее, чтобы договориться о визите",
+    "Стоимость посещения для групп: по предварительной договорённости с музеем",
+    "Музей открыт для посетителей вт, ср, чт и в другие дни по предварительной записи",
+    prose,
+  ].map((line) => `<p>${line}</p>`).join("") + "<h2>Стоимость</h2>"),
+  "https://ru.belarus.travel/landmarks/service-lines",
+);
+assert(withServiceLines.description.includes(prose), `a sentence was taken for a contact line: ${withServiceLines.description}`);
+for (const line of ["Адрес:", "Телефон +375", "Стоимость посещения", "вт, ср, чт"]) {
+  assert(!withServiceLines.description.includes(line), `"${line}" leaked into description`);
+}
+
+// The kind comes from the title and the tags; a hotel next to a castle is only mentioned for a check.
+const castleWithHotel = titled("Любчанский замок", "Рядом с замком есть гостиница, а на территории замка работает музейная экспозиция");
+assert(castleWithHotel.objectKind === "attraction" && mentionsLodging(castleWithHotel), "a castle with a hotel next to it is an attraction");
+assert(!mentionsLodging(card) && !mentionsLodging(lodging), "nothing to check");
+assert(titled("Braslaw Lakes Hotel").objectKind === "lodging", "a hotel with a Latin name is lodging");
 
 const culturalRoute = parseBelarusTravelLandmark(
   fixture.replace('<a href="/rubrics/museums">Музеи</a>', '<a href="/rubrics/cultural">Культура</a>')
@@ -292,6 +334,95 @@ const titleLocalityRejected = await geocodeBelarusTravelCard(titleLocalityGuardC
 assert(titleLocalityRejected.latitude === null && titleLocalityRejected.longitude === null, "title locality mismatch must reject a wrong same-name POI in another locality");
 globalThis.fetch = originalFetch;
 
+// An address without a house leads to the place itself or to nothing, never to the centre of its town.
+const withoutHouse = (title: string, address = "Гродненская область, г. Слоним") => parseBelarusTravelLandmark(
+  fixture.replaceAll("Исторический центр «Мозырский замок»", title)
+    .replace("Гомельская область, Мозырский район, г.Мозырь, ул.Гора Комунаров, д.8", address)
+    .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, ""),
+  "https://ru.belarus.travel/landmarks/without-house",
+);
+const slonim = { country_code: "by", city: "Слоним", state: "Гродненская область", county: "Слонимский район" };
+const slonimRows = [
+  { ...slonim, lat: 53.0869, lon: 25.3163, name: "Слоним", formatted: "Слоним, Слонимский район, Гродненская область, Беларусь", result_type: "city" },
+  { ...slonim, lat: 53.0925, lon: 25.317, name: "Костёл Святого Андрея", formatted: "Костёл Святого Андрея, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
+  { ...slonim, lat: 53.0901, lon: 25.3207, name: "Слонимский районный краеведческий музей", formatted: "Слонимский районный краеведческий музей, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
+  { ...slonim, lat: 53.0911, lon: 25.3188, street: "улица Оперная", formatted: "улица Оперная, Слоним, Гродненская область, Беларусь", result_type: "street" },
+  { ...slonim, lat: 53.0881, lon: 25.3122, name: "Парковая улица", street: "Парковая улица", formatted: "Парковая улица, Слоним, Гродненская область, Беларусь", result_type: "street" },
+  { ...slonim, lat: 53.0871, lon: 25.3111, name: "Братская могила", formatted: "Братская могила, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
+];
+const originalSetTimeout = globalThis.setTimeout;
+const pointOf = async (found: BelarusTravelCard, provider: "geoapify" | "nominatim") => {
+  // The pause between two requests is for the real service.
+  globalThis.setTimeout = ((run: () => void, ms = 0) => originalSetTimeout(run, ms > 5_000 ? ms : 0)) as typeof setTimeout;
+  globalThis.fetch = (async () => {
+    return Response.json(provider === "geoapify" ? { results: slonimRows } : slonimRows.map((row) => ({
+      lat: String(row.lat), lon: String(row.lon), name: (row as { name?: string }).name, display_name: row.formatted,
+      type: row.result_type === "city" ? "administrative" : row.result_type, addresstype: row.result_type,
+      address: { city: row.city, state: row.state, county: row.county, ...("street" in row ? { road: row.street } : {}) },
+    })));
+  }) as typeof fetch;
+  try {
+    const result = await geocodeBelarusTravelCard(found, { provider, apiKey: "test-key", geoapifyBaseUrl: "https://api.geoapify.test", baseUrl: "https://nominatim.test" });
+    return result.latitude == null ? null : [result.latitude, result.longitude];
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.fetch = originalFetch;
+  }
+};
+for (const provider of ["geoapify", "nominatim"] as const) {
+  for (const [title, address, expected] of [
+    ["Костёл Святого Андрея", undefined, [53.0925, 25.317]],
+    ["Слонимский краеведческий музей", undefined, [53.0901, 25.3207]],
+    ["Синагога", undefined, null],
+    ["Костёл Непорочного Зачатия", undefined, null],
+    ["Канал Огинского в Слониме", undefined, null],
+    ["Слонимская ГЭС", undefined, null],
+    ["Парк в Слониме", undefined, null],
+    ["Музей Янки Купалы", "Гродненская область, г. Слоним, ул. Янки Купалы", null],
+    ["Старая мельница", "Гродненская область, г. Слоним, ул. Гродненская", null],
+    ["Братская могила советских воинов", undefined, null],
+    ["Город Слоним", undefined, [53.0869, 25.3163]],
+    ["Старый дом", "Гродненская область, г. Слоним, ул. Оперная", [53.0911, 25.3188]],
+  ] as const) {
+    const found = await pointOf(withoutHouse(title, address), provider);
+    assert(JSON.stringify(found) === JSON.stringify(expected), `${provider}: point of "${title}" is ${JSON.stringify(found)}`);
+  }
+  const located = await pointOf({ ...withoutHouse("Канал Огинского"), latitude: 53.1, longitude: 25.3, city: null }, provider);
+  assert(JSON.stringify(located) === "[53.1,25.3]", `${provider}: a point of the source stays: ${JSON.stringify(located)}`);
+}
+
+// Parts taken by offset and limit cover the whole source once, whatever the order of its sitemaps is.
+const sitemapPages = ["m", "z", "b", "x", "a", "k", "c", "y", "d", "l"].flatMap((letter) => [`${letter}2`, `${letter}1`]);
+const crawledPages = ["w9", "a9", "e9"];
+const site = "https://travel.test";
+const xmlOf = (tag: string, urls: string[]) => `<${tag}>${urls.map((url) => `<url><loc>${url}</loc></url>`).join("")}</${tag}>`;
+const pages: Record<string, string> = {
+  "/robots.txt": `User-agent: *\nSitemap: ${site}/sitemap.xml`,
+  "/sitemap.xml": xmlOf("sitemapindex", [`${site}/sitemap-2.xml`, `${site}/sitemap-1.xml`]),
+  "/sitemap-1.xml": xmlOf("urlset", sitemapPages.slice(0, 8).map((slug) => `${site}/landmarks/${slug}`)),
+  "/sitemap-2.xml": xmlOf("urlset", sitemapPages.slice(8).map((slug) => `${site}/landmarks/${slug}`)),
+  "/": crawledPages.map((slug) => `<a href="/landmarks/${slug}">${slug}</a>`).join(""),
+};
+globalThis.setTimeout = ((run: () => void, ms = 0) => originalSetTimeout(run, ms > 5_000 ? ms : 0)) as typeof setTimeout;
+globalThis.fetch = (async (input) => {
+  const text = pages[new URL(String(input)).pathname];
+  return new Response(text ?? "", { status: text == null ? 404 : 200 });
+}) as typeof fetch;
+const partOf = async (offset: number, limit: number) =>
+  (await discoverBelarusTravelLandmarks({ baseUrl: site, limit: offset + limit })).urls.slice(offset, offset + limit).map((url) => url.split("/").at(-1)!);
+const collected = [...await partOf(0, 5), ...await partOf(5, 14), ...await partOf(19, 4)];
+globalThis.setTimeout = originalSetTimeout;
+globalThis.fetch = originalFetch;
+assert(
+  JSON.stringify(collected) === JSON.stringify([...sitemapPages.sort(), ...crawledPages]),
+  `parts by offset must neither repeat nor skip a page: ${collected.join(" ")}`,
+);
+
+assert(failedPagesProblem(100, 10, 10) === null, "failed pages within the limit");
+assert(failedPagesProblem(15, 12, 10)?.includes("12 of 15"), "too many failed pages");
+assert(failedPagesProblem(3, 3, 100) !== null, "a run without a single page is never complete");
+assert(maxFailedPercent([]) === 10 && maxFailedPercent(["--max-failed=25"]) === 25 && maxFailedPercent(["--max-failed=x"]) === 10, "failed share option");
+
 const placeholderImage = parseBelarusTravelLandmark(
   fixture.replace('<meta property="og:image" content="/media/mozyr.jpg">', '<meta property="og:image" content="https://cdn.belarus.travel/Files/">'),
   "https://ru.belarus.travel/landmarks/image-placeholder-test",
@@ -302,6 +433,7 @@ console.log("PASS Geoapify clean structured address fallback + short-circuit");
 console.log("PASS Geoapify named POI fallback");
 console.log("PASS semantic address dedupe and narrative locality recovery");
 console.log("PASS title-locality mismatch guard");
+console.log("PASS no settlement centre as the point of a place");
 console.log("PASS invalid CDN image placeholder rejection");
 console.log("13/13 Belarus.travel parser checks passed");
 

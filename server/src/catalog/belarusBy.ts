@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { query, withTransaction, type DbClient } from "../db.js";
-import { isBelarusCoordinate, normalizeCatalogThemeTags, normalizeProtectedAreaTags } from "./contracts.js";
+import { query, runInTransaction, withTransaction, type DbClient } from "../db.js";
+import { isBelarusCoordinate, isEditorDecision, normalizeCatalogThemeTags, normalizeProtectedAreaTags } from "./contracts.js";
 import { BELARUS_BY_CATALOG_REGISTRY, type BelarusByCatalogEntry } from "./belarusByRegistry.js";
 
 export type BelarusByImportOptions = {
@@ -10,6 +10,8 @@ export type BelarusByImportOptions = {
   maxAutoUpdates?: number;
   maxAutoCreates?: number;
   allowLargeChange?: boolean;
+  /** Write nothing while an entry of the registry needs a decision of a person. */
+  requireNoReview?: boolean;
 };
 
 type MatchConfidence = "reviewed-id" | "exact-name" | "exact-alias" | "exact-city";
@@ -43,6 +45,8 @@ export type BelarusByImportReport = {
   sourcesPlanned: number;
   sourcesUpserted: number;
   needsReview: ReviewItem[];
+  /** Points and addresses set by an editor that differ from the registry. The import leaves them. */
+  keptByEditor: Array<{ key: string; catalogId: string }>;
   sourceChecks: Array<{ url: string; checked: boolean; ok?: boolean; status?: number; hash?: string; error?: string }>;
   changes: ReportChange[];
   safety: {
@@ -81,6 +85,10 @@ type ExistingRow = {
   content_status: string;
   is_active: boolean;
   source_reference: string | null;
+  geocoding_source: string | null;
+  last_verified_at: Date | string | null;
+  moderated_at: Date | string | null;
+  moderated_by: string | null;
 };
 
 type SourceCheck = { ok: boolean; status?: number; hash?: string; fetchedAt?: Date; error?: string };
@@ -110,9 +118,19 @@ type PlannedCreate = {
   protectedTags: string[];
 };
 
-const SNAPSHOT_COLUMNS = `id,name,name_ru,name_en,description,description_ru,city,region,address,category,source_category,source_tags,
+/** The state of a row that the change history keeps before and after an import. */
+export const SNAPSHOT_COLUMNS = `id,name,name_ru,name_en,description,description_ru,city,region,address,category,source_category,source_tags,
   theme_tags,aliases,protected_area_tags,unesco_status,alesya_enabled,taxonomy_verified_at,catalog_version,
-  rag_status,rag_indexed_at,lat,lng,content_status,is_active,source_reference`;
+  rag_status,rag_indexed_at,lat,lng,content_status,is_active,source_reference,
+  geocoding_source,last_verified_at,moderated_at,moderated_by`;
+/**
+ * Every column that an import may change in an existing row; the rollback returns exactly these.
+ * The two rag_* columns are missing on purpose: each run of the index writes them.
+ */
+export const IMPORTED_COLUMNS = [
+  "theme_tags", "aliases", "protected_area_tags", "unesco_status", "alesya_enabled", "taxonomy_verified_at", "catalog_version",
+  "city", "region", "lat", "lng", "address", "description", "description_ru", "geocoding_source", "last_verified_at",
+] as const;
 const MAX_COORDINATE_MATCH_DISTANCE_KM = 25;
 const STRICT_NEARBY_CREATE_GUARD_KM = 1;
 
@@ -367,16 +385,12 @@ async function insertSourceIfMissing(
        catalog_id, source_name, source_url, source_type, fetched_at, verified_at,
        content_hash, is_primary, metadata_json, import_run_id, updated_at
      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,now())
+     -- A known source keeps its name, type, dates and run. It only gets the mark of the registry,
+     -- by which the release finds the card.
      ON CONFLICT (catalog_id, source_url) DO UPDATE SET
-       source_name=EXCLUDED.source_name,
-       source_type=EXCLUDED.source_type,
-       fetched_at=COALESCE(EXCLUDED.fetched_at, existing.fetched_at),
-       verified_at=COALESCE(EXCLUDED.verified_at, existing.verified_at),
-       content_hash=COALESCE(EXCLUDED.content_hash, existing.content_hash),
-       is_primary=EXCLUDED.is_primary,
-       metadata_json=COALESCE(existing.metadata_json,'{}'::jsonb) || EXCLUDED.metadata_json,
-       import_run_id=EXCLUDED.import_run_id,
-       updated_at=now()`,
+       metadata_json=COALESCE(existing.metadata_json,'{}'::jsonb)
+         || jsonb_build_object('sourceRegistry',EXCLUDED.metadata_json->'sourceRegistry','registryKey',EXCLUDED.metadata_json->'registryKey')
+     WHERE existing.metadata_json->'sourceRegistry' IS DISTINCT FROM EXCLUDED.metadata_json->'sourceRegistry'`,
     [
       catalogId,
       source.name,
@@ -433,18 +447,32 @@ function canCreateDraft(entry: BelarusByCatalogEntry): string | null {
 }
 
 export async function importBelarusByCatalog(options: BelarusByImportOptions = {}): Promise<BelarusByImportReport> {
+  const registry = BELARUS_BY_CATALOG_REGISTRY.slice(0, Math.max(1, options.limit ?? BELARUS_BY_CATALOG_REGISTRY.length));
+  const checks = new Map<string, SourceCheck>();
+  if (options.fetchSources !== false) {
+    for (const url of new Set(registry.flatMap((entry) => entry.sources.map((source) => source.url)))) checks.set(url, await checkSource(url));
+  }
+  if (options.dryRun !== false) return planAndWrite(options, registry, checks);
+  // Checking the sources takes minutes. The catalog is read only after it, and stays closed for other
+  // writers from the plan to the last change, so an edit made in the meantime is part of the plan.
+  return runInTransaction(async (client) => {
+    await client.query("LOCK TABLE public.location_catalog IN SHARE ROW EXCLUSIVE MODE");
+    return planAndWrite(options, registry, checks);
+  });
+}
+
+async function planAndWrite(
+  options: BelarusByImportOptions,
+  registry: BelarusByCatalogEntry[],
+  checks: Map<string, SourceCheck>,
+): Promise<BelarusByImportReport> {
   const dryRun = options.dryRun !== false;
   const fetchSources = options.fetchSources !== false;
-  const registry = BELARUS_BY_CATALOG_REGISTRY.slice(0, Math.max(1, options.limit ?? BELARUS_BY_CATALOG_REGISTRY.length));
   const rows = await query<ExistingRow>(`SELECT ${SNAPSHOT_COLUMNS} FROM public.location_catalog`);
   const index = buildIndex(rows);
   const rowsById = new Map(rows.map((row) => [row.id, row] as const));
   const rowIds = new Set(rowsById.keys());
   const sourceUrls = [...new Set(registry.flatMap((entry) => entry.sources.map((source) => source.url)))];
-  const checks = new Map<string, SourceCheck>();
-  if (fetchSources) {
-    for (const url of sourceUrls) checks.set(url, await checkSource(url));
-  }
 
   const maxAutoUpdates = Math.max(1, options.maxAutoUpdates ?? Math.min(100, registry.length));
   const maxAutoCreates = Math.max(1, options.maxAutoCreates ?? Math.min(25, registry.length));
@@ -452,6 +480,7 @@ export async function importBelarusByCatalog(options: BelarusByImportOptions = {
   const plannedUpdates: PlannedUpdate[] = [];
   const plannedCreates: PlannedCreate[] = [];
   const needsReview: ReviewItem[] = [];
+  const keptByEditor: BelarusByImportReport["keptByEditor"] = [];
   const changes: ReportChange[] = [];
   let matched = 0;
   let unchanged = 0;
@@ -472,7 +501,7 @@ export async function importBelarusByCatalog(options: BelarusByImportOptions = {
       const protectedTags = normalizeProtectedAreaTags(unionStrings(row.protected_area_tags, entry.protectedAreaTags));
       const unescoStatus = entry.unescoStatus ?? row.unesco_status;
       const alesyaEnabled = entry.alesyaEnabled ?? row.alesya_enabled;
-      const repairGeography = match.confidence === "reviewed-id" &&
+      const geographyDiffers = match.confidence === "reviewed-id" &&
         Boolean(entry.city && entry.region && entry.coordinates) &&
         (
           normalizeName(row.city) !== normalizeName(entry.city) ||
@@ -483,6 +512,8 @@ export async function importBelarusByCatalog(options: BelarusByImportOptions = {
           haversineKm(Number(row.lat), Number(row.lng), entry.coordinates![0], entry.coordinates![1]) > 0.25 ||
           (entry.address != null && normalizeName(row.address) !== normalizeName(entry.address))
         );
+      const repairGeography = geographyDiffers && !isEditorDecision(row);
+      if (geographyDiffers && !repairGeography) keptByEditor.push({ key: entry.key, catalogId: row.id });
       const enrichAddress = Boolean(entry.address?.trim()) && !row.address?.trim();
       const enrichDescription = Boolean(entry.description?.trim()) && !row.description?.trim();
       const changed = !arraysEqual(themeTags, normalizeCatalogThemeTags(row.theme_tags)) ||
@@ -592,6 +623,7 @@ export async function importBelarusByCatalog(options: BelarusByImportOptions = {
     sourcesPlanned,
     sourcesUpserted: 0,
     needsReview,
+    keptByEditor,
     sourceChecks: sourceUrls.map((url) => {
       const check = checks.get(url);
       return check
@@ -606,6 +638,7 @@ export async function importBelarusByCatalog(options: BelarusByImportOptions = {
   if (blocked) {
     throw new Error(`Belarus.by import safety gate blocked all writes: ${safetyReasons.join("; ")}. Re-run dry-run and review the plan first.`);
   }
+  if (options.requireNoReview && needsReview.length) return report;
 
   const runId = randomUUID();
   report.runId = runId;

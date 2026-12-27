@@ -1,5 +1,6 @@
 import "../src/env.js";
 import { query, withTransaction } from "../src/db.js";
+import { editorDecisionSql, hiddenByEditorSql } from "../src/catalog/contracts.js";
 import { importCatalogPhotoFromUrl, probeCatalogPhotoFromUrl } from "../src/catalog/photos.js";
 import { resolvePublishablePagePhoto } from "../src/catalog/pagePhoto.js";
 import { V10_LODGING_REGISTRY, type V10LodgingEntry } from "../src/catalog/lodgingRegistry.js";
@@ -58,7 +59,9 @@ async function upsertDrafts(): Promise<void> {
            source_tags=EXCLUDED.source_tags,theme_tags=(SELECT ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(existing.theme_tags,ARRAY[]::text[]) || ARRAY['lodging']::text[]) x)),
            working_hours=EXCLUDED.working_hours,working_hours_source_url=EXCLUDED.working_hours_source_url,
            working_hours_verified_at=EXCLUDED.working_hours_verified_at,alesya_enabled=true,
-           rag_status='pending',rag_indexed_at=NULL`,
+           rag_status='pending',rag_indexed_at=NULL
+         -- A repeated run adds what is missing and leaves the cards that an editor has saved.
+         WHERE NOT ${editorDecisionSql("existing")}`,
         [
           entry.id,
           `catalog.${entry.id}.name`,
@@ -213,7 +216,7 @@ async function readiness(): Promise<Readiness[]> {
   );
 }
 
-async function publishReady(rows: Readiness[]): Promise<{ published: string[]; blocked: Array<{ id: string; missing: string[] }> }> {
+async function publishReady(rows: Readiness[]): Promise<{ published: string[]; hiddenByEditor: string[]; blocked: Array<{ id: string; missing: string[] }> }> {
   const readyIds = rows.filter((row) => row.ready).map((row) => row.id);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const blocked = V10_LODGING_REGISTRY
@@ -232,16 +235,21 @@ async function publishReady(rows: Readiness[]): Promise<{ published: string[]; b
       return { id: entry.id, missing };
     });
 
-  if (apply && readyIds.length) {
+  const hiddenByEditor = (await query<{ id: string }>(
+    `SELECT lc.id FROM public.location_catalog lc WHERE lc.id = ANY($1::text[]) AND ${hiddenByEditorSql("lc")} ORDER BY lc.id`,
+    [readyIds],
+  )).map((row) => row.id);
+  const published = readyIds.filter((id) => !hiddenByEditor.includes(id));
+  if (apply && published.length) {
     await query(
-      `UPDATE public.location_catalog
+      `UPDATE public.location_catalog AS lc
        SET content_status='published',is_active=true,last_verified_at=now(),moderated_at=now(),
            moderated_by='catalog:import:v10-lodging',rag_status='pending',rag_indexed_at=NULL
-       WHERE id = ANY($1::text[])`,
-      [readyIds],
+       WHERE id = ANY($1::text[]) AND NOT (${editorDecisionSql("lc")} AND content_status='published' AND is_active)`,
+      [published],
     );
   }
-  return { published: readyIds, blocked };
+  return { published, hiddenByEditor, blocked };
 }
 
 async function main(): Promise<void> {
@@ -275,6 +283,7 @@ async function main(): Promise<void> {
     total: V10_LODGING_REGISTRY.length,
     countsByRegion,
     published: release.published.length,
+    hiddenByEditor: release.hiddenByEditor,
     blocked: release.blocked,
     failedPhotos,
     photos,

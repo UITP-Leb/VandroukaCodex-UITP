@@ -1,8 +1,10 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
+import { assertAnswers, assertTestServer, targetUrl } from './target.js';
 
-const BACKEND = (__ENV.BACKEND_URL || 'http://localhost:4000').replace(/\/$/, '');
+const APP = targetUrl('APP_URL', __ENV.APP_URL);
+const BACKEND = targetUrl('BACKEND_URL', __ENV.BACKEND_URL);
 const USERS = Math.max(1, Number(__ENV.USERS || 50));
 
 const failures = new Rate('diagnostic_failures');
@@ -13,11 +15,12 @@ const siteContentLatency = new Trend('latency_site_content', true);
 const eventsLatency = new Trend('latency_cms_events', true);
 const catalogLatency = new Trend('latency_catalog', true);
 
+// The CMS lives in the Next.js application, the rest of the public API in Express.
 const endpoints = [
-  { name: 'health', path: '/api/health', trend: healthLatency },
-  { name: 'site_content', path: '/api/cms/site-content?locale=ru', trend: siteContentLatency },
-  { name: 'cms_events', path: '/api/cms/events', trend: eventsLatency },
-  { name: 'catalog', path: '/api/locations/catalog?limit=24', trend: catalogLatency },
+  { name: 'health', url: `${BACKEND}/api/health`, trend: healthLatency },
+  { name: 'site_content', url: `${APP}/api/cms/site-content?locale=ru`, trend: siteContentLatency },
+  { name: 'cms_events', url: `${APP}/api/cms/events`, trend: eventsLatency },
+  { name: 'catalog', url: `${BACKEND}/api/locations/catalog?limit=24`, trend: catalogLatency },
 ];
 
 export const options = {
@@ -53,20 +56,16 @@ function pick() {
 }
 
 export function setup() {
-  for (const ep of endpoints) {
-    const res = http.get(`${BACKEND}${ep.path}`, {
-      timeout: '10s',
-      tags: { endpoint: ep.name, phase: 'preflight' },
-    });
-    if (res.status < 200 || res.status >= 400) {
-      throw new Error(`Preflight failed for ${ep.name}: HTTP ${res.status}`);
-    }
+  const get = (url) => http.get(url, { timeout: '10s', tags: { phase: 'preflight' } });
+  for (const url of [`${APP}/remote-api/health`, `${BACKEND}/api/health`]) {
+    assertTestServer(url, get(url), __ENV.QA_LOAD_ALLOW_PROD);
   }
+  for (const ep of endpoints) assertAnswers(ep.url, get(ep.url));
 }
 
 export default function () {
   const ep = pick();
-  const res = http.get(`${BACKEND}${ep.path}`, {
+  const res = http.get(ep.url, {
     timeout: '10s',
     tags: { endpoint: ep.name },
   });
