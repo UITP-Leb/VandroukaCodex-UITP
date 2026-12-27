@@ -825,8 +825,10 @@ export async function discoverBelarusTravelLandmarks(options: {
   ]);
   const visitedSitemaps = new Set<string>();
 
+  // The order must not depend on the limit: a snapshot is collected in parts by offset and limit. So every
+  // sitemap is read first, and what only the crawl finds comes after it in the order in which it was found.
   const queue = [...sitemaps];
-  while (queue.length && landmarks.size < limit && visitedSitemaps.size < 40) {
+  while (queue.length && visitedSitemaps.size < 40) {
     const sitemapUrl = queue.shift()!;
     if (visitedSitemaps.has(sitemapUrl)) continue;
     visitedSitemaps.add(sitemapUrl);
@@ -840,12 +842,12 @@ export async function discoverBelarusTravelLandmarks(options: {
         if (/^\/landmarks\/[^/?#]+\/?$/i.test(url.pathname)) {
           url.search = ""; url.hash = "";
           landmarks.add(url.toString().replace(/\/$/, ""));
-          if (landmarks.size >= limit) break;
         } else if (/sitemap/i.test(url.pathname) && !visitedSitemaps.has(url.toString())) queue.push(url.toString());
       }
     } catch { /* fallback crawl below */ }
   }
-  const sitemapCount = landmarks.size;
+  const sitemapUrls = [...landmarks].sort();
+  const sitemapCount = sitemapUrls.length;
   options.onProgress?.(`Sitemap discovery: ${sitemapCount} landmark URLs`);
 
   if (landmarks.size < limit) {
@@ -869,9 +871,24 @@ export async function discoverBelarusTravelLandmarks(options: {
     }
   }
 
-  const sortedUrls = [...landmarks].sort();
-  const urls = Number.isFinite(limit) ? sortedUrls.slice(0, limit) : sortedUrls;
+  const ordered = [...sitemapUrls, ...[...landmarks].slice(sitemapCount)];
+  const urls = Number.isFinite(limit) ? ordered.slice(0, limit) : ordered;
   return { urls, robots, discovery: sitemapCount > 0 ? (urls.length > sitemapCount ? "mixed" : "sitemap") : "crawl" };
+}
+
+const DEFAULT_MAX_FAILED_PERCENT = 10;
+
+/** `--max-failed=<percent>` of a script. */
+export function maxFailedPercent(argv: string[]): number {
+  const value = Number(argv.find((arg) => arg.startsWith("--max-failed="))?.slice("--max-failed=".length) || NaN);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : DEFAULT_MAX_FAILED_PERCENT;
+}
+
+/** A page that failed has no card and is no part of the coverage, so the share of such pages has a limit of its own. */
+export function failedPagesProblem(total: number, failed: number, maxPercent: number): string | null {
+  if (total > 0 && failed >= total) return `none of ${total} pages could be read`;
+  const percent = total ? Math.round((failed / total) * 1000) / 10 : 0;
+  return percent > maxPercent ? `${failed} of ${total} pages failed: ${percent}% > allowed ${maxPercent}%` : null;
 }
 
 function normalizeAddressForQuery(value: string): string {

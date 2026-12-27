@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pool, query, queryOne } from "../src/db.js";
 import { importCatalogPhotoFromWebp } from "../src/catalog/photos.js";
-import { entryFeeFromPriceDetails, stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
+import { findBelarusTravelRow, type BelarusTravelRow } from "../src/catalog/belarusTravelMatch.js";
+import { entryFeeFromPriceDetails, failedPagesProblem, maxFailedPercent, stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
 
 type SnapshotStatus = "ready" | "needs-geocode" | "lodging" | "failed";
 type SnapshotItem = {
@@ -35,20 +36,10 @@ type SnapshotFile = {
   results: SnapshotItem[];
 };
 
-type ExistingRow = {
-  id: string;
-  name: string;
-  name_ru: string | null;
-  city: string | null;
-  lat: string;
-  lng: string;
-  source_url: string | null;
-  moderated_at: Date | string | null;
-};
-
 type Args = {
   input: string;
   minCoveragePercent: number;
+  maxFailedPercent: number;
   dryRun: boolean;
   requirePhoto: boolean;
 };
@@ -61,56 +52,10 @@ function parseArgs(argv: string[]): Args {
   return {
     input: path.resolve(process.cwd(), argValue(argv, "--input") ?? ".cache/belarus-travel-snapshot/places.json"),
     minCoveragePercent: Math.max(0, Math.min(100, Number(argValue(argv, "--min-coverage") ?? 75))),
+    maxFailedPercent: maxFailedPercent(argv),
     dryRun: argv.includes("--dry-run"),
     requirePhoto: argv.includes("--require-photo"),
   };
-}
-
-function normalize(value: string | null | undefined): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/[«»„“”"'’`]/g, "")
-    .replace(/ё/g, "е")
-    .replace(/[^a-zа-я0-9]+/gi, " ")
-    .trim();
-}
-
-function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
-  const rad = (value: number) => value * Math.PI / 180;
-  const dLat = rad(bLat - aLat);
-  const dLng = rad(bLng - aLng);
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-}
-
-async function findExisting(card: BelarusTravelCard): Promise<ExistingRow | null> {
-  const rows = await query<ExistingRow>(
-    `SELECT id, name, name_ru, city, lat::text, lng::text, source_url, moderated_at
-     FROM location_catalog
-     WHERE rtrim(COALESCE(source_url, ''), '/') = rtrim($1, '/')
-        OR lower(name) = lower($2)
-        OR lower(COALESCE(name_ru, '')) = lower($2)
-        OR ($3 <> '' AND lower(COALESCE(city, '')) = lower($3))
-     ORDER BY CASE WHEN rtrim(COALESCE(source_url, ''), '/') = rtrim($1, '/') THEN 0 ELSE 1 END, id ASC
-     LIMIT 500`,
-    [card.sourceUrl, card.title, card.city ?? ""],
-  );
-  const normalizedSource = card.sourceUrl.replace(/\/$/, "");
-  const sourceMatch = rows.find((row) => row.source_url?.replace(/\/$/, "") === normalizedSource);
-  if (sourceMatch) return sourceMatch;
-
-  const title = normalize(card.title);
-  const candidates = rows.filter((row) => normalize(row.name_ru || row.name) === title);
-  for (const row of candidates) {
-    if (card.city && row.city && normalize(card.city) === normalize(row.city)) return row;
-    if (card.latitude != null && card.longitude != null) {
-      const lat = Number(row.lat);
-      const lng = Number(row.lng);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && distanceKm(card.latitude, card.longitude, lat, lng) <= 3) return row;
-    }
-  }
-  if (candidates.length === 1 && !card.city && !candidates[0]!.city && card.latitude == null && card.longitude == null) return candidates[0]!;
-  return null;
 }
 
 function legacyPrice(card: BelarusTravelCard): string {
@@ -164,7 +109,7 @@ async function insertCard(id: string, card: BelarusTravelCard, photoRightsApprov
   );
 }
 
-async function updateCard(existing: ExistingRow, card: BelarusTravelCard, photoRightsApproved: boolean): Promise<"updated" | "preserved-moderated"> {
+async function updateCard(existing: BelarusTravelRow, card: BelarusTravelCard, photoRightsApproved: boolean): Promise<"updated" | "preserved-moderated"> {
   const verifiedAt = new Date(card.fetchedAt);
   const staleAfter = new Date(verifiedAt.getTime() + 30 * 24 * 60 * 60 * 1000);
   if (existing.moderated_at) {
@@ -240,9 +185,12 @@ async function main() {
   if (coveragePercent < args.minCoveragePercent) {
     throw new Error(`Snapshot coverage ${coveragePercent}% is below required ${args.minCoveragePercent}%; refusing DB import.`);
   }
+  const failed = snapshot.results.filter((item) => item.status === "failed").length;
+  const failedProblem = failedPagesProblem(snapshot.results.length, failed, args.maxFailedPercent);
+  if (failedProblem) throw new Error(`The snapshot is incomplete: ${failedProblem}; refusing DB import.`);
 
   console.log(`[snapshot-import] input=${args.input}`);
-  console.log(`[snapshot-import] discovered=${snapshot.discovered} attractions=${attractionItems.length} ready=${readyItems.length} publishable=${publishableItems.length} coverage=${coveragePercent}% minCoverage=${args.minCoveragePercent}% requirePhoto=${args.requirePhoto} dryRun=${args.dryRun}`);
+  console.log(`[snapshot-import] discovered=${snapshot.discovered} attractions=${attractionItems.length} ready=${readyItems.length} publishable=${publishableItems.length} failed=${failed} coverage=${coveragePercent}% minCoverage=${args.minCoveragePercent}% requirePhoto=${args.requirePhoto} dryRun=${args.dryRun}`);
   console.log(`[snapshot-import] only ready attractions${args.requirePhoto ? " with a downloaded photo" : ""} are publishable; lodging/needs-geocode/failed${args.requirePhoto ? "/photo-missing" : ""} remain snapshot-only.`);
 
   const counts: Record<string, number> = {};
@@ -250,7 +198,7 @@ async function main() {
   for (const item of publishableItems) {
     // An older snapshot holds a fee that was read from the same text by a former rule.
     const card: BelarusTravelCard = { ...item.card!, entryFee: entryFeeFromPriceDetails(item.card!.priceDetails) };
-    const existing = await findExisting(card);
+    const existing = await findBelarusTravelRow(card, [item.id, stableBelarusTravelId(item.url)]);
     const id = existing?.id ?? item.id ?? stableBelarusTravelId(item.url);
     const localPhotoPath = item.localPhoto ? path.resolve(snapshotDir, item.localPhoto) : null;
     const hasSnapshotPhoto = Boolean(localPhotoPath && card.imageUrl);
@@ -275,7 +223,7 @@ async function main() {
         // Re-resolve the persisted parent before touching the FK-backed photo table.
         // This protects imports that dedupe a Belarus.travel card into an existing
         // catalog row with a different stable id.
-        const persisted = await findExisting(card);
+        const persisted = await findBelarusTravelRow(card);
         const photoCatalogId = persisted?.id ?? id;
         const parent = await queryOne<{ id: string }>(
           `SELECT id FROM location_catalog WHERE id = $1`,

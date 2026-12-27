@@ -1,10 +1,13 @@
 import {
   cityFromAddress,
   decodeHtmlEntities,
+  discoverBelarusTravelLandmarks,
   entryFeeFromPriceDetails,
   extractPrice,
+  failedPagesProblem,
   hasBelarusTravelReuseNotice,
   geocodeBelarusTravelCard,
+  maxFailedPercent,
   mentionsLodging,
   parseBelarusTravelLandmark,
   regionFromAddress,
@@ -382,6 +385,38 @@ for (const provider of ["geoapify", "nominatim"] as const) {
   const located = await pointOf({ ...withoutHouse("Канал Огинского"), latitude: 53.1, longitude: 25.3, city: null }, provider);
   assert(JSON.stringify(located) === "[53.1,25.3]", `${provider}: a point of the source stays: ${JSON.stringify(located)}`);
 }
+
+// Parts taken by offset and limit cover the whole source once, whatever the order of its sitemaps is.
+const sitemapPages = ["m", "z", "b", "x", "a", "k", "c", "y", "d", "l"].flatMap((letter) => [`${letter}2`, `${letter}1`]);
+const crawledPages = ["w9", "a9", "e9"];
+const site = "https://travel.test";
+const xmlOf = (tag: string, urls: string[]) => `<${tag}>${urls.map((url) => `<url><loc>${url}</loc></url>`).join("")}</${tag}>`;
+const pages: Record<string, string> = {
+  "/robots.txt": `User-agent: *\nSitemap: ${site}/sitemap.xml`,
+  "/sitemap.xml": xmlOf("sitemapindex", [`${site}/sitemap-2.xml`, `${site}/sitemap-1.xml`]),
+  "/sitemap-1.xml": xmlOf("urlset", sitemapPages.slice(0, 8).map((slug) => `${site}/landmarks/${slug}`)),
+  "/sitemap-2.xml": xmlOf("urlset", sitemapPages.slice(8).map((slug) => `${site}/landmarks/${slug}`)),
+  "/": crawledPages.map((slug) => `<a href="/landmarks/${slug}">${slug}</a>`).join(""),
+};
+globalThis.setTimeout = ((run: () => void, ms = 0) => originalSetTimeout(run, ms > 5_000 ? ms : 0)) as typeof setTimeout;
+globalThis.fetch = (async (input) => {
+  const text = pages[new URL(String(input)).pathname];
+  return new Response(text ?? "", { status: text == null ? 404 : 200 });
+}) as typeof fetch;
+const partOf = async (offset: number, limit: number) =>
+  (await discoverBelarusTravelLandmarks({ baseUrl: site, limit: offset + limit })).urls.slice(offset, offset + limit).map((url) => url.split("/").at(-1)!);
+const collected = [...await partOf(0, 5), ...await partOf(5, 14), ...await partOf(19, 4)];
+globalThis.setTimeout = originalSetTimeout;
+globalThis.fetch = originalFetch;
+assert(
+  JSON.stringify(collected) === JSON.stringify([...sitemapPages.sort(), ...crawledPages]),
+  `parts by offset must neither repeat nor skip a page: ${collected.join(" ")}`,
+);
+
+assert(failedPagesProblem(100, 10, 10) === null, "failed pages within the limit");
+assert(failedPagesProblem(15, 12, 10)?.includes("12 of 15"), "too many failed pages");
+assert(failedPagesProblem(3, 3, 100) !== null, "a run without a single page is never complete");
+assert(maxFailedPercent([]) === 10 && maxFailedPercent(["--max-failed=25"]) === 25 && maxFailedPercent(["--max-failed=x"]) === 10, "failed share option");
 
 const placeholderImage = parseBelarusTravelLandmark(
   fixture.replace('<meta property="og:image" content="/media/mozyr.jpg">', '<meta property="og:image" content="https://cdn.belarus.travel/Files/">'),

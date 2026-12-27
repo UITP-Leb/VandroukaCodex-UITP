@@ -3,14 +3,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pool, query, queryOne } from "../src/db.js";
 import { importCatalogPhotoFromUrl } from "../src/catalog/photos.js";
+import { findBelarusTravelRow, type BelarusTravelRow } from "../src/catalog/belarusTravelMatch.js";
 import {
   BELARUS_TRAVEL_BASE_URL,
   BELARUS_TRAVEL_REUSE_NOTICE,
   discoverBelarusTravelLandmarks,
+  failedPagesProblem,
   fetchBelarusTravelText,
   geocodeBelarusTravelCard,
   getBelarusTravelGeoapifyApiKey,
   hasBelarusTravelReuseNotice,
+  maxFailedPercent,
   mentionsLodging,
   parseBelarusTravelLandmark,
   stableBelarusTravelId,
@@ -25,17 +28,7 @@ type Args = {
   concurrency: number;
   baseUrl: string;
   report: string;
-};
-
-type ExistingRow = {
-  id: string;
-  name: string;
-  name_ru: string | null;
-  city: string | null;
-  lat: string;
-  lng: string;
-  source_url: string | null;
-  moderated_at: Date | string | null;
+  maxFailedPercent: number;
 };
 
 type ImportResult = {
@@ -62,58 +55,8 @@ function parseArgs(argv: string[]): Args {
     concurrency: Number.isFinite(concurrencyRaw) ? Math.max(1, Math.min(6, Math.floor(concurrencyRaw))) : 3,
     baseUrl: value("--base-url") ?? BELARUS_TRAVEL_BASE_URL,
     report: value("--report") ?? path.resolve(process.cwd(), ".cache", "belarus-travel-import-report.json"),
+    maxFailedPercent: maxFailedPercent(argv),
   };
-}
-
-function normalize(value: string | null | undefined): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/[«»„“”"'’`]/g, "")
-    .replace(/ё/g, "е")
-    .replace(/[^a-zа-я0-9]+/gi, " ")
-    .trim();
-}
-
-function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
-  const rad = (value: number) => value * Math.PI / 180;
-  const dLat = rad(bLat - aLat);
-  const dLng = rad(bLng - aLng);
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-}
-
-async function findExisting(card: BelarusTravelCard): Promise<ExistingRow | null> {
-  const rows = await query<ExistingRow>(
-    `SELECT id, name, name_ru, city, lat::text, lng::text, source_url, moderated_at
-     FROM location_catalog
-     WHERE rtrim(COALESCE(source_url, ''), '/') = rtrim($1, '/')
-        OR lower(name) = lower($2)
-        OR lower(COALESCE(name_ru, '')) = lower($2)
-        OR ($3 <> '' AND lower(COALESCE(city, '')) = lower($3))
-     ORDER BY CASE WHEN rtrim(COALESCE(source_url, ''), '/') = rtrim($1, '/') THEN 0 ELSE 1 END, id ASC
-     LIMIT 500`,
-    [card.sourceUrl, card.title, card.city ?? ""],
-  );
-  const normalizedSource = card.sourceUrl.replace(/\/$/, "");
-  const sourceMatch = rows.find((row) => row.source_url?.replace(/\/$/, "") === normalizedSource);
-  if (sourceMatch) return sourceMatch;
-
-  const title = normalize(card.title);
-  const candidates = rows.filter((row) => normalize(row.name_ru || row.name) === title);
-  for (const row of candidates) {
-    if (card.city && row.city && normalize(card.city) === normalize(row.city)) return row;
-    if (card.latitude != null && card.longitude != null) {
-      const lat = Number(row.lat); const lng = Number(row.lng);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && distanceKm(card.latitude, card.longitude, lat, lng) <= 3) return row;
-    }
-  }
-
-  // Do not collapse same-named places from different localities. Only use a title-only
-  // match when both records lack locality and there was no contradictory proximity signal.
-  if (candidates.length === 1 && !card.city && !candidates[0]!.city && card.latitude == null && card.longitude == null) {
-    return candidates[0]!;
-  }
-  return null;
 }
 
 function legacyPrice(card: BelarusTravelCard): string {
@@ -145,15 +88,15 @@ async function insertCard(id: string, card: BelarusTravelCard, photoRightsApprov
        NULL, $7, NULL, $28, $8, $9, $10, true,
        $11, $12, $13, $14, $15, NULL,
        $3, NULL, NULL, NULL,
-       'published', $16, $17, $18, $18,
-       $18, $19, $20, $21,
+       'published', $16, $17, $18::timestamptz, $18::timestamptz,
+       $18::timestamptz, $19::timestamptz, $20, $21,
        $5, ARRAY['en','be','zh']::text[],
-       CASE WHEN $14::numeric IS NULL THEN NULL ELSE $16 END, CASE WHEN $14::numeric IS NULL THEN NULL ELSE $17 END, CASE WHEN $14::numeric IS NULL THEN NULL ELSE $18 END,
-       CASE WHEN $15::text IS NULL THEN NULL ELSE $16 END, CASE WHEN $15::text IS NULL THEN NULL ELSE $17 END, CASE WHEN $15::text IS NULL THEN NULL ELSE $18 END,
-       $29, CASE WHEN $29::int IS NULL THEN NULL ELSE 'belarus.travel' END, CASE WHEN $29::int IS NULL THEN NULL ELSE $18 END,
+       CASE WHEN $14::numeric IS NULL THEN NULL ELSE $16 END, CASE WHEN $14::numeric IS NULL THEN NULL ELSE $17 END, CASE WHEN $14::numeric IS NULL THEN NULL ELSE $18::timestamptz END,
+       CASE WHEN $15::text IS NULL THEN NULL ELSE $16 END, CASE WHEN $15::text IS NULL THEN NULL ELSE $17 END, CASE WHEN $15::text IS NULL THEN NULL ELSE $18::timestamptz END,
+       $29, CASE WHEN $29::int IS NULL THEN NULL ELSE 'belarus.travel' END, CASE WHEN $29::int IS NULL THEN NULL ELSE $18::timestamptz END,
        CASE WHEN $22::boolean THEN $8 ELSE NULL END, CASE WHEN $22::boolean THEN 'Belarus.travel' ELSE NULL END,
        CASE WHEN $22::boolean THEN 'proprietary-approved' ELSE NULL END, NULL,
-       CASE WHEN $22::boolean THEN $18 ELSE NULL END, $22, 'pending',
+       CASE WHEN $22::boolean THEN $18::timestamptz ELSE NULL END, $22, 'pending',
        $23, $24, $25, $26, $27::text[]
      )`,
     [
@@ -190,14 +133,14 @@ async function insertCard(id: string, card: BelarusTravelCard, photoRightsApprov
   );
 }
 
-async function updateCard(existing: ExistingRow, card: BelarusTravelCard, photoRightsApproved: boolean): Promise<"updated" | "preserved-moderated"> {
+async function updateCard(existing: BelarusTravelRow, card: BelarusTravelCard, photoRightsApproved: boolean): Promise<"updated" | "preserved-moderated"> {
   const verifiedAt = new Date(card.fetchedAt);
   const staleAfter = new Date(verifiedAt.getTime() + 30 * 24 * 60 * 60 * 1000);
   if (existing.moderated_at) {
     await query(
       `UPDATE location_catalog SET
          source_url = COALESCE(source_url, $2), source_reference = COALESCE(source_reference, $3),
-         source_fetched_at = $4, source_verified_at = $4, last_verified_at = $4, stale_after = $5,
+         source_fetched_at = $4::timestamptz, source_verified_at = $4::timestamptz, last_verified_at = $4::timestamptz, stale_after = $5::timestamptz,
          source_tags = CASE WHEN cardinality(source_tags) = 0 THEN $6::text[] ELSE source_tags END,
          contact_website = COALESCE(contact_website, $7), contact_email = COALESCE(contact_email, $8),
          contact_phone = COALESCE(contact_phone, $9), price_details = COALESCE(price_details, $10)
@@ -213,27 +156,27 @@ async function updateCard(existing: ExistingRow, card: BelarusTravelCard, photoR
        category = $4, source_category = $5, city = $6, region = $7, address = $8,
        lat = $9, lng = $10, geocoding_source = $11,
        price = $12, entry_fee = $13, working_hours = $14,
-       source_url = $15, source_reference = $16, source_fetched_at = $17, source_verified_at = $17,
-       last_verified_at = $17, stale_after = $18, content_status = 'published', is_active = true,
+       source_url = $15, source_reference = $16, source_fetched_at = $17::timestamptz, source_verified_at = $17::timestamptz,
+       last_verified_at = $17::timestamptz, stale_after = $18::timestamptz, content_status = 'published', is_active = true,
        entry_fee_source_url = CASE WHEN $13::numeric IS NULL THEN NULL ELSE $15 END,
        entry_fee_source_reference = CASE WHEN $13::numeric IS NULL THEN NULL ELSE $16 END,
-       entry_fee_verified_at = CASE WHEN $13::numeric IS NULL THEN NULL ELSE $17 END,
+       entry_fee_verified_at = CASE WHEN $13::numeric IS NULL THEN NULL ELSE $17::timestamptz END,
        working_hours_source_url = CASE WHEN $14::text IS NULL THEN NULL ELSE $15 END,
        working_hours_source_reference = CASE WHEN $14::text IS NULL THEN NULL ELSE $16 END,
-       working_hours_verified_at = CASE WHEN $14::text IS NULL THEN NULL ELSE $17 END,
+       working_hours_verified_at = CASE WHEN $14::text IS NULL THEN NULL ELSE $17::timestamptz END,
        image = CASE WHEN $20::boolean THEN COALESCE($19, '') ELSE image END,
        photo_source_url = CASE WHEN $20::boolean THEN $19 ELSE photo_source_url END,
        photo_attribution = CASE WHEN $20::boolean THEN 'Belarus.travel' ELSE photo_attribution END,
        photo_license_code = CASE WHEN $20::boolean THEN 'proprietary-approved' ELSE photo_license_code END,
        photo_license_url = CASE WHEN $20::boolean THEN NULL ELSE photo_license_url END,
-       photo_verified_at = CASE WHEN $20::boolean THEN $17 ELSE photo_verified_at END,
+       photo_verified_at = CASE WHEN $20::boolean THEN $17::timestamptz ELSE photo_verified_at END,
        photo_approved = CASE WHEN $20::boolean THEN true ELSE photo_approved END,
        price_details = $21, contact_website = $22, contact_email = $23, contact_phone = $24,
        source_tags = $25::text[], locale_fallbacks = ARRAY['en','be','zh']::text[],
        duration = CASE WHEN $27::int IS NULL THEN duration ELSE $26 END,
        duration_minutes = CASE WHEN $27::int IS NULL THEN duration_minutes ELSE $27 END,
        duration_source = CASE WHEN $27::int IS NULL THEN duration_source ELSE 'belarus.travel' END,
-       duration_verified_at = CASE WHEN $27::int IS NULL THEN duration_verified_at ELSE $17 END,
+       duration_verified_at = CASE WHEN $27::int IS NULL THEN duration_verified_at ELSE $17::timestamptz END,
        rag_status = 'pending'
      WHERE id = $1`,
     [
@@ -261,7 +204,7 @@ async function importOne(url: string, args: Args, photoRightsApproved: boolean, 
     const reason = mentionsLodging(card) ? "check: lodging is mentioned in the description" : undefined;
     if (args.dryRun) return { url, id: stableBelarusTravelId(url), title: card.title, city: card.city, region: card.region, status: "dry-run", photo: args.photos && card.imageUrl && photoRightsApproved ? "skipped" : undefined, card, reason };
 
-    const existing = await findExisting(card);
+    const existing = await findBelarusTravelRow(card, [stableBelarusTravelId(url)]);
     const id = existing?.id ?? stableBelarusTravelId(url);
     const allowPhotoMetadata = photoRightsApproved && Boolean(card.imageUrl);
     let status: ImportResult["status"];
@@ -358,6 +301,12 @@ async function main() {
   await writeReport(args.report, report);
   console.log(`[belarus.travel] report=${args.report}`);
   console.log(`[belarus.travel] summary ${JSON.stringify(counts)}`);
+  const problem = failedPagesProblem(results.length, counts.failed ?? 0, args.maxFailedPercent)
+    ?? (results.every((result) => result.status === "failed" || result.status === "skipped") ? "no card could be used" : null);
+  if (problem) {
+    console.error(`[belarus.travel] FAIL ${problem}`);
+    process.exitCode = 1;
+  }
 
   if (!args.dryRun) {
     const published = await queryOne<{ count: string }>(

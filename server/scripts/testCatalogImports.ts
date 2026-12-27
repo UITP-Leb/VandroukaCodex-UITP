@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import sharp from "sharp";
 
 import { importBelarusByCatalog } from "../src/catalog/belarusBy.js";
 import { BELARUS_BY_CATALOG_REGISTRY } from "../src/catalog/belarusByRegistry.js";
+import { stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
 import { pool, query, queryOne } from "../src/db.js";
 import { PRICE_TEXTS } from "./samplePriceTexts.js";
 
@@ -228,6 +235,150 @@ async function storedFeesAreCountedAgain(): Promise<void> {
   assert.deepEqual(await catalogState(), state, "the second run changes nothing");
 }
 
+/** A small copy of the source: only synthetic pages, served from this process. */
+const SITE_PAGES = new Map<string, string>();
+const REUSE = "Перепечатка материалов возможна только с использованием активной ссылки на ресурс.";
+const landmark = (title: string, point: [number, number]) => `<html><body><main><h1>${title}</h1>
+  <p>${title}: место из синтетической страницы, у которого есть описание достаточной длины для проверки импорта в каталог.</p>
+  <div><strong>Адрес:</strong><ul><li>Минская область, г. Проба, ул. Первая, 1</li></ul></div>
+  <h2>Стоимость</h2><p>Взрослый билет – 12 руб. Дети до 6 лет – бесплатно.</p><h2>Режим работы</h2><p>вторник-воскресенье 10:00–18:00</p>
+  <p>Продолжительность посещения: 2 часа.</p></main><script>var place = { lat: ${point[0]}, lng: ${point[1]} };</script></body></html>`;
+const site = createServer((request, response) => {
+  const asked = decodeURIComponent(request.url ?? "/").replace(/(.)\/$/, "$1");
+  const slugs = [...SITE_PAGES.keys()];
+  const body = asked === "/" ? `<html><body>${REUSE}</body></html>`
+    : asked === "/robots.txt" ? "User-agent: *"
+      : asked === "/sitemap.xml" ? slugs.map((slug) => `<loc>http://${request.headers.host}/landmarks/${slug}</loc>`).join("")
+        : SITE_PAGES.get(asked.replace("/landmarks/", ""));
+  response.writeHead(body == null ? 404 : 200, { "content-type": "text/html; charset=utf-8" }).end(body ?? "");
+});
+const siteUrl = () => `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+const travelCards = (key: string) => query<Row>(
+  "SELECT id,name,lat::float8 AS lat,entry_fee::float8 AS fee,source_url,content_status FROM location_catalog WHERE source_url LIKE $1 ORDER BY id", [`%${key}%`],
+);
+
+/** The direct import writes new cards, refreshes them and says when the source could not be read. */
+async function directImportWritesCards(): Promise<void> {
+  const run = (...args: string[]) => script(
+    "importBelarusTravelCatalog.ts", `--base-url=${siteUrl()}`, "--no-photos", "--no-geocode", `--report=${path.join(folder, "report.json")}`, ...args,
+  );
+  SITE_PAGES.clear();
+  SITE_PAGES.set("qa-first", landmark("Первое место", [53.91, 27.51]));
+  SITE_PAGES.set("qa-second", landmark("Второе место", [53.95, 27.55]));
+  const first = await run();
+  assert.equal(first.code, 0, first.output);
+  assert.match(first.output, /"inserted":2/);
+  SITE_PAGES.set("qa-first", landmark("Первое место с новым названием", [53.92, 27.51]));
+  const second = await run();
+  assert.equal(second.code, 0, second.output);
+  assert.match(second.output, /"updated":2/);
+  const cards = (await travelCards("/landmarks/qa-")).map(({ name, lat, fee, content_status }) => ({ name, lat, fee, content_status }));
+  assert.deepEqual(cards.sort((a, b) => Number(a.lat) - Number(b.lat)), [
+    { name: "Первое место с новым названием", lat: 53.92, fee: 12, content_status: "published" },
+    { name: "Второе место", lat: 53.95, fee: 12, content_status: "published" },
+  ]);
+  for (const slug of SITE_PAGES.keys()) SITE_PAGES.set(slug, "<html><body>Технические работы</body></html>");
+  for (const args of [["--dry-run"], []]) {
+    const broken = await run(...args);
+    assert.equal(broken.code, 1, broken.output);
+    assert.match(broken.output, /FAIL none of 2 pages could be read/);
+  }
+}
+
+type SnapshotPlace = { slug: string; title: string; city: string; point: [number, number]; text: string };
+const snapshotItem = ({ slug, title, city, point, text }: SnapshotPlace) => {
+  const url = `https://ru.belarus.travel/landmarks/${slug}`;
+  const card: BelarusTravelCard = {
+    sourceUrl: url, slug, title, description: text, category: "culture", objectKind: "attraction", sourceCategory: null, sourceTags: [],
+    address: `г. ${city}`, city, region: "Минская область", latitude: point[0], longitude: point[1], geocodingSource: "belarus.travel",
+    entryFee: 0, priceDetails: "Взрослый билет – 12 руб. Дети до 6 лет – бесплатно.", workingHours: null, durationMinutes: null, durationDetails: null,
+    imageUrl: null, contactWebsite: null, contactEmail: null, contactPhone: null, fetchedAt: "2026-08-15T12:00:00.000Z",
+  };
+  return { url, id: stableBelarusTravelId(url), status: "ready", card, localPhoto: null as string | null, photoError: null };
+};
+async function writeSnapshot(results: unknown[]): Promise<string> {
+  const file = path.join(folder, "places.json");
+  await writeFile(file, JSON.stringify({ generatedAt: "", source: "https://ru.belarus.travel", reuseNoticeFound: true, discovered: results.length, results }));
+  return `--input=${file}`;
+}
+
+/** Places that share a name stay two cards; a card without a source page is recognised by its name where it stands. */
+async function sameNamesStayApart(): Promise<void> {
+  const places: SnapshotPlace[] = [
+    { slug: "qa-monument-1", title: "Памятник «Проба»", city: "Проба", point: [53.9, 27.5], text: "Первый памятник" },
+    { slug: "qa-monument-2", title: "Памятник «Проба»", city: "Проба", point: [53.99, 27.5], text: "Второй памятник" },
+    { slug: "qa-manor", title: "Усадьба Пробная", city: "Проба", point: [53.7, 27.1], text: "Усадьба" },
+  ];
+  const manual = async (id: string, lat: number) => {
+    await query(
+      `INSERT INTO location_catalog(id,name_key,name,description_key,description,category,price,duration,image,lat,lng,city)
+       VALUES($1,$1,'Усадьба «Пробная»',$1,'','culture','','','',$2,27.1,'Проба')`,
+      [id, lat],
+    );
+  };
+  await manual("qa-manor-far", 53.8);
+  await manual("qa-manor-near", 53.705);
+  const input = await writeSnapshot(places.map(snapshotItem));
+  for (const expected of [/"inserted":2,"photo:missing":3,"updated":1/, /"updated":3/]) {
+    const { code, output } = await script("importBelarusTravelSnapshot.ts", input);
+    assert.equal(code, 0, output);
+    assert.match(output, expected);
+    const cards = await query<Row>("SELECT id,description,lat::float8 AS lat,entry_fee::float8 AS fee FROM location_catalog WHERE source_url LIKE '%/landmarks/qa-%' ORDER BY description");
+    assert.deepEqual(cards, [
+      { id: snapshotItem(places[1]!).id, description: "Второй памятник", lat: 53.99, fee: 12 },
+      { id: snapshotItem(places[0]!).id, description: "Первый памятник", lat: 53.9, fee: 12 },
+      { id: "qa-manor-near", description: "Усадьба", lat: 53.7, fee: 12 },
+    ]);
+  }
+
+  // The photo of a place that is not in the catalog does not go to its namesake.
+  const photo = await sharp({ create: { width: 1300, height: 800, channels: 3, background: "#446688" } }).webp().toBuffer();
+  await writeFile(path.join(folder, "photo.webp"), photo);
+  const withPhoto = (place: SnapshotPlace) => {
+    const item = snapshotItem(place);
+    return { ...item, localPhoto: "photo.webp", card: { ...item.card, imageUrl: "https://cdn.belarus.travel/photo.webp" } };
+  };
+  await query("DELETE FROM location_catalog WHERE id = ANY($1::text[])", [[snapshotItem(places[1]!).id, "qa-manor-near"]]);
+  const repair = await script("repairBelarusTravelSnapshotPhotos.ts", await writeSnapshot(places.map(withPhoto)));
+  assert.equal(repair.code, 0, repair.output);
+  assert.match(repair.output, /"parent:missing":2/);
+  const photos = await query<{ id: string }>("SELECT catalog_id AS id FROM location_catalog_photos WHERE source_page_url LIKE '%/landmarks/qa-%'");
+  assert.deepEqual(photos, [{ id: snapshotItem(places[0]!).id }]);
+}
+
+/** A snapshot with many unread pages is not imported, and a clean collection replaces the former one only when it is good. */
+async function incompleteSnapshotIsRefused(): Promise<void> {
+  const ready = snapshotItem({ slug: "qa-ready", title: "Готовое место", city: "Проба", point: [53.9, 27.5], text: "Готовое место" });
+  const input = await writeSnapshot([ready, { url: "https://ru.belarus.travel/landmarks/qa-lost", status: "failed", reason: "HTTP 503" }]);
+  const refused = await script("importBelarusTravelSnapshot.ts", input);
+  assert.equal(refused.code, 1, refused.output);
+  assert.equal((await travelCards("qa-ready")).length, 0);
+  const allowed = await script("importBelarusTravelSnapshot.ts", input, "--max-failed=50");
+  assert.equal(allowed.code, 0, allowed.output);
+  assert.equal((await travelCards("qa-ready")).length, 1);
+
+  const out = path.join(folder, "snapshot");
+  const collect = (...args: string[]) => script("scrapeBelarusTravelSnapshot.ts", `--base-url=${siteUrl()}`, "--no-photos", "--clean", `--out=${out}`, ...args);
+  const collected = async () => JSON.parse(await readFile(path.join(out, "places.json"), "utf8")) as { counts?: Row; former?: boolean };
+  await mkdir(out, { recursive: true });
+  await writeFile(path.join(out, "places.json"), JSON.stringify({ former: true }));
+  SITE_PAGES.clear();
+  SITE_PAGES.set("qa-one", landmark("Первое место", [53.91, 27.51]));
+  SITE_PAGES.set("qa-two", "<html><body>Технические работы</body></html>");
+  const lost = await collect("--no-geocode");
+  assert.equal(lost.code, 1, lost.output);
+  assert.match(lost.output, /FAIL 1 of 2 pages failed/);
+  assert.ok((await collected()).former, "the former snapshot stays");
+  SITE_PAGES.set("qa-two", landmark("Второе место", [53.95, 27.55]));
+  const early = await collect("--no-geocode", "--offset=5", "--limit=5");
+  assert.equal(early.code, 1, early.output);
+  assert.ok((await collected()).former, "a run that stops before collecting leaves the former snapshot");
+  const good = await collect("--no-geocode");
+  assert.equal(good.code, 0, good.output);
+  assert.deepEqual((await collected()).counts, { ready: 2 });
+  await assert.rejects(readFile(path.join(`${out}.partial`, "places.json")), "nothing is left next to it");
+}
+
 /** Leaves the catalog as it was found. */
 async function restore(): Promise<void> {
   await query("DELETE FROM admin_audit_log WHERE admin_email=$1", [EDITOR]);
@@ -239,15 +390,19 @@ async function restore(): Promise<void> {
   );
 }
 
+const folder = await mkdtemp(path.join(tmpdir(), "catalog-imports-"));
+await new Promise<void>((ready) => site.listen(0, "127.0.0.1", ready));
 try {
   for (const scenario of [
     rollbackReturnsTheCatalog, rollbackKeepsOlderSources, reviewStopsTheImport, editorsWorkStays, hiddenCardsStayHidden,
-    storedFeesAreCountedAgain,
+    storedFeesAreCountedAgain, directImportWritesCards, sameNamesStayApart, incompleteSnapshotIsRefused,
   ].filter((scenario) => !process.argv[2] || scenario.name === process.argv[2])) {
     await scenario();
     await restore();
   }
 } finally {
+  site.close();
+  await rm(folder, { recursive: true, force: true });
   await restore();
   await query(`DROP TABLE ${SAVED}`);
   await pool.end();
