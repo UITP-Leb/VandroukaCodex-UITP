@@ -250,14 +250,17 @@ try {
     for (const connection of [phone, friend, late]) connection.close();
   });
 
-  await check("a position and a pending answer end with the connection they came from", async () => {
+  await check("a position, a pending answer and an unfinished message end with the connection they came from", async () => {
     const [phone, laptop, friend] = [await connect(anna), await connect(anna), await connect(boris)];
     phone.send({ type: "location_share", lat: 53.9, lng: 27.5 });
     phone.send({ type: "ai_typing" });
     await waitFor("the position", () => friend.has("location_update") && friend.has("ai_typing"));
+    laptop.send({ type: "typing" });
+    await waitFor("a message is typed", () => friend.has("typing"));
     laptop.close();
-    await waitFor("the laptop leaves", () => laptop.closed() !== null);
+    await waitFor("the typing ends", () => friend.has("stop_typing"));
     await settle(friend);
+    assert.equal(friend.has("user_offline"), false);
     assert.equal(friend.has("location_off"), false);
     phone.close();
     await waitFor("both end", () => friend.has("location_off") && friend.has("ai_stop_typing") && friend.has("user_offline"));
