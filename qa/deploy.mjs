@@ -70,6 +70,9 @@ const settings = (changes = {}) => write(serverEnv, Object.entries({
   DEPLOY_CURRENT_LINK: at("current"),
   DEPLOY_CLIENT_ENV_SOURCE: clientEnv,
   DEPLOY_BACKUP_DIR: at("backups"),
+  // Settings of the daily copy. The dump of a release goes to its own folder and holds every table.
+  DB_BACKUP_DIR: at("daily"),
+  DB_BACKUP_EXCLUDE_TABLE_DATA: "public.knowledge_chunks",
   DEPLOY_MIN_FREE_MB: "1",
   PUBLIC_URL: "http://127.0.0.1:3000",
   ...changes,
@@ -347,6 +350,7 @@ async function prepare() {
   const dump = at("qa.dump");
   run("pg_dump", ["--format=custom", "--no-owner", `--file=${dump}`, runtime.QA_DATABASE_URL]);
   run("pg_restore", ["--no-owner", "--exit-on-error", `--dbname=${databaseUrl}`, dump]);
+  sql("INSERT INTO knowledge_chunks (id, source, title, content, content_hash) VALUES ('deploy-qa', 'qa', 'title', 'content', 'hash')");
 
   fs.mkdirSync(origin);
   git("init", "--quiet", "--initial-branch=deploy");

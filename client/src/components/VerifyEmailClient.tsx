@@ -10,6 +10,7 @@ import formStyles from "@/components/auth/AuthFormShared.module.scss";
 import { currentPath, postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
 import { useAuthStore } from "@/store/authStore";
 import { getAccessToken, tryRefreshTokens } from "@/lib/apiClient";
+import { authErrorMessage } from "@/lib/authErrorMessage";
 import { finishRegistration, registrationIdFor } from "@/lib/registrationRef";
 
 type State = "idle" | "loading" | "success" | "error";
@@ -78,7 +79,7 @@ function VerifyEmailInner() {
         setState("success");
       })
       .catch((err) => {
-        setErrorMsg(err instanceof Error ? err.message : t("auth.verifyError"));
+        setErrorMsg(authErrorMessage(err, t, "auth.verifyError"));
         setState("error");
       });
   }, [token, loginWithOAuth, redirect, router, t]);
@@ -106,7 +107,7 @@ function VerifyEmailInner() {
       setNextPath(postAuthPath(data.user, redirect));
       setState("success");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t("auth.verifyError"));
+      setErrorMsg(authErrorMessage(err, t, "auth.verifyError"));
       setState("error");
     }
   };
@@ -128,7 +129,7 @@ function VerifyEmailInner() {
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
       setSendAgainMsg(t("auth.verifyCodeSent"));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t("auth.verifyError"));
+      setErrorMsg(authErrorMessage(err, t, "auth.verifyError"));
       setState("error");
     } finally {
       setSendingAgain(false);

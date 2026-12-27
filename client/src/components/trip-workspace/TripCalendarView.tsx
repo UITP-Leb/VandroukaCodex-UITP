@@ -1,7 +1,7 @@
 "use client";
 
-import { DndContext, DragOverlay } from "@dnd-kit/core";
-import { format } from "date-fns";
+import { DndContext, DragOverlay, type UniqueIdentifier } from "@dnd-kit/core";
+import { format, parseISO } from "date-fns";
 import { be, enUS, ru, zhCN } from "date-fns/locale";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { motion } from "motion/react";
@@ -13,6 +13,7 @@ import { Button, EmptyState } from "@/components/ui";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { datePattern, normalizeAppLocale } from "@/lib/dateUtils";
+import { dragAccessibility } from "@/lib/dragAccessibility";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
@@ -133,6 +134,14 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
     showToast.info(t("tripWorkspace.calendar.hotelDetailsSoon"));
   };
 
+  /** The target of a move is another event or, on a free day, the day itself. */
+  const dragTargetName = (id: UniqueIdentifier) => {
+    const event = days.flatMap((day) => day.events).find((item) => item.id === id);
+    if (event) return t(event.titleKey, event.titleFallback);
+    const day = days.find((item) => item.date === id);
+    return day ? format(parseISO(day.date), datePattern("EEEE, d MMMM", i18n.language), { locale: dateLocale }) : "";
+  };
+
   if (isLoading && !hasLoaded) {
     return <TripCalendarSkeleton />;
   }
@@ -200,6 +209,7 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
+        accessibility={dragAccessibility(t, dragTargetName)}
       >
         <div
           key={weekOffset}

@@ -3700,6 +3700,7 @@
       "createTitle": "Create New Trip",
       "createText": "Start planning your next adventure",
       "empty": "No trips yet. Create your first route to see it here.",
+      "loadError": "Could not load your trips",
       "openTrip": "Open {{name}}",
       "datesNotSet": "Dates not set",
       "untitled": "Untitled trip",
@@ -3889,6 +3890,13 @@
     "name-asc": "Name A-Z",
     "votes-desc": "Votes ↓"
   },
+  "dragAndDrop": {
+    "instructions": "Press Space to pick up the item, move it with the arrow keys, press Space again to drop it or Escape to cancel.",
+    "started": "{{name}}: picked up",
+    "over": "{{name}}: new place — {{target}}",
+    "dropped": "{{name}}: dropped",
+    "cancelled": "{{name}}: move cancelled"
+  },
   "theme": {
     "label": "Theme",
     "light": "Light",
@@ -3898,6 +3906,12 @@
   "errorBoundary": {
     "title": "Something went wrong",
     "message": "An unexpected error occurred."
+  },
+  "apiErrors": {
+    "timeout": "The server is taking too long to answer. Try again in a few seconds.",
+    "network": "BELTRIP is temporarily unavailable. Check your internet connection and try again.",
+    "unavailable": "BELTRIP is temporarily unavailable. Try again in a few seconds.",
+    "failed": "The request failed. Try again in a few seconds."
   },
   "tripSkeleton": {
     "chat": "Loading chat",
@@ -4489,6 +4503,8 @@
     "chooseMonth": "Choose month",
     "previousDate": "Previous day",
     "nextDate": "Next day",
+    "previousPlace": "Previous place",
+    "nextPlace": "Next place",
     "general": "General"
   }
 }

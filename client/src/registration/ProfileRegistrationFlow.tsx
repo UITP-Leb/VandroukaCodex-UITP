@@ -209,7 +209,7 @@ export function ProfileRegistrationFlow() {
       setIdentity((current) => ({ ...current, avatar }));
     } catch (err) {
       setIdentity((current) => ({ ...current, avatar: previous }));
-      setError(err instanceof Error ? err.message : t("profile.avatarUploadError"));
+      setError(authErrorMessage(err, t, "profile.avatarUploadError"));
     } finally {
       setAvatarUploading(false);
       event.target.value = "";
@@ -322,7 +322,7 @@ export function ProfileRegistrationFlow() {
       setStep(next);
       await persistOnboardingStep(next);
     } catch (err) {
-      setError((err as Error).message || t("auth.verifyError"));
+      setError(authErrorMessage(err, t, "auth.verifyError"));
     } finally {
       setVerifying(false);
     }
@@ -345,7 +345,7 @@ export function ProfileRegistrationFlow() {
       setVerificationMessage(data.temporaryVerification ? data.message : t("auth.verifyCodeSent"));
       setVerificationCode("");
     } catch (err) {
-      setError((err as Error).message || t("auth.verifyError"));
+      setError(authErrorMessage(err, t, "auth.verifyError"));
     } finally {
       setSendingCodeAgain(false);
     }
@@ -365,7 +365,7 @@ export function ProfileRegistrationFlow() {
       setStep(next);
       await persistOnboardingStep(next);
     } catch (err) {
-      setError((err as Error).message || t("auth.errorGeneric"));
+      setError(authErrorMessage(err, t));
     }
   }
 

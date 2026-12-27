@@ -90,6 +90,7 @@ export function RouteStopCard({
       )}
       onClick={onActivate}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onActivate();

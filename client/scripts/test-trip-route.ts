@@ -170,6 +170,17 @@ async function main() {
     assert.equal(suggestion!.eventStartDate, "2027-06-12");
   });
 
+  await test("a refusal by the plan is named wherever a place is added, other failures keep their own text", async () => {
+    const { ApiError } = await import("../src/lib/apiClient");
+    const { routeSaveErrorText } = await import("../src/lib/routePointLimit");
+    const t = (key: string, options?: Record<string, unknown>) => (options ? `${key} ${options.max}` : key);
+    const refusal = new ApiError(402, "", { code: "ROUTE_POINT_LIMIT", maxRoutePoints: 5 });
+    for (const action of ["tripWorkspace.calendar.createEventError", "tripWorkspace.route.nearbySuggestion.addError"]) {
+      assert.equal(routeSaveErrorText(refusal, t, action), "tripWorkspace.locations.freeRoutePointLimit 5");
+      assert.equal(routeSaveErrorText(new ApiError(500, "", {}), t, action), action);
+    }
+  });
+
   console.log(`Trip route: ${passed} checks passed`);
 }
 

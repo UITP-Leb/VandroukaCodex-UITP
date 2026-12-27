@@ -18,7 +18,7 @@
 .choiceActive,.planActive,.activePill { border-color:var(--c-plum-brand-strong); background:var(--c-plum-brand-soft); color:var(--c-plum-brand-strong); }
 .plan,.planActive { flex:1 1 180px; display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:10px; padding:16px; text-align:left; }
 .pill,.activePill { padding:8px 13px; }
-.payButton { min-height:48px; display:flex; align-items:center; justify-content:center; gap:8px; border:0; border-radius:14px; background:var(--c-plum-brand-strong); color:white; font-weight:900; cursor:pointer; }
+.payButton { min-height:48px; display:flex; align-items:center; justify-content:center; gap:8px; border:0; border-radius:14px; background:var(--c-plum-brand-strong); color:var(--c-text-inverse); font-weight:900; cursor:pointer; }
 .payButton:disabled { opacity:.55; cursor:not-allowed; }
 .history { display:grid; gap:8px; }
 .paymentRow { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-top:1px solid var(--c-plum-border); }

@@ -88,6 +88,8 @@ export function PublicLayout({ children }: PublicLayoutProps) {
         fallbackLink("privacy", "landing-legal", t("footer.privacy"), "/privacy", 0),
         fallbackLink("terms", "landing-legal", t("footer.terms"), "/terms", 1),
         fallbackLink("cooperation", "landing-legal", t("footer.cooperation"), "/cooperation", 2),
+        fallbackLink("faq", "landing-legal", t("publicLayout.faq"), "/faq", 3),
+        fallbackLink("contacts", "landing-legal", t("appShell.footerContacts"), "/contacts", 4),
       ];
   const webpayLogoUrl = cmsMediaForSlot(media, "payment.webpay-logo", "/payments/webpay.webp");
   const paymentSchemesUrl = "/payments/payment-schemes-approved.webp";

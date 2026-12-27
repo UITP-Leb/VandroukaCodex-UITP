@@ -25,7 +25,7 @@ import { showToast, Toaster } from "@/lib/toast";
 const TOASTER_STYLE = {
   "--c-surface-raised": "#FFFFFF",
   "--c-text": "#171717",
-  "--c-text-faint": "#A2A29E",
+  "--c-text-faint": "#6B6B66",
   "--c-border": "#E8E8E5",
   "--c-success": "#2F8B68",
   "--c-success-soft": "#E6F2EA",
@@ -77,14 +77,18 @@ function EventDetail({ id, known }: { id: string; known: AppEvent | null }) {
       await useAuthStore.getState().initializeAuth();
       const { isAuthenticated, isGuest } = useAuthStore.getState();
       if (!isAuthenticated || isGuest) {
-        router.push(`${withLocale("/auth", locale)}?redirect=${encodeURIComponent(withLocale(`/event/${sourceEvent.id}`, locale))}`);
+        router.push(`${withLocale("/auth", locale)}?redirect=${encodeURIComponent(withLocale(`/event/${encodeURIComponent(sourceEvent.id)}`, locale))}`);
         return;
       }
       // Without an answer of the server nothing is known about the trips, so this is a failure, not a missing trip.
       if (!getAccessToken()) throw new Error("SESSION_UNAVAILABLE");
       await useTripsStore.getState().fetchTrips();
-      const { trips, activeTrip } = useTripsStore.getState();
+      const { trips, activeTrip, loadFailed } = useTripsStore.getState();
       const tripId = tripForEvent(sourceEvent, getListedTrips(trips), activeTrip);
+      if (!tripId && loadFailed) {
+        showToast.error(t("personal.trips.loadError"));
+        return;
+      }
       if (!tripId) {
         showToast.info(t("publicUi.selectTripBeforeEvent"));
         return;

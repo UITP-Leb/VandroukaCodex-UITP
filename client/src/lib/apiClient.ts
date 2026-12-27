@@ -3,6 +3,8 @@
  * Handles JWT access/refresh token rotation automatically.
  */
 
+import i18next from "i18next";
+
 import { getPublicApiBase } from "./backendUrl";
 import { getLocaleFromPath, readStoredLocale } from "@/i18n/locales";
 
@@ -124,13 +126,13 @@ export async function restoreSession(): Promise<RefreshResult> {
       if (typeof data.accessToken !== "string" || typeof data.user?.id !== "string") {
         return {
           status: "unavailable",
-          error: new ApiError(502, "Сервер вернул некорректный ответ при восстановлении сессии."),
+          error: new ApiError(502, failureText("unavailable")),
         };
       }
       if (sessionUserHandler?.(data.user) === false) {
         // Another tab signed in as someone else: nothing from this page may be sent in their name.
         clearTokens();
-        return { status: "unavailable", error: new ApiError(401, "Session belongs to another account", { url }) };
+        return { status: "unavailable", error: new ApiError(401, failureText("failed"), { url }) };
       }
       setTokens(data.accessToken);
       return { status: "refreshed", user: data.user };
@@ -214,15 +216,25 @@ function resolveRetryCount(options: ApiOptions): number {
   return isSafeMethod(options.method) ? RETRY_DELAYS_MS.length : 0;
 }
 
+/** Screens show the message of an ApiError as it is, so a failure without an answer is worded here in the language of the page. */
+function failureText(reason: "timeout" | "network" | "unavailable" | "failed"): string {
+  return i18next.t(`apiErrors.${reason}`) || "";
+}
+
 function makeNetworkError(error: unknown, url: string): ApiError {
   const reason = isAbortError(error) ? "timeout" : "network";
-  return new ApiError(
-    0,
-    reason === "timeout"
-      ? "Сервер отвечает слишком долго. Попробуйте еще раз через несколько секунд."
-      : "Сервис BELTRIP временно недоступен. Проверьте подключение к интернету и попробуйте снова.",
-    { reason, url },
-  );
+  return new ApiError(0, failureText(reason), { reason, url });
+}
+
+/**
+ * Recipient-facing backend notifications/e-mails and the texts of refusals must use
+ * the selected UI locale, not the browser's unrelated OS language.
+ */
+export function interfaceLanguageHeader(): Record<string, string> {
+  const selectedLocale = typeof window !== "undefined"
+    ? getLocaleFromPath(window.location.pathname) ?? readStoredLocale()
+    : null;
+  return selectedLocale ? { "Accept-Language": selectedLocale } : {};
 }
 
 async function responseApiError(res: Response, url?: string): Promise<ApiError> {
@@ -233,12 +245,7 @@ async function responseApiError(res: Response, url?: string): Promise<ApiError> 
   } catch {
     body = {};
   }
-  const fallback =
-    res.status === 502
-      ? "Сервис BELTRIP временно недоступен. Попробуйте ещё раз через несколько секунд."
-      : res.status >= 500
-        ? "Не удалось выполнить запрос. Попробуйте ещё раз через несколько секунд."
-        : res.statusText || "Request failed";
+  const fallback = failureText([502, 503, 504].includes(res.status) ? "unavailable" : "failed");
   return new ApiError(res.status, body.error ?? body.message ?? fallback, {
     ...body,
     ...(url ? { url } : {}),
@@ -270,13 +277,8 @@ export async function apiFetch<T = any>(
     ...(fetchOptions.headers as Record<string, string>),
   };
 
-  // Recipient-facing backend notifications/e-mails must use the selected UI locale,
-  // not the browser's unrelated OS language. This is a standard request header.
   if (!Object.keys(headers).some((key) => key.toLowerCase() === "accept-language")) {
-    const selectedLocale = typeof window !== "undefined"
-      ? getLocaleFromPath(window.location.pathname) ?? readStoredLocale()
-      : null;
-    if (selectedLocale) headers["Accept-Language"] = selectedLocale;
+    Object.assign(headers, interfaceLanguageHeader());
   }
 
   if (!skipAuth && accessToken) {

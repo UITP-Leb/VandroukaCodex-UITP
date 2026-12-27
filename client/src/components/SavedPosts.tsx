@@ -183,7 +183,7 @@ export function SavedPosts() {
                   tabIndex={0}
                   aria-label={post.title}
                   onClick={() => openArticle(post)}
-                  onKeyDown={(e) => e.key === "Enter" && openArticle(post)}
+                  onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openArticle(post)}
                 >
                   <div className={styles.cardImage}>
                     <img

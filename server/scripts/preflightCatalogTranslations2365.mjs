@@ -1,5 +1,6 @@
 // Read-only production source preview. Runs BEFORE PM2 stop / database backup.
-// If migration 095 was already applied, there is no need to compare an old snapshot.
+// If migration 095 was already applied, there is no need to compare an old snapshot. A new installation
+// has none of its places: migrate.ts records 095 there without running it (isCatalogSnapshotMissing).
 import fs from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
@@ -15,12 +16,21 @@ if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL missing for read-on
 const client = new pg.Client({connectionString:process.env.DATABASE_URL});
 await client.connect();
 try {
- const {rows: applied} = await client.query(
+ const {rows: [schema]} = await client.query(
+   `SELECT to_regclass('public.schema_migrations') IS NOT NULL AS migrations,
+           to_regclass('public.location_catalog') IS NOT NULL AS catalog`
+ );
+ const {rows: applied} = schema.migrations ? await client.query(
    `SELECT EXISTS(SELECT 1 FROM public.schema_migrations WHERE id = $1) AS applied`,
    ["095_catalog_translations_001_2365"]
- );
+ ) : {rows: []};
+ const {rows: imported} = schema.catalog ? await client.query(
+   `SELECT EXISTS(SELECT 1 FROM public.location_catalog WHERE id LIKE 'belarus-travel-%') AS imported`
+ ) : {rows: []};
  if (applied[0]?.applied) {
     console.log("PASS: catalog 2365 migration already applied; preflight skipped");
+ } else if (!imported[0]?.imported) {
+    console.log("PASS: new installation without the catalog snapshot; preflight skipped");
  } else {
     const failures = [];
     let matched = 0;

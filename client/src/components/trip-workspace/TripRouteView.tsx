@@ -4,13 +4,14 @@ import dynamic from "next/dynamic";
 import { AlertCircle, Download, FileSpreadsheet, List, Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useTranslation } from "react-i18next";
 import { Avatar, AvatarGroup, Badge, Button, Loader } from "@/components/ui";
 import { TripRouteSkeleton } from "@/components/trip-workspace/TripPageSkeletons";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
+import { dragAccessibility } from "@/lib/dragAccessibility";
 import { buildExternalMapPlaceUrl, buildExternalMapRouteUrl, type ExternalMapProvider } from "@/lib/externalMapLinks";
 import { ORIGIN_STOP_ID, routeStopNumbers } from "@/lib/routeLegRouting";
 import { showToast } from "@/lib/toast";
@@ -57,6 +58,7 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
   const routeSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   // The same width at which the styles leave one column: the list or the map.
   const isMobile = useMediaQuery("(max-width: 1023px)");
@@ -355,7 +357,12 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
                 </Button>
               </div>
             )}
-            <DndContext sensors={routeSensors} collisionDetection={closestCenter} onDragEnd={handleRouteDragEnd}>
+            <DndContext
+              sensors={routeSensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleRouteDragEnd}
+              accessibility={dragAccessibility(t, (id) => stops.find((stop) => stop.id === id)?.name ?? "")}
+            >
               <SortableContext items={stops.map((stop) => stop.id)} strategy={verticalListSortingStrategy}>
                 {stops.map((stop, index) => (
                   <SortableTimelineItem

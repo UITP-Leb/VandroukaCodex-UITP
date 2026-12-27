@@ -204,8 +204,9 @@
 
 .unreadDot {
   position: absolute;
-  top: $space-8;
-  right: $space-8;
+  // On the corner of the icon: the right corner of the card belongs to the delete button.
+  top: $space-6;
+  left: 48px;
   width: 8px;
   height: 8px;
   border-radius: $radius-full;
@@ -314,7 +315,7 @@
 }
 .item { cursor: default; }
 .itemOpen .itemContent { min-width: 0; }
-.deleteButton:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+.deleteButton:focus-visible { opacity: 1; outline: 2px solid var(--c-brand); outline-offset: 2px; }
 @media (hover: none) { .deleteButton { opacity: 1; } }
 
 .itemOpen .itemTitle, .itemOpen .itemMessage, .itemOpen .itemTime { display: block; }

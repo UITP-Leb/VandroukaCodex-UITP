@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { Search, CornerDownLeft } from "lucide-react";
+import { useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import { NAV_ITEMS, ROUTE_TO_PATH } from "@/lib/navigation";
 import { Kbd } from "./ui/Kbd";
 import { cn } from "@/lib/utils";
@@ -94,12 +95,14 @@ export function CommandPaletteNext({ isOpen, onClose }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [isOpen, filtered, active, onClose]);
 
+  const overlayClick = useOverlayClick(onClose);
+
   if (!isOpen || typeof document === "undefined") return null;
 
   let runningIndex = -1;
 
   return createPortal(
-    <div className={styles.overlay} onClick={onClose} role="dialog" aria-modal>
+    <div className={styles.overlay} {...overlayClick} role="dialog" aria-modal>
       <div className={styles.palette} onClick={(e) => e.stopPropagation()}>
         <div className={styles.searchRow}>
           <Search size={16} />

@@ -392,6 +392,18 @@
   line-height: $lh-snug;
   color: var(--c-text);
   word-break: break-word;
+
+  // Looks and wraps like the plain title.
+  .eventTitleButton {
+    display: block;
+    width: 100%;
+    letter-spacing: inherit;
+    text-align: inherit;
+    cursor: inherit;
+    will-change: auto;
+
+    &:active { transform: none; }
+  }
 }
 
 .eventLine {

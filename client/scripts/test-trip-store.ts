@@ -50,6 +50,16 @@ await store().fetchTrips();
 assert.deepEqual(ids(), ["done"]);
 assert.deepEqual(requests, ["GET /trips"]);
 
+// A list that did not come is a failure, not an empty list; the next answer clears it.
+answers = {};
+await store().fetchTrips();
+assert.equal(store().loadFailed, true);
+assert.equal(store().isLoading, false);
+assert.deepEqual(ids(), ["done"]);
+answers = { "GET /trips": [apiTrip("done", completed)] };
+await store().fetchTrips();
+assert.equal(store().loadFailed, false);
+
 // Deleting a trip deletes this trip only.
 useTripsStore.setState((state) => ({ trips: [...state.trips, { ...state.trips[0], id: "other", creationState: shell }] as typeof state.trips }));
 requests = [];
