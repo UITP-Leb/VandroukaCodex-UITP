@@ -2,7 +2,7 @@
 
 import { motion, AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState } from "react";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import { useRouter, usePathname } from "next/navigation";
 import {
   Camera,
@@ -49,6 +49,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const profileDialogRef = useRef<HTMLDivElement>(null);
   useAccessibleOverlay({ open: isOpen, containerRef: profileDialogRef, onClose });
+  const overlayClick = useOverlayClick(onClose);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const activeTripId = useTripsStore((s) => s.activeTrip);
   const trips = useTripsStore((s) => s.trips);
@@ -143,7 +144,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className={styles.overlay}
-          onClick={onClose}
+          {...overlayClick}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}

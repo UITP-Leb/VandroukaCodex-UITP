@@ -3902,7 +3902,9 @@
     "label": "Theme",
     "light": "Light",
     "system": "System",
-    "dark": "Dark"
+    "dark": "Dark",
+    "toLight": "Switch to the light theme",
+    "toDark": "Switch to the dark theme"
   },
   "errorBoundary": {
     "title": "Something went wrong",
