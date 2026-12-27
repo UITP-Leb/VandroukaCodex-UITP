@@ -2,6 +2,8 @@ import nextEnv from "@next/env";
 import { getPayload } from "payload";
 import { Pool } from "pg";
 
+import { openContentSeedLog } from "../lib/contentSeedLog";
+
 nextEnv.loadEnvConfig(process.cwd());
 
 type LegacyPost = {
@@ -41,6 +43,7 @@ async function main() {
 
     const { default: config } = await import("../payload.config");
     const payload = await getPayload({ config });
+    const seedLog = await openContentSeedLog(payload);
     const legacy = await pool.query<LegacyPost>(
       `SELECT status, featured, category, title, slug, excerpt, content, cover_image, tags,
               submitted_by_id, submitted_by_name, submitted_by_email, author_role,
@@ -58,12 +61,7 @@ async function main() {
         where: { slug: { equals: post.slug } },
         limit: 1,
       });
-      if (existing.totalDocs > 0) {
-        skipped += 1;
-        continue;
-      }
-
-      await payload.create({
+      const imported = await seedLog.offer(`blog-post:${post.slug}`, existing.totalDocs > 0, () => payload.create({
         collection: "blog-posts",
         overrideAccess: true,
         data: {
@@ -85,8 +83,9 @@ async function main() {
           published_at: post.published_at?.toISOString() ?? null,
           rejection_reason: post.rejection_reason ?? undefined,
         },
-      });
-      inserted += 1;
+      }));
+      if (imported) inserted += 1;
+      else skipped += 1;
     }
 
     console.log(`Legacy blog migration complete: inserted=${inserted}, skipped=${skipped}, source preserved.`);
