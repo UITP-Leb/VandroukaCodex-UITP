@@ -49,12 +49,22 @@ export async function pendingMigrations(): Promise<string[]> {
   return ids.filter((id) => !appliedIds.has(id));
 }
 
+/** PostgreSQL is starting, stopping or out of reach. Wrong settings (password, database name) are not. */
+function databaseUnavailable(err: unknown): boolean {
+  const { code, message } = err as { code?: string; message?: string };
+  return /^(?:08|57P0|ECONN|ETIMEDOUT)/.test(code ?? "") || /^(?:Connection terminated|timeout exceeded)/.test(message ?? "");
+}
+
 /** The web process never migrates; it starts serving once the schema matches the build. */
 export async function waitForSchema(): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
-    const pending = await pendingMigrations();
-    if (pending.length === 0) return;
-    if (attempt % 30 === 0) {
+    const pending = await pendingMigrations().catch((err: unknown) => {
+      if (!databaseUnavailable(err)) throw err;
+      if (attempt % 30 === 0) console.warn("[db] waiting for the database:", err instanceof Error ? err.message : err);
+      return null;
+    });
+    if (pending?.length === 0) return;
+    if (pending && attempt % 30 === 0) {
       console.log(`[db] waiting for ${pending.length} migration(s), next: ${pending[0]}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -88,6 +98,10 @@ async function applyMigration(client: DbClient, file: string): Promise<void> {
 export async function runMigrations(): Promise<void> {
   const client = await pool.connect();
   let lockHeld = false;
+  let lost: Error | undefined;
+  // Without a listener a lost connection would end the process before the failed query is reported.
+  const onConnectionLost = (err: Error) => { lost = err; };
+  client.on("error", onConnectionLost);
   try {
     await client.query("SELECT pg_advisory_lock(hashtext($1))", [MIGRATION_LOCK_KEY]);
     lockHeld = true;
@@ -156,6 +170,7 @@ export async function runMigrations(): Promise<void> {
     if (lockHeld) {
       await client.query("SELECT pg_advisory_unlock(hashtext($1))", [MIGRATION_LOCK_KEY]).catch(() => undefined);
     }
-    client.release();
+    client.release(lost);
+    client.off("error", onConnectionLost);
   }
 }

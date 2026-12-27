@@ -806,8 +806,7 @@ function sendSelectionError(res: Response, error: unknown) {
   if (error instanceof ActivitySelectionError) {
     return res.status(error.status).json({ error: error.message, code: error.code, current: error.current });
   }
-  console.error("[locations] selection mutation failed:", error);
-  return res.status(500).json({ error: "Failed to save location selections", code: "ACTIVITY_SAVE_FAILED" });
+  throw error;
 }
 
 async function routeSelectionLimitForUser(userId: string, tripId: string): Promise<number | null> {

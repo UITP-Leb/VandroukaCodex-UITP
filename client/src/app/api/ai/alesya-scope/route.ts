@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { classifyAlesyaScope, type AlesyaSurface } from "@/lib/alesyaCore";
+import { requireSession } from "@/lib/alesyaTripAccess";
 
 const SURFACES: AlesyaSurface[] = [
   "group-chat",
@@ -10,6 +11,9 @@ const SURFACES: AlesyaSurface[] = [
 ];
 
 export async function POST(req: NextRequest) {
+  const unauthorized = await requireSession(req);
+  if (unauthorized) return unauthorized;
+
   try {
     const { message, surface } = await req.json();
     const resolvedSurface: AlesyaSurface = SURFACES.includes(surface) ? surface : "group-chat";

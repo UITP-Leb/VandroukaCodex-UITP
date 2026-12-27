@@ -1095,7 +1095,8 @@
   cursor: pointer;
   transition: background 0.15s;
 
-  &:hover { background: var(--c-brand-hover); }
+  &:hover:not(:disabled) { background: var(--c-brand-hover); }
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
 }
 
 .qrBtn {

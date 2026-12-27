@@ -1,4 +1,4 @@
-import { getCached, setCached } from "./yandexTransportCache";
+import { cachedLoad } from "./yandexTransportCache";
 import {
   YandexSearchResponse,
   YandexStationsListResponse,
@@ -68,24 +68,37 @@ async function requestYandex<T>(
   }
 }
 
-export async function searchYandexSegments(params: RequestParams): Promise<YandexSearchResponse> {
-  const cacheKey = `segments:${JSON.stringify(params)}`;
-  const cached = getCached<YandexSearchResponse>(cacheKey);
-  if (cached) return cached;
-
-  const data = await requestYandex<YandexSearchResponse>("/search/", params);
-  return setCached(cacheKey, data, 5 * 60 * 1000);
+export function searchYandexSegments(params: RequestParams): Promise<YandexSearchResponse> {
+  return cachedLoad(`segments:${JSON.stringify(params)}`, 5 * 60 * 1000, () =>
+    requestYandex<YandexSearchResponse>("/search/", params));
 }
 
-export async function getYandexStationsList(lang: string): Promise<YandexStationsListResponse> {
-  const cacheKey = `stations:${lang}`;
-  const cached = getCached<YandexStationsListResponse>(cacheKey);
-  if (cached) return cached;
+export function cleanLang(lang: string | null): string {
+  if (lang === "en_US" || lang === "be_BY" || lang === "tr_TR" || lang === "uk_UA") return lang;
+  return "ru_RU";
+}
 
-  const data = await requestYandex<YandexStationsListResponse>(
-    "/stations_list/",
-    { lang },
-    20000
-  );
-  return setCached(cacheKey, data, 24 * 60 * 60 * 1000);
+/** The list weighs tens of megabytes: one copy per known language, only with the fields the search reads. */
+export function getYandexStationsList(lang: string): Promise<YandexStationsListResponse> {
+  const language = cleanLang(lang);
+  return cachedLoad(`stations:${language}`, 24 * 60 * 60 * 1000, async () => {
+    const data = await requestYandex<YandexStationsListResponse>("/stations_list/", { lang: language }, 20000);
+    return {
+      countries: data.countries?.map(({ title, regions }) => ({
+        title,
+        regions: regions?.map((region) => ({
+          title: region.title,
+          settlements: region.settlements?.map((settlement) => ({
+            title: settlement.title,
+            codes: settlement.codes,
+            stations: settlement.stations?.map((station) => ({
+              title: station.title,
+              transport_type: station.transport_type,
+              codes: station.codes,
+            })),
+          })),
+        })),
+      })),
+    };
+  });
 }

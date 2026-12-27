@@ -224,7 +224,7 @@ export function BillingDashboard() {
         {tester && revealTester && <div className={styles.testerBadge}><ShieldCheck size={15} /> {t("billing.testerBadge")}</div>}
       </section>
 
-      <section className={styles.card}>
+      {provider?.qaPlanSwitchAvailable && <section className={styles.card}>
         <div className={styles.qaPlanHeader}>
           <div>
             <h2>{t("billing.qaPlanToggleTitle")}</h2>
@@ -249,7 +249,7 @@ export function BillingDashboard() {
             </span>
           </div>
         </div>
-      </section>
+      </section>}
 
       {hasPlaceholder && <div className={styles.warning}>{t("billing.placeholder")}</div>}
       {provider && !provider.webpayReady && <div className={styles.note}>{t("billing.webpayPending")}</div>}

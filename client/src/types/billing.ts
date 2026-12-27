@@ -58,6 +58,8 @@ export type BillingProviderState = {
   webpayAdapterEnabled: boolean;
   annualEnabled: boolean;
   localPaidShortcutAvailable?: boolean;
+  /** The FREE/PAID test switch: true only on the QA stack. */
+  qaPlanSwitchAvailable?: boolean;
 };
 
 export type BillingMe = {

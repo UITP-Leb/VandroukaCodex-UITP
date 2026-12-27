@@ -42,8 +42,7 @@ function sendBudgetError(res: Response, error: unknown) {
   if (error instanceof BudgetAllocationError) {
     return res.status(error.status).json({ error: error.message, code: error.code, current: error.current });
   }
-  console.error("[budget] mutation failed:", error);
-  return res.status(500).json({ error: "Failed to update budget", code: "BUDGET_UPDATE_FAILED" });
+  throw error;
 }
 
 function assertWithinBudgetCap(amount: number, currency: string): void {

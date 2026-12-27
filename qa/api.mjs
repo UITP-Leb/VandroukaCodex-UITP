@@ -1,5 +1,6 @@
-import { QaReport, assert, assertQaIdentity, baseUrl, bearer, request, runId } from "./lib.mjs";
+import { QaReport, apiUrl, assert, assertQaIdentity, baseUrl, bearer, request, runId } from "./lib.mjs";
 import { randomUUID } from "node:crypto";
+import net from "node:net";
 import { runAdminChecks } from "./admin-checks.mjs";
 
 const report = new QaReport("api");
@@ -44,6 +45,17 @@ const guestInput = {
 await report.check("health", async () => {
   const { response, body } = await request("/api/health");
   assert(response.status === 200 && body?.ok === true, `health ${response.status}`);
+});
+await report.check("API listens on its own loopback address only", async () => {
+  const { hostname, port } = new URL(apiUrl);
+  if (hostname !== "127.0.0.1") return { skipped: "the API runs elsewhere" };
+  // The second loopback address answers only when a service listens on every address.
+  const answered = await new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.2", port: Number(port), timeout: 3_000 }, () => { socket.destroy(); resolve(true); });
+    socket.on("error", () => resolve(false));
+    socket.on("timeout", () => { socket.destroy(); resolve(false); });
+  });
+  assert(!answered, "the API answers on another address");
 });
 await report.check("unknown API returns JSON 404", async () => {
   const { response, body } = await request(`/api/qa-missing-${Date.now()}`);
@@ -487,6 +499,15 @@ if (!hasCredentials) {
     });
     assert(first.response.status === 200 && second.response.status === 200, `accept ${first.response.status}/${second.response.status}`);
     assert(second.body?.alreadyAccepted === true, "repeat accept was not idempotent");
+  });
+  await report.check("an unused invite link is repeated and survives a visit of the organizer", async () => {
+    const link = () => request(`/api/trips/${createdTripId}/invite-link`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: "{}" });
+    const [first, again] = [await link(), await link()];
+    assert(first.response.status === 201 && first.body.url === again.body.url, `repeated link ${first.response.status}/${again.response.status}`);
+    const path = `/api/trips/invites/${encodeURIComponent(new URL(first.body.url).searchParams.get("token"))}`;
+    const own = await request(`${path}/accept`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: "{}" });
+    const preview = await request(path);
+    assert(own.response.status === 200 && own.body?.alreadyAccepted === true && preview.body?.status === "pending", `organizer visit ${own.response.status}/${preview.body?.status}`);
   });
   await report.check("member cannot invite", async () => {
     const { response } = await request(`/api/trips/${createdTripId}/invite`, {

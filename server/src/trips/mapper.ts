@@ -1,7 +1,8 @@
 import { query } from "../db.js";
 import type { MessageRow, TaskRow, TripInviteRow, TripMemberRow, TripRow } from "../db/types.js";
 import type { TripPermissions } from "../db/types.js";
-import { parseCreationState } from "./creationState.js";
+import { creationStateForRole, parseCreationState } from "./creationState.js";
+import { effectiveInviteStatus, type InviteStatus } from "./groupService.js";
 
 export function safeJSON<T>(raw: unknown, fallback: T): T {
   if (raw == null) return fallback;
@@ -85,7 +86,7 @@ function mapInviteRow(r: TripInviteRow): InviteApiRow {
   return {
     id: r.id,
     email: r.email,
-    status: r.status,
+    status: effectiveInviteStatus(r.status as InviteStatus, r.expires_at),
     expiresAt: r.expires_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -201,6 +202,7 @@ export function tripCalendarDay(value: string | Date | null | undefined): string
 }
 
 export function tripToApi(row: TripRow, permissions?: TripPermissions) {
+  const creationState = parseCreationState(row.creation_state_json);
   return {
     id: row.id,
     owner_id: row.owner_id,
@@ -216,7 +218,7 @@ export function tripToApi(row: TripRow, permissions?: TripPermissions) {
     workspace_mode: row.workspace_mode ?? "solo",
     group_status: row.group_status ?? "active",
     route: safeJSON(row.route_json, null),
-    creationState: parseCreationState(row.creation_state_json) ?? undefined,
+    creationState: creationState ? creationStateForRole(creationState, permissions?.role) : undefined,
     ...(permissions ? { permissions } : {}),
   };
 }

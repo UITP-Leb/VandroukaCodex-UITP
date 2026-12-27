@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import { publicFormLimit } from "../auth/rateLimit.js";
 import { emailSupportAddress, isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 
 export const contactRouter = Router();
@@ -11,7 +12,7 @@ const contactSchema = z.object({
   message: z.string().trim().min(10).max(4000),
 });
 
-contactRouter.post("/", async (req: Request, res: Response) => {
+contactRouter.post("/", publicFormLimit(), async (req: Request, res: Response) => {
   const parsed = contactSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Проверьте правильность заполнения формы" });

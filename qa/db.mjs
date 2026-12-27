@@ -33,7 +33,7 @@ function npm(script) {
   const windows = process.platform === "win32";
   const result = spawnSync(windows ? "cmd.exe" : "npm", windows ? ["/d", "/s", "/c", `npm run ${script}`] : ["run", script], {
     cwd: path.join(repoRoot, "server"),
-    env: { ...process.env, DATABASE_URL: databaseUrl, QA_DATABASE_URL: databaseUrl, QA_AUTH_ATTEMPTS: "" },
+    env: { ...process.env, APP_ENV: "qa", DATABASE_URL: databaseUrl, QA_DATABASE_URL: databaseUrl, QA_AUTH_ATTEMPTS: "" },
     stdio: "inherit",
   });
   return result.status === 0;

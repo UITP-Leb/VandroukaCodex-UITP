@@ -31,21 +31,15 @@ export function PDFPreview({ isOpen, onClose, route }: PDFPreviewProps) {
         void loadPreview();
       });
     }
-    // Освобождаем Blob URL при закрытии
-    if (!isOpen && pdfBlobUrl) {
-      URL.revokeObjectURL(pdfBlobUrl);
-      setPdfBlobUrl(null);
-    }
+    if (!isOpen) setPdfBlobUrl(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, route]);
 
-  // Освобождаем при размонтировании
+  // Освобождаем Blob URL при закрытии, замене и размонтировании
   useEffect(() => {
-    return () => {
-      if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!pdfBlobUrl) return;
+    return () => URL.revokeObjectURL(pdfBlobUrl);
+  }, [pdfBlobUrl]);
 
   const loadPreview = async () => {
     if (!route) return;

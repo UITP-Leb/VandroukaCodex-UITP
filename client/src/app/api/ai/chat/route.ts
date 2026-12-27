@@ -8,7 +8,7 @@ import { appendRagToSystemPromptWithMeta } from "@/lib/ragContext";
 import { buildAnnualEventKnowledgeForAlesya, needsAnnualEventKnowledge } from "@/lib/eventKnowledge";
 import { readAlesyaPublishedEvents } from "@/lib/alesyaCmsEventContext";
 import { safeAlesyaConversationHistory } from "@/lib/alesyaConversationHistory";
-import { browserAccessToken, requireTripReadAccess } from "@/lib/alesyaTripAccess";
+import { browserAccessToken, requireSession, requireTripReadAccess } from "@/lib/alesyaTripAccess";
 import {
   detectAlesyaLanguage,
   localizedAlesyaUnavailable,
@@ -16,6 +16,9 @@ import {
 } from "@/lib/alesyaLocalization";
 
 export async function POST(req: NextRequest) {
+  const unauthorized = await requireSession(req);
+  if (unauthorized) return unauthorized;
+
   const interfaceLocale = req.cookies.get("vandrouka.language")?.value ?? req.headers.get("accept-language") ?? "ru";
   if (!isAiConfigured()) {
     return new Response(
