@@ -243,7 +243,7 @@ function EditProfileSection({
       onDone?.();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setStatus(t("profileScreen.status.emailInUse"));
-      else setStatus(t("common.saveFailed"));
+      else setStatus(authErrorMessage(error, t, "common.saveFailed"));
     } finally {
       setSaving(false);
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CreditCard, Headphones, Landmark, Loader2, ShieldCheck, Users, UserRound } from "lucide-react";
@@ -11,6 +11,8 @@ import { subscriptionTierName } from "@/lib/subscriptionI18n";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { SubscriptionTier } from "@/types/subscription";
 import type { BillingMode, BillingPayment, BillingPaymentMethod, BillingPeriod } from "@/types/billing";
+import { Button } from "./ui";
+import { EmptyState } from "./ui/EmptyState";
 import { EscortRequestForm } from "./EscortRequestForm";
 import styles from "./BillingDashboard.module.scss";
 
@@ -41,7 +43,7 @@ export function BillingDashboard() {
   const reason = searchParams.get("reason");
   const revealTester = testerQueryEnabled(searchParams.get("tester"));
   const {
-    tier, subscription, payments, plans, provider, tester, qaPaidOverride, isLoading,
+    tier, subscription, payments, plans, provider, tester, qaPaidOverride, isLoaded,
     loadSubscription, loadTripAccess,
   } = useSubscriptionStore();
   const tripAccess = useSubscriptionStore((state) => tripId ? state.tripAccess[tripId] : undefined);
@@ -53,14 +55,18 @@ export function BillingDashboard() {
   const [paymentMethod, setPaymentMethod] = useState<BillingPaymentMethod>("card");
   const [groupMode, setGroupMode] = useState<Exclude<BillingMode, "unselected">>("individual");
   const [submitting, setSubmitting] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState("");
   const [testerSecret, setTesterSecret] = useState("");
   const [escortOpen, setEscortOpen] = useState(false);
   const [qaPaidSubmitting, setQaPaidSubmitting] = useState(false);
 
-  useEffect(() => {
-    void loadSubscription().catch(() => undefined);
+  const load = useCallback(() => {
+    setLoadFailed(false);
+    void loadSubscription().catch(() => setLoadFailed(true));
   }, [loadSubscription]);
+
+  useEffect(() => load(), [load]);
 
   useEffect(() => {
     if (!tripId) return;
@@ -215,7 +221,18 @@ export function BillingDashboard() {
     }
   }
 
-  if (isLoading && plans.length === 0) return <div className={styles.loading}><Loader2 size={18} />{t("billing.loading")}</div>;
+  // Until the server has answered nobody knows the plan: the free one would be a guess.
+  if (!isLoaded && loadFailed) {
+    return (
+      <div role="alert">
+        <EmptyState
+          title={t("billing.loadError")}
+          actions={<Button size="sm" variant="outline" onClick={load}>{t("common.retry")}</Button>}
+        />
+      </div>
+    );
+  }
+  if (!isLoaded) return <div className={styles.loading}><Loader2 size={18} />{t("billing.loading")}</div>;
 
   return (
     <div className={styles.root}>

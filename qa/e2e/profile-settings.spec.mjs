@@ -64,6 +64,30 @@ test("profile and privacy forms show the stored values and save only what was ch
   }
 });
 
+test("the profile form tells why a new address was not accepted", async ({ page }) => {
+  await login(page);
+  await page.goto("/ru/dashboard/profile/edit", { waitUntil: "domcontentloaded" });
+  const refusal = "Почтовый сервис временно недоступен";
+  await page.route(/\/remote-api\/profile$/, (route) => route.request().method() === "PATCH"
+    ? route.fulfill({ status: 503, json: { error: refusal, code: "EMAIL_SEND_FAILED" } })
+    : route.continue());
+  await page.getByLabel("Электронная почта").fill("qa-next-address@example.test");
+  await page.getByRole("button", { name: "Сохранить профиль" }).click();
+  await expect(page.getByRole("status")).toHaveText(refusal);
+});
+
+test("the tariff page names no plan while the server does not answer", async ({ page }) => {
+  await login(page);
+  const isPlanRequest = /\/billing\/me$/;
+  await page.route(isPlanRequest, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }));
+  await page.goto("/ru/dashboard/profile/billing", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Не удалось загрузить тариф")).toBeVisible();
+  await expect(page.getByText("Текущий тариф")).toHaveCount(0);
+  await page.unroute(isPlanRequest);
+  await page.getByRole("button", { name: "Повторить" }).click();
+  await expect(page.getByText("Текущий тариф")).toBeVisible();
+});
+
 test("a support request keeps its text until the server accepted it", async ({ page }) => {
   await login(page);
   await page.goto("/ru/dashboard/profile/support", { waitUntil: "domcontentloaded" });
@@ -101,6 +125,8 @@ test("the security page leads to the profile form and to the password form", asy
   const current = page.locator('input[autocomplete="current-password"]');
   await expect(current).toHaveAttribute("type", "password");
   const eye = page.getByRole("button", { name: "Показать пароль" }).first();
+  // The form is still opening: hovering waits until the button stands in its place.
+  await eye.hover();
   const box = await eye.boundingBox();
   // A click presses and releases at one point: the button must not move away in between.
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 2);
