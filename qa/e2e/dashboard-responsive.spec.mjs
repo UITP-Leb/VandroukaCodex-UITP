@@ -99,7 +99,11 @@ test("the round plus button of the bottom bar starts the trip wizard",async({pag
  const created=[];
  page.on("request",request=>{if(request.method()==="POST"&&/\/trips$/.test(new URL(request.url()).pathname))created.push(request.url());});
  await page.goto("/ru/dashboard/groups",{waitUntil:"domcontentloaded"});
- await page.getByRole("button",{name:"Создать маршрут",exact:true}).click();
+ // The bar gives way to the keyboard while the chat, which takes the focus when it opens, is typed in.
+ await expect(async()=>{
+  await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();});
+  await page.getByRole("button",{name:"Создать маршрут",exact:true}).click({timeout:2000});
+ }).toPass({timeout:30000});
  await expect(page).toHaveURL(/\/ru\/onboarding(?:\?|$)/,{timeout:20000});
  expect(created).toEqual([]);
 });

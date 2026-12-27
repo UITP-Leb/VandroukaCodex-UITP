@@ -7,6 +7,7 @@ import { assertTripMember, authorizeTrip } from "../access.js";
 import { touchTrip } from "../onboarding.js";
 import { loadBudgetForRole } from "../sectionLoaders.js";
 import { hub } from "../../ws/hub.js";
+import { clientErrorStatus } from "../../lib/httpErrors.js";
 import { uuid } from "../../lib/ids.js";
 import { conversionStamp, convertCurrency } from "../../lib/currency.js";
 import { MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
@@ -42,7 +43,9 @@ function sendBudgetError(res: Response, error: unknown) {
   if (error instanceof BudgetAllocationError) {
     return res.status(error.status).json({ error: error.message, code: error.code, current: error.current });
   }
-  throw error;
+  if (clientErrorStatus(error)) throw error;
+  console.error("[budget] mutation failed:", error);
+  return res.status(500).json({ error: "Failed to update budget", code: "BUDGET_UPDATE_FAILED" });
 }
 
 function assertWithinBudgetCap(amount: number, currency: string): void {

@@ -52,7 +52,8 @@ export function formatCurrency(amount: number, currency: string = "BYN", locale?
   const cur = toCurrency(currency);
   const appLocale = normalizeAppLocale(locale);
   const symbol = appLocale === "ru" || appLocale === "be" ? CYRILLIC_CURRENCY_LABEL[cur] : cur;
-  const formatted = new Intl.NumberFormat(BROWSER_LOCALE_TAGS[appLocale], {
+  // Chromium has no Belarusian numbers and would take the language of the browser: they look like the Russian ones.
+  const formatted = new Intl.NumberFormat([BROWSER_LOCALE_TAGS[appLocale], "ru-BY"], {
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(amount);

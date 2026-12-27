@@ -2,7 +2,7 @@
 import type { TFunction } from "i18next";
 import { arrayMove } from "@dnd-kit/sortable";
 import { catalogCleanName } from "@/lib/catalogLocations";
-import { ORIGIN_STOP_ID } from "@/lib/routeLegRouting";
+import { ORIGIN_STOP_ID, defaultLegMode } from "@/lib/routeLegRouting";
 import { haversineDistanceKm, type RouteNearbySuggestion } from "@/lib/routeNearbySuggestions";
 import type { TripLocationSelection } from "@/hooks/useTripWorkspaceSections";
 import type { TripGoal } from "@/onboarding/onboardingTypes";
@@ -79,20 +79,22 @@ export function suggestionInsertionPlacement(
   };
 }
 
-export function rebuildLegsForStops(nextStops: RouteStop[], currentLegs: RouteLeg[]): RouteLeg[] {
+/** A leg belongs to one ordered pair of stops. A new pair starts with the usual transport of the trip. */
+export function rebuildLegsForStops(
+  nextStops: RouteStop[],
+  currentLegs: RouteLeg[],
+  preferredTransport?: string | null,
+): RouteLeg[] {
   const legByPair = new Map(currentLegs.map((leg) => [`${leg.fromStopId}:${leg.toStopId}`, leg]));
   return nextStops.slice(0, -1).map((stop, index) => {
     const next = nextStops[index + 1]!;
-    const existing = legByPair.get(`${stop.id}:${next.id}`);
-    return {
-      id: existing?.id ?? `route-leg-${stop.id}-${next.id}`,
+    return legByPair.get(`${stop.id}:${next.id}`) ?? {
+      id: `route-leg-${stop.id}-${next.id}`,
       fromStopId: stop.id,
       toStopId: next.id,
-      mode: existing?.mode ?? currentLegs[Math.min(index, Math.max(0, currentLegs.length - 1))]?.mode ?? "drive",
-      duration: existing?.duration ?? "—",
-      distance: existing?.distance ?? "—",
-      via: existing?.via,
-      bookedBookingId: existing?.bookedBookingId,
+      mode: defaultLegMode(stop.coordinates, next.coordinates, preferredTransport),
+      duration: "—",
+      distance: "—",
     };
   });
 }

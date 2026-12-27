@@ -19,6 +19,7 @@ const { defaultTripCreationState } = await import("../src/trips/creationState.js
 const { fetchTripContext } = await import("../src/rag/tripContext.js");
 const { backfillMissingRoutesFromSelections } = await import("../src/trips/routeFromSelections.js");
 const { hub } = await import("../src/ws/hub.js");
+const { toDateKey } = await import("../src/lib/dates.js");
 
 const server = http.createServer(createApp(["http://localhost:3000"]));
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -216,6 +217,75 @@ try {
     } finally {
       await setPaid(true);
     }
+  });
+
+  await check("a route that outgrew the free plan can be edited and shortened, but not extended", async () => {
+    const tripId = await newTrip();
+    const setPaid = (isPaid: boolean) => query("UPDATE users SET qa_paid_override = $1 WHERE id = $2", [isPaid, owner]);
+    const own = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `own-${index}`, type: "custom", day: 1, time: `1${index}:00`, name: `Own ${index}`, coordinates: [53.13, 26.01], source: "user-choice",
+      }));
+    const save = (stops: unknown[]) => call(owner, "PUT", `/trips/${tripId}/route`, { stops, legs: [] });
+    assert.equal((await save(own(8))).status, 200);
+    await setPaid(false);
+    try {
+      const { stops } = await route(tripId);
+      assert.equal((await save([...stops].reverse())).status, 200);
+      assert.equal((await save(stops.slice(1))).status, 200);
+      const longer = await save(own(8));
+      assert.deepEqual([longer.status, longer.body.code, longer.body.maxRoutePoints], [402, "ROUTE_POINT_LIMIT", 5]);
+      assert.equal((await route(tripId)).stops.length, 7);
+      assert.equal((await save(stops.slice(0, 4))).status, 200);
+      assert.equal((await save(own(6))).status, 402);
+      assert.equal((await save(own(5))).status, 200);
+    } finally {
+      await setPaid(true);
+    }
+  });
+
+  await check("a stop without a name is named in the language of its author, a real name stays", async () => {
+    const tripId = await newTrip();
+    const stops = ["", "Untitled", "Кафе Unknown Pleasures"].map((name, index) => ({
+      id: `own-${index}`, type: index === 1 ? "restaurant" : "custom", day: 2, time: `1${index}:00`, name, coordinates: [53.13, 26.01], source: "user-choice",
+    }));
+    const names = async () => {
+      const saved = await call(owner, "PUT", `/trips/${tripId}/route`, { stops, legs: [] });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      return saved.body.stops.map((stop: any) => stop.name);
+    };
+    assert.deepEqual(await names(), ["Точка маршрута 1", "Питание, день 2", "Кафе Unknown Pleasures"]);
+    await query("UPDATE users SET profile_json = '{\"language\":\"en\"}' WHERE id = $1", [owner]);
+    assert.deepEqual(await names(), ["Route stop 1", "Meal stop, day 2", "Кафе Unknown Pleasures"]);
+  });
+
+  await check("a trip without chosen dates stays on the days of its first content", async () => {
+    // A new trip gets real dates, a trip of an earlier version still has relative ones.
+    assert.match(String(defaultTripCreationState().travelDates.departureDate), /^\d{4}-\d{2}-\d{2}$/);
+    const travelDates = { departureDate: "auto +7 days", returnDate: "auto +14 days", flexibleDates: false };
+    const inDays = (days: number) => toDateKey(new Date(Date.now() + days * 86_400_000));
+    const dates = (tripId: string) =>
+      queryOne<{ start: string | null; end: string | null }>(
+        `SELECT start_date::text AS start, end_date::text AS "end" FROM trips WHERE id = $1`,
+        [tripId]
+      );
+    const undated = async () => {
+      const tripId = await newTrip(defaultTripCreationState({ travelDates }));
+      await query("UPDATE trips SET start_date = NULL, end_date = NULL WHERE id = $1", [tripId]);
+      return tripId;
+    };
+    const event = (date: string) => ({ date, type: "activity", title: "Walk", time: "10:00", lines: [] });
+
+    const withEvent = await undated();
+    assert.equal((await call(owner, "PUT", `/trips/${withEvent}/calendar/events`, event(inDays(1)))).status, 409);
+    assert.deepEqual(await dates(withEvent), { start: null, end: null });
+    assert.equal((await call(owner, "PUT", `/trips/${withEvent}/calendar/events`, event(inDays(7)))).status, 200);
+    assert.deepEqual(await dates(withEvent), { start: inDays(7), end: inDays(14) });
+
+    const withStop = await undated();
+    const stop = { id: "own", type: "custom", day: 1, time: "10:00", name: "Own", coordinates: [53.13, 26.01], source: "user-choice" };
+    assert.equal((await call(owner, "PUT", `/trips/${withStop}/route`, { stops: [stop], legs: [] })).status, 200);
+    assert.deepEqual(await dates(withStop), { start: inDays(7), end: inDays(14) });
   });
 
   await check("a new order of places moves them between the existing days", async () => {

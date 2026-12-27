@@ -1572,7 +1572,6 @@
         "flexibleDates": "Гнуткія даты",
         "duration": "{{days}} дн. · {{nights}} ноч.",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "{{amount}} {{currency}} у ўліку",
         "alesyaTitle": "Што можна спытаць у Алесі",
         "alesyaHint": "Спытайце Алесю пра маршрут, расклад, славутасці, мясцовыя рэкамендацыі і лагістыку паездкі.",
         "transportModes": {
@@ -2074,6 +2073,7 @@
       "orderSaveError": "Не ўдалося змяніць парадак маршруту",
       "nearbySuggestion": {
         "kicker": "Можна наведаць па дарозе",
+        "event": "Падзея: {{date}}.",
         "distance": "{{distance}} км ад маршруту",
         "reason": "Падабрана паводле вашых інтарэсаў і знаходзіцца не далей за 10 км ад лініі маршруту.",
         "add": "Дадаць у маршрут",

@@ -471,6 +471,31 @@ test("a refusal from before the payment is not shown again while the access is c
   await expect(retry).toBeVisible();
   await expect(wall).toHaveCount(0);
   answer = "paid";
-  await retry.click();
-  await expect(page.locator("textarea").last()).toBeVisible();
+  // The page may ask again by itself, and then the button is gone before the click.
+  await retry.click({ timeout: 5_000 }).catch(() => undefined);
+  await expect(page.locator("textarea").last()).toBeVisible({ timeout: 30_000 });
+});
+
+test("the summary shows the saved route and the budget of its reader, not the defaults of the form", async ({ page }) => {
+  const tripId = await createGroup("QA chat: summary");
+  try {
+    const summary = page.locator('[class*="TripSummarySystemCard_content__"]').first();
+    const row = (label) => summary.locator("li").filter({ hasText: label });
+    await enter(page, people.member, `/ru/dashboard/trip/${tripId}`);
+    for (const label of ["Откуда", "Транспорт", "Цель поездки"]) {
+      await expect(row(label)).toContainText("Пока не указано", { timeout: 30_000 });
+    }
+    await expect(row("Бюджет")).toHaveCount(0);
+
+    for (const catalogLocationId of ["qa-poi-mir-culture", "qa-poi-naliboki-nature"]) {
+      await api(people.organizer, "POST", `/trips/${tripId}/locations/selections`, { catalogLocationId });
+    }
+    await api(people.organizer, "PATCH", `/trips/${tripId}/budget`, { total_budget: 900, currency: "EUR", categories: [] });
+    await api(people.member, "PATCH", `/trips/${tripId}/budget/personal`, { total_budget: 250, categories: [] });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(row("Маршрут")).toContainText("Мирский замок → Налибокская пуща", { timeout: 30_000 });
+    await expect(row("Бюджет")).toContainText("~250 EUR");
+  } finally {
+    await api(people.organizer, "DELETE", `/trips/${tripId}`).catch(() => undefined);
+  }
 });

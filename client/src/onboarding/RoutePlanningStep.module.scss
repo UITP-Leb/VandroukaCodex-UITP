@@ -10,6 +10,8 @@
 }
 
 .mapSide {
+  // Room for the location button beside the legend of the map.
+  --map-corner-space: 40px;
   flex: 0 0 63%;
   position: relative;
   height: 100%;

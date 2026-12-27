@@ -1572,7 +1572,6 @@
         "flexibleDates": "Flexible dates",
         "duration": "$t(common.dayCount, {\"count\": {{days}} }) · $t(common.nightCount, {\"count\": {{nights}} })",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "{{amount}} {{currency}} tracked",
         "alesyaTitle": "What you can ask Alesya",
         "alesyaHint": "Ask Alesya about your route, schedule, sights, local recommendations, and trip logistics.",
         "transportModes": {
@@ -2074,6 +2073,7 @@
       "orderSaveError": "Could not update route order",
       "nearbySuggestion": {
         "kicker": "Worth a stop on the way",
+        "event": "Event: {{date}}.",
         "distance": "{{distance}} km from route",
         "reason": "Matched to your interests and located within 10 km of the route line.",
         "add": "Add to route",

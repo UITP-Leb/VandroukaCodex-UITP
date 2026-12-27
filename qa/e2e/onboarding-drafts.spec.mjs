@@ -27,8 +27,10 @@ async function person(request, role) {
   const ownTrips = async () => (await call("GET", "/trips")).body.filter((trip) => trip.owner_id === user.id);
   const before = new Set();
   for (const trip of await ownTrips()) {
-    // A draft left by an interrupted run would be continued instead of a new trip.
-    if (trip.creationState?.onboardingCompleted === false) await call("DELETE", `/trips/${trip.id}`);
+    // A draft left by an interrupted run would be continued instead of a new trip. A trip made
+    // outside the wizard has no trip type and belongs to other tests.
+    const answers = trip.creationState;
+    if (answers?.onboardingCompleted === false && answers.tripType != null) await call("DELETE", `/trips/${trip.id}`);
     else before.add(trip.id);
   }
   return {
@@ -359,7 +361,21 @@ test("the route follows the answers until the person changes it", async ({ page,
     const ofCulture = await stops();
     await expect(page.getByText("Минск, Беларусь", { exact: true })).toBeVisible();
 
+    // While the catalog does not answer, the earlier route stays on the screen.
+    const isSuggestion = (url) => url.pathname.endsWith("/locations/catalog") && !url.searchParams.has("ids");
+    await page.route(isSuggestion, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }));
     await answer({ selectedTripGoal: "nature", selectedTripGoals: ["nature"], customTripGoal: "Хочу увидеть зоопарк" });
+    await expect(page.getByRole("button", { name: /^Редактировать остановку: / })).toHaveCount(5);
+    await page.unroute(isSuggestion);
+
+    // Nor does the earlier route become the trip of somebody who leaves before the new one is ready.
+    await page.route(isSuggestion, () => {});
+    await answer({ step: "routePlanning" });
+    await expect(page.getByRole("status").filter({ hasText: /маршрут|места|бюджет|карте/ })).toBeVisible();
+    await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+    await eventually(stops).toEqual([]);
+    await page.unroute(isSuggestion);
+    await page.getByRole("button", { name: "Назад" }).first().click();
     await eventually(async () => (await stops()).filter((id) => ofCulture.includes(id)).length).toBe(0);
     await eventually(async () => (await stops()).length).toBe(5);
     const { body: wished } = await me.call("GET", `/locations/catalog?limit=24&wish=${encodeURIComponent("Хочу увидеть зоопарк")}`);

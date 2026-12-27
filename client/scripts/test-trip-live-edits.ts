@@ -8,6 +8,7 @@ import { prefetchTripWorkspaceSections, tripQueryKeys } from "../src/lib/tripQue
 import {
   RECONNECTED,
   changesTripCard,
+  changesUnreadMessages,
   endsTripAccess,
   hasChatConnection,
   holdTripConnection,
@@ -137,6 +138,7 @@ assert.ok(sectionsChangedBy({ type: "activity_selections_updated" }).includes("l
 assert.ok(sectionsChangedBy({ type: RECONNECTED }).includes("route"));
 assert.deepEqual(sectionsChangedBy({ type: "group_message" }), []);
 assert.ok(changesTripCard({ type: "member_left" }) && !changesTripCard({ type: "route_updated" }));
+assert.ok(changesUnreadMessages({ type: "message_restored" }) && !changesUnreadMessages({ type: "message_updated" }));
 assert.ok(endsTripAccess({ type: "trip_deleted" }) && endsTripAccess({ type: "access_revoked" }));
 
 const heard: string[] = [];

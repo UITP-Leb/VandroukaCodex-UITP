@@ -63,7 +63,8 @@ The analyzer returns internal JSON containing at least:
 - semantic `retrievalQuery`;
 - whether RAG is needed;
 - whether a clarification is genuinely necessary;
-- whether the user requested a mutation (informational flag only).
+- whether the user requested a mutation (informational flag only);
+- whether the user wants fewer stops in the saved route (`routeReduction`). Only then the answer is the list of stops to reconsider.
 
 Rules:
 
@@ -77,7 +78,7 @@ Regex/keyword detection may be used only as a failure fallback/hint, never as th
 
 ### Annual events and live CMS publication
 
-The baseline of 179 annually recurring Belarus events is a source of historic edition facts, not automatic confirmation of future dates. For event-related questions, both Next AI routes fetch current verified public CMS publications on each request and merge them with the 179 baseline events by stable source identity before retrieval. Draft/unverified CMS rows and non-public fields are excluded. If CMS/DB is unavailable, retain the baseline, do not claim a fresh publication check succeeded. Do not send event identities to the POI route mutation mechanism as arbitrary catalog IDs. Express location RAG continues to operate independently. Legacy client-supplied conversation history must never provide system/developer roles and is strictly bounded before forwarding to a model.
+The baseline of 179 annually recurring Belarus events is a source of historic edition facts, not automatic confirmation of future dates. For event-related questions, both Next AI routes fetch current verified public CMS publications on each request and merge them with the 179 baseline events by stable source identity before retrieval. Draft/unverified CMS rows and non-public fields are excluded. If CMS/DB is unavailable, retain the baseline, do not claim a fresh publication check succeeded. A question about the days of the trip or about a month is answered with the events of these days of the year; its words only order them, and an event asked for by name is added even when it is held at another time. Do not send event identities to the POI route mutation mechanism as arbitrary catalog IDs. Express location RAG continues to operate independently. Legacy client-supplied conversation history must never provide system/developer roles and is strictly bounded before forwarding to a model.
 
 ### Retrieval
 
@@ -115,7 +116,11 @@ Required context:
 - current persisted route;
 - actual activity calendar/schedule including date/time/title where available;
 - participant-specific arrival/return transport plans when they exist, including the requesting user's identity/membership so first-person references such as “мой поезд” resolve to the correct plan;
-- current city of the requesting user when live location is shared.
+- current city of the requesting user when live location is shared;
+- the budget the requesting user sees on the budget page: the personal limit when one is set, otherwise the trip's, in the trip currency. No limit is "no limit", never the amount the wizard suggests;
+- the answers of the creation wizard only when they were given: a group made with the button has none, and its default departure, goal and transport are not reported.
+
+Stops come only from the saved route (`route_stops`); an empty route is reported as empty. Up to 200 rows of a list are sent, from the 31st stop on in a short form, and a list that is cut says how many rows are missing. The city lookup runs beside the database reads and is given up after 1.5 seconds. A request that already carries this context asks retrieval for materials only (`includeTripContext: false`), so the trip is not described twice.
 
 Participant arrival/return plans and the shared Belarus itinerary are different concepts and must never be merged. Locally calculated participant/route ETA is approximate and is not evidence of a real train/bus timetable. `currentCity` must not be inferred from departure, destination, or the first route point. If reverse geocoding cannot resolve it, it remains `null`/unknown.
 

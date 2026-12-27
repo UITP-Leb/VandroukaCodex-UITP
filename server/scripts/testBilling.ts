@@ -181,6 +181,8 @@ try {
       contact: { name: "Payer", email: "payer@example.test", phone: "+375290000000" },
     };
     assert.equal((await call(organizer, "POST", "/escort-requests", request)).status, 402);
+    const unreadable = await call(organizer, "POST", "/escort-requests", { ...request, tripId: "zero\0byte" });
+    assert.deepEqual([unreadable.status, unreadable.body.code], [400, "INVALID_REQUEST"]);
 
     await pay(organizer, "ESCORT", tripId);
     assert.equal(await tierOf(organizer, tripId), "ESCORT trip");

@@ -13,20 +13,20 @@ export function resolveTravelDateString(value: string | null | undefined): strin
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     d.setDate(d.getDate() + Number(autoMatch[1]));
-    return toDateInputValue(d.toISOString()) ?? "";
+    return toDateInputValue(d);
   }
   return "";
 }
 
 /** The dates of the trip itself decide; the wizard's copy serves a trip that has none yet. */
 export function resolveTripStartDate(trip: Trip | undefined): string {
-  return toDateInputValue(trip?.startDate)
-    || resolveTravelDateString(trip?.creationState?.travelDates?.departureDate);
+  const dates = trip?.creationState?.travelDates;
+  return toDateInputValue(trip?.startDate) || resolveTravelDateString(dates?.departureDate ?? dates?.startDate);
 }
 
 export function resolveTripEndDate(trip: Trip | undefined): string {
-  return toDateInputValue(trip?.endDate)
-    || resolveTravelDateString(trip?.creationState?.travelDates?.returnDate);
+  const dates = trip?.creationState?.travelDates;
+  return toDateInputValue(trip?.endDate) || resolveTravelDateString(dates?.returnDate ?? dates?.endDate);
 }
 
 export function tripDurationDays(startDate: string, endDate: string): number {
@@ -34,8 +34,7 @@ export function tripDurationDays(startDate: string, endDate: string): number {
   if (!endDate) return 3;
   const start = new Date(`${startDate}T00:00:00`);
   const end = new Date(`${endDate}T00:00:00`);
-  const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
-  return Math.min(days, 14);
+  return Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
 }
 
 /** Date of a trip day (the first one is 1), the same in every time zone and never after the return. */
@@ -139,7 +138,7 @@ export function scheduleRouteSlots(
   tripDays: number,
   transportMode: RouteLegMode = "drive"
 ): ScheduledRouteSlot[] {
-  const days = Math.max(1, Math.min(14, Math.round(tripDays || 3)));
+  const days = Math.max(1, Math.round(tripDays || 3));
   const startMinutes = 9 * 60 + 30;
   const latestStart = 17 * 60 + 30;
   const dayEnd = 19 * 60;
