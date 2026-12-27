@@ -67,8 +67,7 @@ function inviteError(res: Response, error: unknown) {
   if (error instanceof GroupServiceError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
-  console.error("[invite] lifecycle failed", error);
-  return res.status(500).json({ error: "Invite operation failed", code: "INVITE_OPERATION_FAILED" });
+  throw error;
 }
 
 // Public, deliberately minimal invite preview. No member emails, notes, route,
@@ -224,66 +223,49 @@ const createSchema = z.object({
 
 // ── POST /trips ────────────────────────────────────────────────────────────────
 tripsRouter.post("/", async (req: AuthedRequest, res) => {
-  try {
-    const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
-    const { name, description = "" } = parsed.data;
-    const userId = req.user!.sub;
+  const parsed = createSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+  const { name, description = "" } = parsed.data;
+  const userId = req.user!.sub;
 
-    const id = parsed.data.id?.trim() || uuid();
-    const taken = await queryOne<{ owner_id: string }>(
-      "SELECT owner_id FROM trips WHERE id = $1",
-      [id]
+  const id = parsed.data.id?.trim() || uuid();
+  const taken = await queryOne<{ id: string }>("SELECT id FROM trips WHERE id = $1", [id]);
+  const created = !taken && await withTransaction(async (client) => {
+    const creationState = defaultTripCreationState();
+    // The same request may be on its way twice: the second one finds the trip of the first.
+    const inserted = await client.query(
+      `INSERT INTO trips (id, owner_id, name, description, note, total_budget, currency, created_at, updated_at, creation_state_json)
+       VALUES ($1, $2, $3, $4, '', 0, $6, now(), now(), $5::jsonb)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, userId, name, description, JSON.stringify(creationState), creationState.budgetCurrency]
     );
-    // Saving under another id would leave the caller with an empty trip nobody asked for.
-    if (taken && taken.owner_id !== userId) {
-      return res.status(409).json({ error: "This trip id is already in use", code: "TRIP_ID_TAKEN" });
+    if (inserted.rowCount === 0) return false;
+    await client.query(
+      `INSERT INTO trip_members (trip_id, user_id, role, joined_at, status)
+       VALUES ($1, $2, 'organizer', now(), 'ready')
+       ON CONFLICT (trip_id, user_id) DO NOTHING`,
+      [id, userId]
+    );
+    try {
+      await seedTripWorkspace(client, id, userId, name);
+    } catch (seedErr) {
+      console.warn("[trips] workspace seed failed for", id, seedErr);
     }
+    return true;
+  });
 
-    if (taken) {
-      const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
-      if (!trip) return res.status(404).json({ error: "Trip not found" });
-      const access = await assertTripMember(trip.id, userId);
-      return res.json({
-        ...tripToApi(trip, access ? tripPermissions(trip, userId, access.role) : undefined),
-        members: await tripMembers(trip.id),
-        pending_invites: await tripInvites(trip.id),
-      });
-    }
-
-    await withTransaction(async (client) => {
-      const creationState = defaultTripCreationState();
-      await client.query(
-        `INSERT INTO trips (id, owner_id, name, description, note, total_budget, currency, created_at, updated_at, creation_state_json)
-         VALUES ($1, $2, $3, $4, '', 0, $6, now(), now(), $5::jsonb)`,
-        [id, userId, name, description, JSON.stringify(creationState), creationState.budgetCurrency]
-      );
-      await client.query(
-        `INSERT INTO trip_members (trip_id, user_id, role, joined_at, status)
-         VALUES ($1, $2, 'organizer', now(), 'ready')
-         ON CONFLICT (trip_id, user_id) DO NOTHING`,
-        [id, userId]
-      );
-      try {
-        await seedTripWorkspace(client, id, userId, name);
-      } catch (seedErr) {
-        console.warn("[trips] workspace seed failed for", id, seedErr);
-      }
-    });
-
-    const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
-    if (!trip) return res.status(500).json({ error: "Failed to create trip" });
-    const access = await assertTripMember(trip.id, userId);
-    res.json({
-      ...tripToApi(trip, access ? tripPermissions(trip, userId, access.role) : undefined),
-      members: await tripMembers(trip.id),
-      pending_invites: [],
-    });
-  } catch (err) {
-    console.error("[trips] POST / failed", err);
-    const message = err instanceof Error ? err.message : "Failed to create trip";
-    res.status(500).json({ error: message });
+  const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
+  if (!trip) return res.status(404).json({ error: "Trip not found" });
+  // Saving under another id would leave the caller with an empty trip nobody asked for.
+  if (trip.owner_id !== userId) {
+    return res.status(409).json({ error: "This trip id is already in use", code: "TRIP_ID_TAKEN" });
   }
+  const access = await assertTripMember(trip.id, userId);
+  res.json({
+    ...tripToApi(trip, access ? tripPermissions(trip, userId, access.role) : undefined),
+    members: await tripMembers(trip.id),
+    pending_invites: created ? [] : await tripInvites(trip.id),
+  });
 });
 
 // ── GET /trips/:id ─────────────────────────────────────────────────────────────

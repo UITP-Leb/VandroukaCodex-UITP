@@ -109,6 +109,54 @@ try {
     assert.equal((await tripsOf(owner)).length, 2);
   });
 
+  await check("one creation request sent several times at once makes one trip", async () => {
+    const id = randomUUID();
+    const create = (user: string, body: unknown) => call(user, "POST", "", body, "");
+    try {
+      const replies = await Promise.all(Array.from({ length: 5 }, () => create(owner, { id, name: "twice" })));
+      assert.deepEqual(replies.map((reply) => [reply.status, reply.body.id]), replies.map(() => [200, id]));
+      assert.equal((await query("SELECT 1 FROM trip_members WHERE trip_id = $1", [id])).length, 1);
+    } finally {
+      await query("DELETE FROM trips WHERE id = $1", [id]);
+    }
+    const unreadable = await create(owner, { name: "zero\0byte" });
+    assert.deepEqual([unreadable.status, unreadable.body.code], [400, "INVALID_REQUEST"]);
+  });
+
+  await check("a page that still links a deleted booking can save its changes", async () => {
+    const gone = (await call(owner, "POST", "/bookings", booking("Gone", 20))).body.id as string;
+    const kept = (await call(owner, "POST", "/bookings", booking("Kept", 20))).body.id as string;
+    assert.equal((await call(owner, "DELETE", `/bookings/${gone}`)).status, 204);
+    const event = (booking_id: string) => ({ date: "2027-05-11", type: "hotel", title: "Check-in", booking_id });
+    const single = await call(owner, "PUT", "/calendar/events", event(gone));
+    assert.equal(single.status, 200, JSON.stringify(single.body));
+    const batch = await call(owner, "PUT", "/calendar/events/batch", { events: [event(gone), event(kept)] });
+    assert.equal(batch.status, 200, JSON.stringify(batch.body));
+    const linked = await query<{ booking_id: string | null }>(
+      "SELECT booking_id FROM calendar_events WHERE trip_id = $1 AND title = 'Check-in' ORDER BY booking_id NULLS FIRST",
+      [tripId]
+    );
+    assert.deepEqual(linked.map((row) => row.booking_id), [null, null, kept]);
+
+    const stop = (id: string, lat: number) => ({ id, day: 1, time: "10:00", name: id, coordinates: [lat, 27.5] });
+    const leg = (from: string, to: string, bookedBookingId: string) => ({
+      fromStopId: from, toStopId: to, mode: "drive", duration: "1 h", distance: "50 km", bookedBookingId,
+    });
+    const route = await call(owner, "PUT", "/route", {
+      stops: [stop("a", 53.9), stop("b", 53.5), stop("c", 53.1)],
+      legs: [leg("a", "b", gone), leg("b", "c", kept)],
+    });
+    assert.equal(route.status, 200, JSON.stringify(route.body));
+    assert.deepEqual(route.body.legs.map((item: any) => item.booked_booking_id), [null, kept]);
+
+    const expense = { title: "zero\0byte", amount: 5, currency: "BYN", category_id: "food" };
+    const refused = await call(owner, "POST", "/budget/expenses", expense);
+    assert.deepEqual([refused.status, refused.body.code], [400, "INVALID_REQUEST"], JSON.stringify(refused.body));
+    await query("DELETE FROM calendar_events WHERE trip_id = $1", [tripId]);
+    await query("DELETE FROM route_stops WHERE trip_id = $1", [tripId]);
+    assert.equal((await call(owner, "DELETE", `/bookings/${kept}`)).status, 204);
+  });
+
   await check("a booking is mirrored through its whole life", async () => {
     const created = await call(owner, "POST", "/bookings", booking("Hotel", 100, "pending"));
     assert.equal(created.status, 201, JSON.stringify(created.body));

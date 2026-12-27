@@ -7,6 +7,7 @@ import http from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 import express from "express";
+import sharp from "sharp";
 import { ZodError } from "zod";
 import type { DbClient } from "../src/db.js";
 
@@ -78,6 +79,8 @@ await check("rejected handlers reach the single error handler", async () => {
   app.get("/boom", async () => { throw new Error("secret detail"); });
   app.get("/zod", async () => { throw new ZodError([]); });
   app.get("/pg", async () => { await pool.query("SELECT 'x'::uuid"); });
+  app.get("/gone", async () => { await pool.query("INSERT INTO trip_members (trip_id, user_id, role) VALUES ('none', 'none', 'member')"); });
+  app.get("/twice", async () => { await pool.query("INSERT INTO schema_migrations (id) SELECT id FROM schema_migrations LIMIT 1"); });
   app.get("/status", async () => { throw Object.assign(new Error("teapot"), { status: 418 }); });
   app.use(errorHandler);
   const probe = http.createServer(app);
@@ -91,8 +94,30 @@ await check("rejected handlers reach the single error handler", async () => {
   assert.deepEqual(await boom.json(), { error: "Internal server error" });
   assert.equal((await fetch(`${url}/zod`)).status, 400);
   assert.equal((await fetch(`${url}/pg`)).status, 400);
+  for (const path of ["/gone", "/twice"]) {
+    const conflict = await fetch(url + path);
+    assert.equal(conflict.status, 409, path);
+    assert.deepEqual(await conflict.json(), { error: "The data has changed in the meantime", code: "DATA_CONFLICT" }, path);
+  }
   assert.equal((await fetch(`${url}/status`)).status, 418);
   probe.close();
+});
+
+await check("a damaged photo of a partner is named as the reason", async () => {
+  const picture = await sharp({ create: { width: 300, height: 300, channels: 3, background: "green" } }).jpeg().toBuffer();
+  for (const photo of [picture.subarray(0, picture.length / 2), Buffer.from("not a picture")]) {
+    const form = new FormData();
+    const fields = {
+      requestType: "catalog", objectName: "Object", category: "food", address: "Minsk", contactName: "Partner",
+      phone: "+375290000000", email: "partner@example.test", description: "A place to eat in the centre",
+    };
+    for (const [name, value] of Object.entries(fields)) form.set(name, value);
+    form.set("photo", new Blob([new Uint8Array(photo)], { type: "image/jpeg" }), "photo.jpg");
+    const response = await fetch(`${base}/api/partner-requests`, { method: "POST", body: form });
+    assert.equal(response.status, 400);
+    assert.match(((await response.json()) as { error: string }).error, /повреждена/);
+  }
+  await alive();
 });
 
 await check("WebSocket handshake survives bad addresses and dropped sockets", async () => {
@@ -120,7 +145,9 @@ await check("WebSocket handshake survives bad addresses and dropped sockets", as
 await check("a connection lost during a transaction fails that transaction only", async () => {
   const pidOf = async (client: DbClient) => (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
   const terminate = (pid: number) => pool.query("SELECT pg_terminate_backend($1)", [pid]);
-  const others = pool.totalCount - pool.idleCount;
+  const inUse = () => pool.totalCount - pool.idleCount;
+  // The dropped sockets above may still have their queries running.
+  for (let attempt = 0; attempt < 100 && inUse() > 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20));
   // Between two statements, with an error of its own.
   await assert.rejects(
     withTransaction(async (client) => {
@@ -141,7 +168,7 @@ await check("a connection lost during a transaction fails that transaction only"
     setTimeout(() => void terminate(pid), 50);
     await client.query("SELECT pg_sleep(5)");
   }), /terminat/);
-  assert.equal(pool.totalCount - pool.idleCount, others, "the lost connections left the pool");
+  assert.equal(inUse(), 0, "the lost connections left the pool");
   assert.equal(await withTransaction(async (client) => (await client.query<{ one: number }>("SELECT 1 AS one")).rows[0]!.one), 1);
   await alive();
 });
