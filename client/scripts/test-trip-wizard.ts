@@ -89,7 +89,7 @@ Object.assign(globalThis, { require: createRequire(new URL("../src/i18n/messages
 const { default: i18n, changeAppLanguage } = await import("../src/i18n/config");
 const cardLabels = async (language: AppLocale) => {
   await changeAppLanguage(language);
-  return [["culture", "castle"], ["culture", "memorial"], ["nature", "Национальный парк"], ["food", undefined], ["lodging", "camp"]]
+  return [["culture", "castle"], ["culture", "memorial"], ["nature", "Национальный парк"], ["food", undefined], ["culture", "ОБРАЗОВАТЕЛЬНЫЙ"]]
     .map(([category, sourceCategory]) => catalogCategoryLabel({ category, sourceCategory } as CatalogLocation, i18n.t));
 };
 assert.deepEqual(await cardLabels("ru"), ["Замки", "Культура", "Природа", "Еда", "Культура"]);
