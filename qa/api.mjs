@@ -1,5 +1,6 @@
 import { QaReport, assert, assertQaIdentity, baseUrl, bearer, request, runId } from "./lib.mjs";
 import { randomUUID } from "node:crypto";
+import { runAdminChecks } from "./admin-checks.mjs";
 
 const report = new QaReport("api");
 const credentials = ["ORGANIZER", "ORGANIZER_B", "MEMBER", "OUTSIDER", "CURATOR"].map((role) => ({
@@ -610,6 +611,7 @@ if (!hasCredentials) {
     const read = await request(`/api/trips/${createdTripId}`, { headers: bearer(sessions.MEMBER.accessToken) });
     assert(accepted.response.status === 200 && left.response.status === 204 && read.response.status === 404, `member leave ${accepted.response.status}/${left.response.status}/${read.response.status}`);
   });
+  await runAdminChecks(report, sessions.ORGANIZER.accessToken);
   await report.check("cleanup isolated trip", async () => {
     assert(String(runId).startsWith("qa-release-"), "unsafe cleanup prefix");
     const { response } = await request(`/api/trips/${createdTripId}`, { method: "DELETE", headers: bearer(sessions.ORGANIZER.accessToken) });
