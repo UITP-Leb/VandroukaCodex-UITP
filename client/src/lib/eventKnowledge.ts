@@ -1,4 +1,4 @@
-import type { AppEvent } from "@/landing/data/eventsData";
+import { eventYear, type AppEvent } from "@/landing/data/eventsData";
 import { researchedEvents } from "@/landing/data/researchedEvents";
 import { ANNUAL_EVENT_GUIDELINES } from "@/lib/eventGuidelines";
 
@@ -47,13 +47,15 @@ function tokenMatches(haystack: string[], needle: string): boolean {
   ));
 }
 
+// Every name starts a word: «самая» is not May, «абсолютно» is not February, «красавица» is not April.
+// «Мае» counts only after «в», because in Belarusian it means "has".
 const MONTHS: Array<[RegExp, number]> = [
-  [/январ|студз|januar/i, 1], [/феврал|лют|februar/i, 2],
-  [/март|сакав|march/i, 3], [/апрел|красав|april/i, 4],
-  [/ма[йя]|травен|may/i, 5], [/июн|чэрвен|june/i, 6],
-  [/июл|ліпен|july/i, 7], [/август|жнів|august/i, 8],
-  [/сентябр|верас|september/i, 9], [/октябр|кастрыч|october/i, 10],
-  [/ноябр|лістапад|november/i, 11], [/декабр|снеж|december/i, 12],
+  [/(?<!\p{L})(?:январ|студз|januar)/iu, 1], [/(?<!\p{L})(?:феврал|лют(?:ы|ага|ым)(?!\p{L})|februar)/iu, 2],
+  [/(?<!\p{L})(?:март|сакав|march)/iu, 3], [/(?<!\p{L})(?:апрел|красаві|april)/iu, 4],
+  [/(?<!\p{L})(?:ма[йяі](?!\p{L})|(?<=(?<!\p{L})в\s)мае(?!\p{L})|майск|травен|траўн|may(?!\p{L}|\s+(?:i|we|be|not|have)\b))/iu, 5], [/(?<!\p{L})(?:июн|чэрвен|june)/iu, 6],
+  [/(?<!\p{L})(?:июл|ліпен|july)/iu, 7], [/(?<!\p{L})(?:август(?!овск\p{L}*\s+канал)|жні(?:вен|ўн)|august)/iu, 8],
+  [/(?<!\p{L})(?:сентябр|верас(?:ен|н)|september)/iu, 9], [/(?<!\p{L})(?:октябр|кастрыч|october)/iu, 10],
+  [/(?<!\p{L})(?:ноябр|лістапад|november)/iu, 11], [/(?<!\p{L})(?:декабр|снеж(?:ан|ня|ні)|december)/iu, 12],
 ];
 
 function queryMonths(question: string): Set<number> {
@@ -101,7 +103,7 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
   const words = significantTokens(question);
   const requestedMonths = queryMonths(question);
   const seasonalMonths = requestedMonths.size ? requestedMonths : tripMonths(options);
-  const explicitEventIntent = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|бал\b|выставк|календар|афиш|event|festival|concert)/iu.test(question);
+  const explicitEventIntent = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов)?(?!\p{L})|выставк|календар|афиш|event|festival|concert)/iu.test(question);
   const hasMonthIntent = requestedMonths.size > 0 && explicitEventIntent;
   const genericEventRequest = explicitEventIntent && words.length === 0;
   const ranked = (options.events ?? researchedEvents).map((event) => {
@@ -142,14 +144,17 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
 }
 
 function renderEvent(event: AppEvent): string {
-  const refYear = event.sourceYear ?? 2024;
+  // The day decides which edition it is: an editor changes the day and never sees the source year.
+  const refYear = eventYear(event);
+  const lastDay = (event.eventEndDate || event.eventDate)?.slice(0, 10);
+  const upcoming = event.status === "published" && Boolean(lastDay && lastDay >= new Date().toISOString().slice(0, 10));
   const contacts = [event.phone, event.email].filter(Boolean).join(", ");
   const sources = (event.sources ?? []).slice(0, 5).join("; ");
   return [
     `• [событие №${event.sourceIndex ?? event.sourceRow ?? "?"}] ${event.title}`,
-    `периодически проводимое мероприятие; справка по выпуску ${refYear} года`,
+    upcoming ? "мероприятие с подтверждённой датой" : `периодически проводимое мероприятие${refYear ? `; справка по выпуску ${refYear} года` : ""}`,
     event.edition ? `выпуск: ${event.edition}` : null,
-    event.eventDate ? `подтверждённая дата выпуска ${refYear}: ${event.eventDate}${event.eventEndDate ? ` — ${event.eventEndDate}` : ""}` : null,
+    event.eventDate ? `подтверждённая дата${upcoming || !refYear ? "" : ` выпуска ${refYear}`}: ${event.eventDate}${event.eventEndDate ? ` — ${event.eventEndDate}` : ""}` : null,
     event.eventTime ? `время в справочных данных: ${event.eventTime}` : null,
     event.location ? `место в справочных данных: ${event.location}` : null,
     event.category ? `категория: ${event.category}` : null,
@@ -166,7 +171,7 @@ function renderEvent(event: AppEvent): string {
 }
 
 export function needsAnnualEventKnowledge(question: string, events: AppEvent[] = researchedEvents): boolean {
-  return /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|бал\b|выставк|календар|афиш|event|festival|concert)/iu.test(question)
+  return /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов)?(?!\p{L})|выставк|календар|афиш|event|festival|concert)/iu.test(question)
     || findAnnualEventMatches(question, { limit: 1, events }).some((match) => match.score >= 19);
 }
 
