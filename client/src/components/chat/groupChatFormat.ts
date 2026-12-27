@@ -1,7 +1,7 @@
 /** How the group chat writes dates, replies and Alesya's answers. */
 import { format, isToday, isYesterday } from "date-fns";
 import { be, enUS, ru, zhCN } from "date-fns/locale";
-import { normalizeAppLocale } from "../../lib/dateUtils";
+import { datePattern, normalizeAppLocale } from "../../lib/dateUtils";
 
 const DATE_FNS_LOCALES = { ru, en: enUS, be, zh: zhCN } as const;
 
@@ -9,7 +9,7 @@ export function formatMessageDay(value: string, locale: string, today: string, y
   const date = new Date(value);
   if (isToday(date)) return today;
   if (isYesterday(date)) return yesterday;
-  return format(date, "d MMMM", { locale: DATE_FNS_LOCALES[normalizeAppLocale(locale)] });
+  return format(date, datePattern("d MMMM", locale), { locale: DATE_FNS_LOCALES[normalizeAppLocale(locale)] });
 }
 
 export function formatMessageTime(value: string) {
@@ -17,7 +17,7 @@ export function formatMessageTime(value: string) {
 }
 
 export function formatFullTime(value: string, locale: string) {
-  return format(new Date(value), "d MMMM yyyy, HH:mm", { locale: DATE_FNS_LOCALES[normalizeAppLocale(locale)] });
+  return format(new Date(value), datePattern("d MMMM yyyy, HH:mm", locale), { locale: DATE_FNS_LOCALES[normalizeAppLocale(locale)] });
 }
 
 export function formatReplyPreview(text: string, maxLength = 100): string {

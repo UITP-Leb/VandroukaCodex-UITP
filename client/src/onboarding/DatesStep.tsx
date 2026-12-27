@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { ChevronLeft, ChevronRight, Clock, ToggleLeft, ToggleRight } from "lucide-react";
 import type { TravelDates } from "./onboardingTypes";
 import styles from "./DatesStep.module.scss";
@@ -37,7 +38,7 @@ function isSameDay(a: Date, b: Date): boolean {
 
 function formatDate(date: Date | null, locale: string): string {
   if (!date) return "—";
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(date);
+  return formatLocaleDate(date, locale, { day: "numeric", month: "short", year: "numeric" });
 }
 
 function getDaysInMonth(year: number, month: number): number {
