@@ -92,6 +92,37 @@ test("my trips list every trip, name the paid plan and report a failed deletion"
  await expect(dialog.getByRole("button",{name:"Отмена",exact:true})).toBeEnabled();
  await expect(page.getByRole("button",{name:/Открыть Trip number/,includeHidden:true})).toHaveCount(trips.length);
 });
+test("a trip list that did not load is told from an empty one and loads again",async({page})=>{
+ test.skip(!email||!password,"Disposable QA account required");
+ await page.setViewportSize({width:1280,height:900});
+ let answer={status:503,json:{error:"down"}};
+ await page.route(/\/trips$/,(route)=>route.request().method()==="GET"&&route.request().resourceType()==="fetch"?route.fulfill(answer):route.fallback());
+ await login(page);
+ await page.goto("/ru/dashboard/trips",{waitUntil:"domcontentloaded"});
+ const failure=page.getByRole("alert").filter({hasText:"Не удалось загрузить поездки"});
+ await expect(failure).toBeVisible({timeout:20000});
+ await expect(page.getByText("Поездок пока нет")).toHaveCount(0);
+ answer={json:[{id:"back",owner_id:"qa",name:"Trip is back",description:"",start_date:"2027-05-01",end_date:"2027-05-03",members:[],pending_invites:[]}]};
+ await failure.getByRole("button",{name:"Повторить",exact:true}).click();
+ await expect(page.getByRole("button",{name:/Открыть Trip is back/})).toBeVisible();
+ await expect(failure).toHaveCount(0);
+});
+test("the search opens with Ctrl+K from a Cyrillic layout too",async({page})=>{
+ test.skip(!email||!password,"Disposable QA account required");
+ await page.setViewportSize({width:1280,height:900});
+ await login(page);
+ await page.goto("/ru/dashboard/settings",{waitUntil:"networkidle"});
+ const palette=page.getByRole("dialog");
+ // The key that types "л" is the K key, "к" stands on the R key.
+ for(const [key,code,opens] of [["к","KeyR",false],["л","KeyK",true]]){
+  await page.evaluate(([key,code])=>document.body.dispatchEvent(new KeyboardEvent("keydown",{key,code,ctrlKey:true,bubbles:true,cancelable:true})),[key,code]);
+  await expect(palette).toHaveCount(opens?1:0);
+ }
+ await page.keyboard.press("Escape");
+ await expect(palette).toHaveCount(0);
+ await page.keyboard.press("Control+k");
+ await expect(palette).toBeVisible();
+});
 test("the round plus button of the bottom bar starts the trip wizard",async({page})=>{
  test.skip(!email||!password,"Disposable QA account required");
  await page.setViewportSize({width:390,height:844});
