@@ -126,6 +126,16 @@ test("a phone in list mode saves the files and says that the map is not in them"
   await expect.poll(async () => hasPicture(await save(page, "PDF")), { timeout: 60_000 }).toBe(true);
 });
 
+test("a map that never finishes loading does not keep the button waiting", async ({ page }) => {
+  await page.route(/\/\d+\/\d+\/\d+(@2x)?\.png/, () => {}); // map tiles without an answer
+  await enter(page, `/ru/dashboard/trip/${tripId}/route`);
+  await ready(page);
+  await expect(page.locator(".leaflet-container")).toBeVisible();
+  expect(hasPicture(await save(page, "PDF"))).toBe(false);
+  await expect(page.getByText("Файл сохранён без карты маршрута")).toBeVisible();
+  await ready(page);
+});
+
 test("a PDF can be saved after the connection was lost for a moment", async ({ page }) => {
   await enter(page, `/ru/dashboard/trip/${tripId}/settings`);
   await ready(page);
