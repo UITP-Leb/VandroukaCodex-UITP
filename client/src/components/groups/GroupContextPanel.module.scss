@@ -193,7 +193,7 @@
   height: 22px;
   border-radius: $radius-full;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: 11px;
   font-weight: $fw-semibold;
   display: flex;
@@ -255,7 +255,7 @@
 
 .cta {
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
 
   &:hover {
     opacity: 0.92;
@@ -406,7 +406,7 @@
   height: 32px;
   border-radius: $radius-md;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   display: flex;
   align-items: center;
   justify-content: center;

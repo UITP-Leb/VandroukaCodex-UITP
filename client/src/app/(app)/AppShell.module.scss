@@ -592,7 +592,7 @@
   align-items: center;
   justify-content: center;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   border: none;
   transform: translateY(-4px);
   transition: background-color $dur-fast $ease-out;
@@ -911,7 +911,7 @@
   padding: 3px 12px;
   border-radius: 999px;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-12;
   font-weight: $fw-bold;
   border: none;

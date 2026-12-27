@@ -226,7 +226,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: #fff;
+    color: var(--c-text-inverse);
     box-shadow: var(--shadow-sm);
     transform: translateY(-1px);
   }
@@ -593,7 +593,7 @@
   height: 36px;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-13;
   font-weight: $fw-semibold;
   white-space: nowrap;

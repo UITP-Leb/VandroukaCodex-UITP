@@ -167,7 +167,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: white;
+    color: var(--c-text-inverse);
     border-color: var(--c-brand);
   }
 }
@@ -957,7 +957,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: #fff;
+    color: var(--c-text-inverse);
   }
 }
 
@@ -1100,7 +1100,7 @@
   font-size: 0.75rem;
   font-weight: 600;
   background: var(--c-brand);
-  color: white;
+  color: var(--c-text-inverse);
   border: none;
   border-radius: $radius-md;
   cursor: pointer;

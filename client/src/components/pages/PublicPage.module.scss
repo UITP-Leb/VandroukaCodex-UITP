@@ -346,7 +346,7 @@
   padding: $space-8 $space-20;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-14;
   font-weight: $fw-semibold;
   cursor: pointer;
@@ -394,7 +394,7 @@
   padding: $space-8 $space-24;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-14;
   font-weight: $fw-semibold;
   cursor: pointer;
@@ -406,7 +406,7 @@
   @include transition-colors;
   @include focus-ring;
 
-  &:hover { background: var(--c-brand-hover); color: #fff; }
+  &:hover { background: var(--c-brand-hover); color: var(--c-text-inverse); }
 }
 
 // ── Pricing (tariffs page) ────────────────────────────────────────────────────
@@ -448,7 +448,7 @@
   left: 50%;
   transform: translateX(-50%);
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-11;
   font-weight: $fw-semibold;
   padding: 2px $space-10;
@@ -542,7 +542,7 @@
 
 .pricingBtnPrimary {
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   border-color: var(--c-brand);
 
   &:hover { background: var(--c-brand-hover); }
@@ -744,12 +744,12 @@
   padding: $space-8 $space-20;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-14;
   font-weight: $fw-semibold;
   text-decoration: none;
 
-  &:hover { background: var(--c-brand-hover); color: #fff; }
+  &:hover { background: var(--c-brand-hover); color: var(--c-text-inverse); }
 }
 
 .cmsFaqBlock {
