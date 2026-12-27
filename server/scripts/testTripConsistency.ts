@@ -237,6 +237,47 @@ try {
     }
   });
 
+  await check("the budget entered while creating the trip stays the organizer's own", async () => {
+    await query("UPDATE trips SET creation_state_json = NULL WHERE id = $1", [neighbourTripId]);
+    const plan = { total_budget: 3500, currency: "BYN", categories: [{ id: "food", limit: 700 }] };
+    assert.equal((await call(owner, "PATCH", "/budget", plan, neighbourTripId)).status, 200);
+    const read = async () => {
+      const { body } = await call(owner, "GET", "/budget", undefined, neighbourTripId);
+      return [body.total_budget, body.categories.find((item: { id: string }) => item.id === "food")?.limit];
+    };
+    assert.deepEqual(await read(), [3500, 700]);
+    const own = { total_budget: 900, categories: [{ id: "food", limit: 100 }] };
+    assert.equal((await call(owner, "PATCH", "/budget/personal", own, neighbourTripId)).status, 200);
+    assert.deepEqual(await read(), [900, 100]);
+    assert.equal((await call(owner, "PATCH", "/budget", { total_budget: 1200 }, neighbourTripId)).status, 200);
+    assert.deepEqual(await read(), [1200, 100]);
+  });
+
+  await check("the wizard answers belong to the organizer and close with the wizard", async () => {
+    const member = users[1]!;
+    const creation = async () => (await call(owner, "GET", "/creation")).body;
+    await query("UPDATE trips SET creation_state_json = NULL WHERE id = $1", [tripId]);
+    assert.equal((await call(owner, "PATCH", "/creation", { tripType: "friends", onboardingCompleted: false })).status, 200);
+
+    const foreign = await call(member, "PATCH", "/creation", { step: "budget", onboardingCompleted: true });
+    assert.deepEqual([foreign.status, foreign.body.code], [403, "ORGANIZER_REQUIRED"]);
+    assert.equal((await call(member, "PUT", "/creation", await creation())).status, 403);
+    assert.equal((await creation()).onboardingCompleted, false);
+    // A member hides a suggestion for everybody on the route page and changes nothing else.
+    const hidden = { routePlanning: { selectedRouteStops: ["x"], dismissedSuggestedPlaceIds: ["place-1"] } };
+    assert.equal((await call(member, "PATCH", "/creation", hidden)).status, 200);
+    const planning = (await creation()).routePlanning;
+    assert.deepEqual([planning.selectedRouteStops, planning.dismissedSuggestedPlaceIds], [[], ["place-1"]]);
+
+    assert.equal((await call(owner, "PATCH", "/creation", { onboardingCompleted: true })).status, 200);
+    const late = await call(owner, "PATCH", "/creation", { step: "dates", budgetAmount: 1, onboardingCompleted: false });
+    assert.deepEqual([late.status, late.body.code], [409, "ONBOARDING_ALREADY_COMPLETED"]);
+    const finished = await creation();
+    assert.equal((await call(owner, "PUT", "/creation", { ...finished, onboardingCompleted: false })).status, 409);
+    assert.equal((await creation()).budgetAmount, finished.budgetAmount);
+    assert.equal((await call(owner, "PATCH", "/creation", { customTripGoal: "lakes" })).body.onboardingCompleted, true);
+  });
+
   await check("a nested failure can be handled without losing the outer transaction", async () => {
     await runInTransaction(async (client) => {
       await query("UPDATE trips SET note = 'outer' WHERE id = $1", [tripId]);

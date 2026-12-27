@@ -11,6 +11,7 @@ import { tripSectionHref } from "@/components/trip-workspace/tripWorkspaceNavCon
 import { Loader } from "@/components/ui";
 import { DEFAULT_LOCALE, getLocaleFromPath, stripLocaleFromPath, withLocale } from "@/i18n/locales";
 import { activateWorkspaceTrip } from "@/lib/ensureTripWorkspaceTrip";
+import { useFinishListedDraft } from "@/hooks/useFinishListedDraft";
 import { useTripCreationState } from "@/hooks/useTripCreationState";
 import { useTripItinerarySync } from "@/hooks/useTripItinerarySync";
 import { useTripRealtime } from "@/hooks/useTripRealtime";
@@ -41,6 +42,7 @@ export function TripWorkspaceLayoutClient({
   // The sections wait for the trip itself: a link may lead to a deleted or a closed one.
   const openTripId = hasTrip ? tripId : "";
   useTripCreationState(openTripId);
+  useFinishListedDraft(openTripId);
   useTripItinerarySync(openTripId);
   useTripSync(openTripId);
   useTripRealtime(openTripId);

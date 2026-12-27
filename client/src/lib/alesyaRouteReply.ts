@@ -46,6 +46,10 @@ export async function generateRouteForTrip(
     1
   );
 
+  // The wizard keeps its suggested amount next to "no limit": it is not a budget.
+  const hasBudget = trip.creationState?.budgetMode !== "no-limit";
+  const budgetAmount = hasBudget ? trip.creationState?.budgetAmount ?? trip.totalBudget : undefined;
+
   const context: AIContext = {
     tripId: trip.id,
     memberCount,
@@ -53,8 +57,8 @@ export async function generateRouteForTrip(
     endDate: trip.endDate ?? trip.creationState?.travelDates?.returnDate ?? undefined,
     departure: trip.creationState?.departureLocation?.label,
     preferredTransport: trip.creationState?.transport?.preferredTransport,
-    budgetPlanned: trip.creationState?.budgetAmount ?? trip.totalBudget,
-    budgetAmount: trip.creationState?.budgetAmount ?? trip.totalBudget,
+    budgetPlanned: budgetAmount,
+    budgetAmount,
     budgetCurrency: trip.creationState?.budgetCurrency ?? trip.currency ?? "BYN",
     group: {
       memberCount,

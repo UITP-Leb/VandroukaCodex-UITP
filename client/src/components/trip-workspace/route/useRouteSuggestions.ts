@@ -12,6 +12,7 @@ import {
   type RouteCorridorSegment,
   type RouteNearbySuggestion,
 } from "@/lib/routeNearbySuggestions";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { saveRouteEdit } from "@/lib/routeEdits";
 import { showToast } from "@/lib/toast";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
@@ -287,8 +288,8 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
       }
       setActiveSuggestionId(null);
       showToast.success(t("tripWorkspace.route.nearbySuggestion.added", { name: suggestion.name }));
-    } catch {
-      showToast.error(t("tripWorkspace.route.nearbySuggestion.addError"));
+    } catch (error) {
+      showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.nearbySuggestion.addError"));
       if (!isGuest) void Promise.all([refetch(), refetchLocations()]);
     } finally {
       setSuggestionBusyId(null);

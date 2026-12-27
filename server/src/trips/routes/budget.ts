@@ -195,6 +195,13 @@ budgetRouter.patch("/", async (req: AuthedRequest, res) => {
           [typeof totalBudget === "number" ? totalBudget : null, parsed.data.currency ?? null, tripId]
         );
       }
+      if (typeof totalBudget === "number") {
+        // The budget page shows the organizer's own limit once it is saved: it follows the new plan.
+        await client.query(
+          "UPDATE trip_personal_budgets SET total_limit = $1, updated_at = now() WHERE trip_id = $2 AND user_id = $3",
+          [totalBudget, tripId, req.user!.sub]
+        );
+      }
       for (const category of parsed.data.categories ?? []) {
         await client.query(
           `INSERT INTO budget_categories (trip_id, id, limit_amount, spent_amount)

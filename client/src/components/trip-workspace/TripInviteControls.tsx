@@ -103,7 +103,7 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
       if (isSolo) {
         await updateTrip(trip.id, { workspaceMode: "group" });
       }
-      await sendInvites(trip.id, batch);
+      await sendInvites(trip.id, batch, { resend: true });
       setInviteEmails([]);
       setEmailInput("");
       setInviteOpen(false);
