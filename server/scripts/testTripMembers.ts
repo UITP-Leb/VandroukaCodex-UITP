@@ -198,6 +198,18 @@ try {
       await refused("PATCH", "/creation", wrong, "TRIP_ANSWERS_INVALID");
     }
     await refused("PUT", "/creation", { ...state, travelDates: { ...state.travelDates, ...dates } }, "TRIP_ANSWERS_INVALID");
+    const tooLong = { departureDate: "2027-05-10", returnDate: "2029-05-10" };
+    await refused("PATCH", "/creation", { travelDates: tooLong }, "TRIP_TOO_LONG");
+    // A trip that has its dates from the wizard only is checked as well, a trip saved earlier stays editable.
+    const longDates = { startDate: tooLong.departureDate, endDate: tooLong.returnDate };
+    await query(
+      `UPDATE trips SET start_date = NULL, end_date = NULL,
+         creation_state_json = jsonb_set(creation_state_json, '{travelDates}', $2::jsonb) WHERE id = $1`,
+      [tripId, JSON.stringify({ ...tooLong, flexibleDates: false })]
+    );
+    await refused("PATCH", "", longDates, "TRIP_TOO_LONG");
+    await query("UPDATE trips SET start_date = $2, end_date = $3 WHERE id = $1", [tripId, longDates.startDate, longDates.endDate]);
+    assert.equal((await call(owner, "PATCH", "", { ...longDates, name: "Lakes" })).status, 200);
     for (const possible of [{ travelDates: { departureDate: "2027-05-10", returnDate: null } }, { budgetAmount: 5_000_000, budgetCurrency: "RUB" }]) {
       assert.equal((await call(owner, "PATCH", "/creation", possible)).status, 200);
     }

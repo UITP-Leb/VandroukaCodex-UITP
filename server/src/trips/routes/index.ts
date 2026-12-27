@@ -31,7 +31,7 @@ import { creationRouter } from "./creation.js";
 import { workspaceRouter } from "./workspace.js";
 import { participantTransportRouter } from "./participantTransport.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
-import { strictIsoDate, inclusiveTripDays } from "../../lib/strictTripDates.js";
+import { MAX_TRIP_DAYS, strictIsoDate, inclusiveTripDays } from "../../lib/strictTripDates.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
 import { budgetCurrencySchema, changeBudgetCurrencyInTx, exceedsBudgetCap } from "../budgetCurrency.js";
 import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
@@ -284,9 +284,6 @@ tripsRouter.get("/:tripId", async (req: AuthedRequest, res) => {
   });
 });
 
-/** Every day of a trip becomes rows of the calendar. */
-const MAX_TRIP_DAYS = 366;
-
 export const patchSchema = z.object({
   name: z.string().trim().min(1).max(MAX_TITLE_LENGTH).optional(),
   description: z.string().max(MAX_TEXT_LENGTH).optional(),
@@ -338,12 +335,16 @@ export async function changeTripSettings(
     if (dateFieldsProvided && (!nextStart || !nextEnd || !strictIsoDate(nextStart) || !strictIsoDate(nextEnd) || nextStart > nextEnd)) {
       return { code: "TRIP_DATE_INVALID", status: 400 };
     }
+    // Compared with the saved columns: the dates of a new trip may be known from the wizard answers only.
+    const datesSaved = nextStart === current.rows[0].start_date && nextEnd === current.rows[0].end_date;
+    if (dateFieldsProvided && !datesSaved && inclusiveTripDays(nextStart!, nextEnd!) > MAX_TRIP_DAYS) {
+      return { code: "TRIP_TOO_LONG", status: 400 };
+    }
     if (totalBudget !== undefined && exceedsBudgetCap(totalBudget, currency ?? current.rows[0].currency)) {
       return { code: "BUDGET_CAP_EXCEEDED", status: 400 };
     }
     if (datesChanged && nextStart && nextEnd) {
       const maxDay = inclusiveTripDays(nextStart, nextEnd);
-      if (maxDay > MAX_TRIP_DAYS) return { code: "TRIP_TOO_LONG", status: 400 };
       const outsideStops = await client.query<{ id: string }>(
         "SELECT id FROM route_stops WHERE trip_id = $1 AND (day > $2 OR day < 1) LIMIT 1",
         [trip.id, maxDay]
