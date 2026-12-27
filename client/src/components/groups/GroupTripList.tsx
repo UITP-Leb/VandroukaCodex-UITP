@@ -10,7 +10,7 @@ import { useShallow } from "zustand/react/shallow";
 import { getListedTrips } from "@/lib/tripList";
 import { useAuthStore } from "@/store/authStore";
 import { showToast } from "@/lib/toast";
-import { getLastChatPreview, getTripProgress } from "@/lib/groupTripProgress";
+import { getLastChatPreview, getTripProgress, getTripTiming } from "@/lib/groupTripProgress";
 import { cn } from "@/lib/utils";
 import { toDateInputValue } from "@/lib/dateUtils";
 import styles from "./GroupTripList.module.scss";
@@ -20,26 +20,11 @@ interface GroupTripListProps {
   compact?: boolean;
 }
 
-function dateKeyToUtcMs(value: string): number | null {
-  const key = toDateInputValue(value);
-  if (!key) return null;
-  const [year, month, day] = key.split("-").map(Number);
-  return Date.UTC(year, month - 1, day);
-}
-
 function isTripDateActive(endDate?: string): boolean {
   if (!endDate) return true;
   const endKey = toDateInputValue(endDate);
   const todayKey = toDateInputValue(new Date());
   return !endKey || endKey >= todayKey;
-}
-
-function daysUntilDate(endDate?: string): number | null {
-  if (!endDate) return null;
-  const end = dateKeyToUtcMs(endDate);
-  const today = dateKeyToUtcMs(toDateInputValue(new Date()));
-  if (end == null || today == null) return null;
-  return Math.ceil((end - today) / 86_400_000);
 }
 
 export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListProps) {
@@ -183,7 +168,7 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                   ];
                   const pointCount = trip.route?.points?.length ?? trip.routePoints?.length ?? 0;
                   const estimate = tripEstimate(trip);
-                  const daysLeft = daysUntilDate(trip.endDate);
+                  const { daysToStart } = getTripTiming(trip);
 
                   return (
                     <li key={trip.id}>
@@ -211,10 +196,10 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                             )}
                           </div>
                           <div className={styles.itemMeta}>
-                            {daysLeft !== null && daysLeft > 0 && daysLeft <= 7 && (
-                              <span className={cn(styles.metaBadge, daysLeft <= 3 && styles.urgent)}>
+                            {daysToStart !== null && daysToStart > 0 && daysToStart <= 7 && (
+                              <span className={cn(styles.metaBadge, daysToStart <= 3 && styles.urgent)}>
                                 <Calendar size={10} />
-                                {daysLeft} {daysLeft === 1 ? t("common.day") : t("common.days")}
+                                {t("common.dayCount", { count: daysToStart })}
                               </span>
                             )}
                             {estimate.total > 0 && (
@@ -232,8 +217,8 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                           </div>
                           <span className={styles.itemPreview}>
                             {preview ??
-                              (memberCount > 0
-                                ? t("groupsMessenger.memberCount", { count: memberCount + 1 })
+                              (memberCount > 1
+                                ? t("groupsMessenger.memberCount", { count: memberCount })
                                 : t("groupsMessenger.soloTrip"))}
                           </span>
                         </div>

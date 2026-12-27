@@ -76,11 +76,16 @@ export type GuestPlannerCatalogPage = {
   totalPages: number;
 };
 
+/** What the planner shows about a chosen place whatever part of the catalog is on the page. */
+export type GuestPlannerChosenPlace = Pick<GuestPlannerPlace, "id" | "names" | "isFree">;
+
 type StoredPlannerSession = {
   version: typeof GUEST_PLANNER_STORAGE_VERSION;
   expiresAt: number;
   step: 1 | 2 | 3 | 4;
   form: GuestPlannerForm;
+  /** Missing in a draft of an earlier version. */
+  places?: GuestPlannerChosenPlace[];
 };
 
 export type StoredGuestImport = {
@@ -130,6 +135,12 @@ function isPlannerForm(value: unknown): value is GuestPlannerForm {
     && LOCALES.has(form.locale as GuestPlannerLocale);
 }
 
+function isChosenPlace(value: unknown): value is GuestPlannerChosenPlace {
+  const place = value as Partial<GuestPlannerChosenPlace> | null;
+  return typeof place?.id === "string" && typeof place.isFree === "boolean"
+    && [...LOCALES].every((locale) => typeof place.names?.[locale] === "string");
+}
+
 export function parsePlannerSession(raw: string | null, now = Date.now()): StoredPlannerSession | null {
   if (!raw || byteLength(raw) > GUEST_PLANNER_MAX_STORAGE_BYTES) return null;
   try {
@@ -137,15 +148,15 @@ export function parsePlannerSession(raw: string | null, now = Date.now()): Store
     if (value.version !== GUEST_PLANNER_STORAGE_VERSION || ![1, 2, 3, 4].includes(Number(value.step))) return null;
     if (!Number.isFinite(value.expiresAt) || Number(value.expiresAt) <= now || Number(value.expiresAt) > now + SESSION_TTL_MS) return null;
     if (!isPlannerForm(value.form)) return null;
-    return value as StoredPlannerSession;
+    return { ...value, places: Array.isArray(value.places) ? value.places.filter(isChosenPlace) : [] } as StoredPlannerSession;
   } catch {
     return null;
   }
 }
 
-export function savePlannerSession(step: 1 | 2 | 3 | 4, form: GuestPlannerForm): void {
+export function savePlannerSession(step: 1 | 2 | 3 | 4, form: GuestPlannerForm, places: GuestPlannerChosenPlace[]): void {
   if (typeof window === "undefined") return;
-  const raw = JSON.stringify({ version: GUEST_PLANNER_STORAGE_VERSION, expiresAt: Date.now() + SESSION_TTL_MS, step, form });
+  const raw = JSON.stringify({ version: GUEST_PLANNER_STORAGE_VERSION, expiresAt: Date.now() + SESSION_TTL_MS, step, form, places });
   if (byteLength(raw) > GUEST_PLANNER_MAX_STORAGE_BYTES) throw new Error("GUEST_PLANNER_STORAGE_TOO_LARGE");
   sessionStorage.setItem(GUEST_PLANNER_SESSION_KEY, raw);
 }
@@ -215,6 +226,7 @@ export async function fetchGuestPlannerCatalog(options: {
   query: string;
   city: string;
   freeOnly: boolean;
+  page: number;
   locale: GuestPlannerLocale;
 }): Promise<GuestPlannerCatalogPage> {
   const params = new URLSearchParams({
@@ -223,11 +235,17 @@ export async function fetchGuestPlannerCatalog(options: {
     q: options.query.trim(),
     city: options.city.trim(),
     freeOnly: options.freeOnly ? "1" : "0",
-    page: "1",
+    page: String(options.page),
     limit: "24",
     locale: options.locale,
   });
   return api.get<GuestPlannerCatalogPage>(`/guest-planner/catalog?${params.toString()}`, { skipAuth: true });
+}
+
+/** Whole minutes first: 7180 seconds are 2 h 0 min, not 1 h 60 min. */
+export function guestRouteDuration(seconds: number): { hours: number; minutes: number } {
+  const minutes = Math.round(seconds / 60);
+  return { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
 }
 
 export async function createGuestPlannerPreview(form: GuestPlannerForm): Promise<GuestPlannerPreview> {

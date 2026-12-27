@@ -1,4 +1,4 @@
-import type { AppEvent } from "@/landing/data/eventsData";
+import { eventYear, type AppEvent } from "@/landing/data/eventsData";
 import { researchedEvents } from "@/landing/data/researchedEvents";
 import { ANNUAL_EVENT_GUIDELINES } from "@/lib/eventGuidelines";
 
@@ -31,7 +31,7 @@ const IGNORED_QUERY_WORDS = new Set([
 /** Words of any question about events: they say that an event is meant, not which one. */
 const GENERIC_STEMS = /^(?:беларус|белорус|фестивал|фестывал|мероприят|мерапрыемств|событи|падзе[іяй]|культурн|проход|происход|состо[ия]|адбыва|поездк|паездк|путешеств|падарож|врем[яе]|час(?:у|ом)?$|наш|ваш|групп|ежегодн|belarus|trip|travel|during|take|place|happen|our)/iu;
 
-const EVENT_INTENT = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|бал\b|выставк|календар|афиш|event|festival|concert|фестывал|фэст|мерапрыемств|падзе[іяй]|кірмаш|канцэрт|(?<!\p{L})свят(?:а|ы|аў|ах)(?!\p{L})|节日|节庆|活动)/iu;
+const EVENT_INTENT = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов|ь|і)?(?!\p{L})|выставк|календар|афиш|event|festival|concert|фестывал|фэст|мерапрыемств|падзе[іяй]|кірмаш|канцэрт|(?<!\p{L})свят(?:а|ы|аў|ах)(?!\p{L})|节日|节庆|活动)/iu;
 const TRIP_WORDS = /поездк|путешеств|паездк|падарож|наш\p{L}*\s+дат|в\s+эти\s+(?:дни|дат)|(?:пока|пакуль)\s+мы|у\s+гэтыя\s+(?:дні|дат)|trip|travel|journey|(?:our|these|those)\s+(?:dates|days)|while\s+we|旅行|旅程|行程/iu;
 
 function normalized(value: string): string {
@@ -53,16 +53,15 @@ function tokenMatches(haystack: string[], needle: string): boolean {
   ));
 }
 
-/** May is short: "майстар", "маяк" and "events we may attend" are not the month. */
-const MAY = /(?<!\p{L})(?:ма[йяі]|(?:в|и|или)\s+мае)(?!\p{L})|травен|(?<!\p{L})(?<!(?:I|we|you|they|that)\s)may(?!\s+(?:I|we|you|they|be|not)\s)(?!\p{L})/iu;
-
+// Every name starts a word: «самая» is not May, «абсолютно» is not February, «красавица» is not April.
+// «Мае» counts only after «в», «и», «или», because in Belarusian it means "has"; "we may" is not the month either.
 const MONTHS: Array<[RegExp, number]> = [
-  [/январ|студз|januar/i, 1], [/феврал|(?<!\p{L})лют|februar/iu, 2],
-  [/март|сакав|march/i, 3], [/апрел|красав|april/i, 4],
-  [MAY, 5], [/июн|чэрвен|june/i, 6],
-  [/июл|ліпен|july/i, 7], [/август|жні[вў]|august/i, 8],
-  [/сентябр|верас|september/i, 9], [/октябр|кастрыч|october/i, 10],
-  [/ноябр|лістапад|november/i, 11], [/декабр|снеж|december/i, 12],
+  [/(?<!\p{L})(?:январ|студз|januar)/iu, 1], [/(?<!\p{L})(?:феврал|лют(?:ы|ага|ым)(?!\p{L})|februar)/iu, 2],
+  [/(?<!\p{L})(?:март|сакав|march)/iu, 3], [/(?<!\p{L})(?:апрел|красаві|april)/iu, 4],
+  [/(?<!\p{L})(?:ма[йяі](?!\p{L})|(?<=(?<!\p{L})(?:в|и|или)\s)мае(?!\p{L})|майск|травен|траўн|(?<!(?:i|we|you|they|that)\s)may(?!\p{L}|\s+(?:i|we|be|not|have)\b))/iu, 5], [/(?<!\p{L})(?:июн|чэрвен|june)/iu, 6],
+  [/(?<!\p{L})(?:июл|ліпен|july)/iu, 7], [/(?<!\p{L})(?:август(?!овск\p{L}*\s+канал)|жні(?:вен|ўн)|august)/iu, 8],
+  [/(?<!\p{L})(?:сентябр|верас(?:ен|н)|september)/iu, 9], [/(?<!\p{L})(?:октябр|кастрыч|october)/iu, 10],
+  [/(?<!\p{L})(?:ноябр|лістапад|november)/iu, 11], [/(?<!\p{L})(?:декабр|снеж(?:ан|ня|ні)|december)/iu, 12],
 ];
 const CHINESE_MONTHS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
 
@@ -195,14 +194,17 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
 }
 
 function renderEvent(event: AppEvent): string {
-  const refYear = event.sourceYear ?? 2024;
+  // The day decides which edition it is: an editor changes the day and never sees the source year.
+  const refYear = eventYear(event);
+  const lastDay = (event.eventEndDate || event.eventDate)?.slice(0, 10);
+  const upcoming = event.status === "published" && Boolean(lastDay && lastDay >= new Date().toISOString().slice(0, 10));
   const contacts = [event.phone, event.email].filter(Boolean).join(", ");
   const sources = (event.sources ?? []).slice(0, 5).join("; ");
   return [
     `• [событие №${event.sourceIndex ?? event.sourceRow ?? "?"}] ${event.title}`,
-    `периодически проводимое мероприятие; справка по выпуску ${refYear} года`,
+    upcoming ? "мероприятие с подтверждённой датой" : `периодически проводимое мероприятие${refYear ? `; справка по выпуску ${refYear} года` : ""}`,
     event.edition ? `выпуск: ${event.edition}` : null,
-    event.eventDate ? `подтверждённая дата выпуска ${refYear}: ${event.eventDate}${event.eventEndDate ? ` — ${event.eventEndDate}` : ""}` : null,
+    event.eventDate ? `подтверждённая дата${upcoming || !refYear ? "" : ` выпуска ${refYear}`}: ${event.eventDate}${event.eventEndDate ? ` — ${event.eventEndDate}` : ""}` : null,
     event.eventTime ? `время в справочных данных: ${event.eventTime}` : null,
     event.location ? `место в справочных данных: ${event.location}` : null,
     event.category ? `категория: ${event.category}` : null,

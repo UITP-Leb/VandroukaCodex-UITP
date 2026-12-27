@@ -14,7 +14,9 @@ export async function reindexCatalogPlace(id: string): Promise<{ rag: "updated" 
       const response = await fetch(`${getBackendApiUrl()}/rag/reindex`, {
         method: "POST", headers: { "x-service-token": token }, cache: "no-store", signal: AbortSignal.timeout(5000),
       });
-      if (response.ok) rag = "updated";
+      // Without its vectors the index is not finished: the panel offers to repeat the update.
+      const result = response.ok ? await response.json() as { missing?: number } : null;
+      if (result && !result.missing) rag = "updated";
     }
   } catch {
     rag = "pending";

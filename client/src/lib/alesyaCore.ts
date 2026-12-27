@@ -99,11 +99,14 @@ const FOREIGN_STEMS = [
   "найроби", "nairobi", "кейптаун", "cape town", "йоханнесбург", "johannesburg",
 ];
 
-const DEPARTURE_PREFIX =
-  /\b(из|от|from|выезд\s+из|выезжа\w*\s+из|ед\w*\s+из|добр\w*\s+из|приех\w*\s+из|отправлен\w*\s+из|лет\w*\s+из|прилёт\s+из|прилет\w*\s+из)\s+/i;
+// `\b` and `\w` know Latin letters only, so every Russian or Belarusian word needs these borders.
+const DEPARTURE_PREFIX = /(?<!\p{L})(?:из|з|от|ад|from)\s+/iu;
 
 const DESTINATION_PREFIX =
-  /\b(в|до|to|поездк\w*\s+в|маршрут\s+в|ехать\s+в|съездить\s+в|поехать\s+в|отдых\w*\s+в|туризм\s+в|что\s+посмотреть\s+в|путешеств\w*\s+в|тур\s+в|тур\s+по|поездк\w*\s+по)\s+/i;
+  /(?<!\p{L})(?:в|ў|у|до|да|to|(?:тур|поездк\p{L}*|паездк\p{L}*|маршрут\p{L}*)\s+(?:по|па))\s+/iu;
+
+/** A country or a city right behind the preposition; an adjective («в римско-католический костёл») is not one. */
+const FOREIGN_PLACE_RE = new RegExp(`^(?:${FOREIGN_STEMS.join("|")})(?!\\p{L}*ск(?:ий|ая|ое|ие|ую|ого|ой|ом|им|их)(?!\\p{L}))\\p{L}{0,4}(?![\\p{L}-])`, "iu");
 
 function containsStem(text: string, stems: string[]): boolean {
   return stems.some((s) => text.includes(s));
@@ -116,6 +119,11 @@ function sliceAfterMatch(text: string, pattern: RegExp, maxLen = 48): string {
   return text.slice(start, start + maxLen);
 }
 
+/** Latin names may stand anywhere in the slice; Cyrillic stems are too short for that («примерно» holds «рим»). */
+function namesForeignPlace(slice: string): boolean {
+  return FOREIGN_PLACE_RE.test(slice) || containsStem(slice, FOREIGN_STEMS.filter((stem) => /^[a-z]/.test(stem)));
+}
+
 /** True when the trip destination is outside Belarus (not merely departing from abroad). */
 function isOutsideBelarusTripIntent(message: string): boolean {
   const lower = message.toLowerCase();
@@ -124,6 +132,8 @@ function isOutsideBelarusTripIntent(message: string): boolean {
   const hasForeign = containsStem(lower, FOREIGN_STEMS);
 
   if (!hasForeign) return false;
+  // Going home is a part of a trip to Belarus, not a trip abroad.
+  if (/(?<!\p{L})(?:верну|возвра|обратн|домой|назад|вярну|вярта|дадому)/u.test(lower)) return false;
 
   // Cross-border INTO Belarus: "из Варшавы в Минск", "from Warsaw to Brest"
   if (hasBelarus) {
@@ -149,39 +159,28 @@ function isOutsideBelarusTripIntent(message: string): boolean {
 
   // Foreign place as destination: "маршрут в Варшаву", "поездка в Польшу"
   const destSlice = sliceAfterMatch(lower, DESTINATION_PREFIX);
-  if (destSlice && containsStem(destSlice, FOREIGN_STEMS) && !containsStem(destSlice, BELARUS_STEMS)) {
+  if (destSlice && namesForeignPlace(destSlice) && !containsStem(destSlice, BELARUS_STEMS)) {
     return true;
   }
 
-  // "тур по Европе", "путешествие по Польше" without Belarus
-  if (/\b(тур|поездк\w*|путешеств\w*|маршрут)\s+по\s+/i.test(lower)) {
-    const tourSlice = lower.replace(/^[\s\S]*?\b(тур|поездк\w*|путешеств\w*|маршрут)\s+по\s+/i, "").slice(0, 40);
-    if (containsStem(tourSlice, FOREIGN_STEMS) && !hasBelarus) {
-      return true;
-    }
-  }
-
-  // Standalone foreign tourism: "что посмотреть в Варшаве"
-  if (/\b(что\s+посмотреть|куда\s+сходить|достопримечательност)\s+в\s+/i.test(lower)) {
-    const sightSlice = sliceAfterMatch(lower, /\b(что\s+посмотреть|куда\s+сходить|достопримечательност)\s+в\s+/i);
-    if (containsStem(sightSlice, FOREIGN_STEMS) && !hasBelarus) {
-      return true;
-    }
-  }
+  // "путешествие по Польше", "что посмотреть в Варшаве" without Belarus
+  const sightSlice = sliceAfterMatch(lower, /(?<!\p{L})(?:(?:путешеств|падарожж)\p{L}*\s+(?:по|па)|(?:что\s+посмотреть|куда\s+сходить|што\s+паглядзець|куды\s+схадзіць|достопримечательност\p{L}*|славутасц\p{L}*)\s+[вўу])\s+/iu);
+  if (sightSlice && namesForeignPlace(sightSlice) && !hasBelarus) return true;
 
   return false;
 }
 
+// Only words that never belong to a trip: «выбор отеля», «музей войны», «домашний сыр», «вызвать врача»
+// and «напиши телефонный код Минска» are questions for a guide.
 const OFF_TOPIC_PATTERNS = [
-  /\b(напиши|сгенерируй|создай|write)\b.*\b(код|скрипт|программ|python|javascript|java|code|script)\b/i,
-  /\b(рецепт|приготовь|как варить|как жарить)\b/i,
-  /\b(домашн|контрольн|реферат|эссе|курсов)\b/i,
-  /\b(политик|выбор|войн|путин|трамп|байден)\b/i,
-  /\b(крипт|биткоин|акци|форекс|трейдинг)\b/i,
-  /\b(диагноз|лечен|таблетк|врач|болезн)\b/i,
-  /\b(homework|essay|thesis)\b/i,
-  /\bpython\b/i,
-  /\bнапиши\b.*\bкод\b/i,
+  /(?<!\p{L})(?:напиши|напішы|сгенерируй|згенеруй|создай|ствары|write)(?!\p{L}).*\b(?:python|javascript|java|code|script)\b/iu,
+  /(?<!\p{L})(?:напиши|напішы|сгенерируй|згенеруй|создай|ствары)\s+(?:(?:мне|простой|просты)\s+)*(?:код|скрипт)(?!\p{L})/iu,
+  /(?<!\p{L})(?:рецепт|рэцэпт|как\s+варить|як\s+варыць|как\s+жарить|як\s+смажыць)(?!\p{L})/iu,
+  /(?<!\p{L})(?:(?:домашн|хатн)\p{L}*\s+(?:задани|заданн|работ)|(?:контрольн|кантрольн|курсов|курсав)\p{L}*\s+(?:работ|по\s|па\s)|реферат|рэферат|эссе(?!\p{L}))/iu,
+  /(?<!\p{L})(?:политик(?!\p{L}*\s+(?:возврат|отмен|обмен|бронир|конфиденц|багаж|провоз))|палітык|выбор(?:ы|ов|ам|ах)(?!\p{L})|выбар(?:ы|аў|ах)(?!\p{L})|путин(?!\p{L}{3})|пуцін|трамп(?:а|у|ом|е)?(?!\p{L})|байден|байдэн)/iu,
+  /(?<!\p{L})(?:крипто|криптовалют|крыпта|биткоин|біткоін|форекс|трейдинг|трэйдынг)/iu,
+  /(?<!\p{L})(?:диагноз|дыягназ)/iu,
+  /\b(?:homework|essay|thesis|python|javascript)\b/i,
 ];
 
 const GREETING_PATTERN =
@@ -191,10 +190,10 @@ const SECTION_HELP_PATTERN =
   /(где кнопк|как добавить|как приглас|как изменить|что здесь|как работает|покажи где|где найти|как открыть|как пользоваться|highlight|show me where)/i;
 
 const ROUTE_ACTION_PATTERN =
-  /\b(добавь|добавить|включи|включить|закинь|убери|убрать|удали|удалить|замени|заменить|перестрой|переделай|rebuild|add|remove|include)\b/i;
+  /(?<!\p{L})(?:добавь|добавить|дадай|дадаць|включи|включить|уключы|закинь|убери|убрать|прыбяры|прыбраць|удали|удалить|выдалі|выдаліць|замени|заменить|замяні|замяніць|перестрой|переделай|перарабі|rebuild|add|remove|include)(?!\p{L})/iu;
 
 const ROUTE_CONTEXT_PATTERN =
-  /\b(туда|сюда|маршрут|route|stop|точк|локац|мест|поездк|trip)\b/i;
+  /(?<!\p{L})(?:туда|сюда|туды|маршрут|точк|пункт|локац|лакац|мест|месц|поездк|паездк)|\b(?:route|stop|trip)\b/iu;
 
 function isAmbiguousRouteEdit(message: string, surface: AlesyaSurface): boolean {
   if (surface !== "group-chat" && surface !== "trip-section" && surface !== "onboarding") return false;
@@ -208,7 +207,7 @@ export const ALESYA_OUTSIDE_BELARUS_REPLY =
 export const ALESYA_OFF_TOPIC_REPLY =
   "Я — Алеся, AI-гид BELTRIP по путешествиям в Беларуси. Могу помочь с маршрутом, достопримечательностями, расписанием и логистикой поездки.";
 
-function isExplicitOffTopic(message: string): boolean {
+export function isExplicitOffTopic(message: string): boolean {
   return OFF_TOPIC_PATTERNS.some((p) => p.test(message));
 }
 

@@ -146,13 +146,17 @@ html { -webkit-text-size-adjust: 100%; }
     min-width: 0;
     flex: 0 0 auto !important;
   }
+  /* 16px keeps iPhone Safari from zooming the page; the scale makes the list look like 78 by 38 with 11px. */
   .beltrip-landing-header .beltrip-language-select {
-    width: 78px !important;
-    max-width: 78px !important;
-    min-width: 78px !important;
-    height: 38px;
-    padding: 0 23px 0 9px !important;
-    font-size: 11px;
+    width: 114px !important;
+    max-width: 114px !important;
+    min-width: 114px !important;
+    height: 55px;
+    margin: -8.5px -18px;
+    padding: 0 33px 0 13px !important;
+    border-width: 1.5px;
+    font-size: 16px;
+    transform: scale(0.6875);
   }
   .beltrip-landing-header .beltrip-language-chevron {
     width: 14px;

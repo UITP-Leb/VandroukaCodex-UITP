@@ -1,9 +1,17 @@
 /** Keeps the newest message in view and loads older ones at the top. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTripsStore } from "../../store/tripsStore";
 import type { GroupChatRoom } from "./useGroupChatRoom";
 
-export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
+const topIn = (container: HTMLElement, row: Element) =>
+  row.getBoundingClientRect().top - container.getBoundingClientRect().top;
+
+/** @param rowOffsetRef where a message of a long list stands when its row is not drawn */
+export function useChatScroll(
+  room: GroupChatRoom,
+  isSearching: boolean,
+  rowOffsetRef: RefObject<(messageId: string) => number | undefined>,
+) {
   const { trip, messages, currentUserId, localOnly } = room;
   const loadMoreGroupMessages = useTripsStore((state) => state.loadMoreGroupMessages);
   const hasMore = trip?.chatHasMore ?? false;
@@ -15,6 +23,7 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
   const lastScrollTopRef = useRef(0);
   const lastMessageIdRef = useRef<string | null>(null);
   const smoothUntilRef = useRef(0);
+  const placingRef = useRef(0);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
@@ -83,7 +92,42 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
     return () => container.removeEventListener("scroll", handleScroll);
   }, [trip?.id, unreadSinceScroll]);
 
+  /** Moves a message to its place in the window and keeps it there while the rows around it get their height. */
+  const placeMessage = (messageId: string, topFor: (row: HTMLElement) => number) => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const placing = ++placingRef.current;
+    let framesLeft = 30;
+    let framesInPlace = 0;
+    nearBottomRef.current = false;
+    const step = () => {
+      if (placing !== placingRef.current) return;
+      const before = container.scrollTop;
+      const row = document.getElementById(`message-${messageId}`);
+      if (row) container.scrollTop += topIn(container, row) - topFor(row);
+      else container.scrollTop = rowOffsetRef.current(messageId) ?? before;
+      framesInPlace = row && Math.abs(container.scrollTop - before) < 1 ? framesInPlace + 1 : 0;
+      framesLeft -= 1;
+      if (framesLeft > 0 && framesInPlace < 3) {
+        requestAnimationFrame(step);
+      } else if (container.scrollHeight - container.scrollTop - container.clientHeight < 120) {
+        nearBottomRef.current = true;
+      }
+    };
+    requestAnimationFrame(step);
+  };
+
+  const showMessage = (messageId: string) => {
+    const container = messagesContainerRef.current;
+    if (container && rowOffsetRef.current(messageId) !== undefined) {
+      placeMessage(messageId, (row) => Math.max(0, (container.clientHeight - row.offsetHeight) / 2));
+      return;
+    }
+    document.getElementById(`message-${messageId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   const scrollToBottom = () => {
+    placingRef.current += 1;
     nearBottomRef.current = true;
     setShowScrollToBottom(false);
     setUnreadSinceScroll(0);
@@ -95,19 +139,37 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
     setLoadingMore(true);
     const container = messagesContainerRef.current;
     const prevHeight = container?.scrollHeight ?? 0;
+    // The message that is being read keeps its place when older ones appear above it.
+    const read: { id?: string; top: number } = { top: 0 };
+    const noteReadMessage = () => {
+      if (!container) return;
+      const row = [...container.querySelectorAll<HTMLElement>('[id^="message-"]')].find(
+        (item) => topIn(container, item) + item.offsetHeight > 0,
+      );
+      read.id = row?.id.slice("message-".length);
+      read.top = row ? topIn(container, row) : 0;
+    };
+    noteReadMessage();
+    container?.addEventListener("scroll", noteReadMessage, { passive: true });
     try {
       const loaded = localOnly
         ? false
         : room.connection.loadMoreMessages
           ? await room.connection.loadMoreMessages()
           : await loadMoreGroupMessages(trip.id);
-      if (loaded && container) {
-        requestAnimationFrame(() => {
-          const newHeight = container.scrollHeight;
-          container.scrollTop += newHeight - prevHeight;
-        });
+      // At the end of the chat the end itself is held.
+      if (loaded && container && !nearBottomRef.current) {
+        if (read.id) {
+          const { id, top } = read;
+          placeMessage(id, () => top);
+        } else {
+          requestAnimationFrame(() => {
+            container.scrollTop += container.scrollHeight - prevHeight;
+          });
+        }
       }
     } finally {
+      container?.removeEventListener("scroll", noteReadMessage);
       setLoadingMore(false);
     }
   };
@@ -136,6 +198,8 @@ export function useChatScroll(room: GroupChatRoom, isSearching: boolean) {
     showScrollToBottom,
     unreadSinceScroll,
     scrollToBottom,
+    /** Goes to a message that another one quotes. */
+    showMessage,
     /** Stays at the end when the rows above it change their height. */
     holdEnd: useCallback(() => {
       const container = messagesContainerRef.current;

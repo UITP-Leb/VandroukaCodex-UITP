@@ -136,6 +136,7 @@
   background: var(--c-bg-subtle);
   color: var(--c-text);
   font-size: $fs-14;
+  @include phone-field-text;
   font-family: inherit;
   @include transition-colors;
 
@@ -398,6 +399,7 @@
   background: var(--c-bg-subtle);
   color: var(--c-text-muted);
   font-size: $fs-12;
+  @include phone-field-text;
   font-family: inherit;
   cursor: pointer;
   @include transition-colors;
