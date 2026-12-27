@@ -18,6 +18,7 @@ import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { api } from "@/lib/apiClient";
+import { useAuthStore } from "@/store/authStore";
 import type { BillingPlan, BillingProviderState } from "@/types/billing";
 import styles from "./TariffsContent.module.scss";
 
@@ -139,6 +140,7 @@ export function TariffsContent() {
   const cmsPage = useCmsPage("tariffs");
   const cmsBodyEnabled = hasCmsBody(cmsPage);
   const plannerHref = withLocale("/planner", locale);
+  const hasAccount = useAuthStore((state) => state.isAuthenticated && !state.isGuest);
   const [billing, setBilling] = useState<Billing>("monthly");
   const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([]);
   const [billingProvider, setBillingProvider] = useState<BillingProviderState | null>(null);
@@ -153,6 +155,7 @@ export function TariffsContent() {
       .catch(() => undefined);
   }, []);
   const nonFaqBlocks = (cmsPage?.blocks ?? []).filter((block) => block.kind !== "faq");
+  const faqBlocks = (cmsPage?.blocks ?? []).filter((block) => block.kind === "faq");
   const annualDiscountPercent = useMemo(() => {
     const monthly = billingPlans.find((plan) => plan.tier === SubscriptionTier.PAID && plan.period === "monthly");
     const annual = billingPlans.find((plan) => plan.tier === SubscriptionTier.PAID && plan.period === "annual");
@@ -215,6 +218,7 @@ export function TariffsContent() {
           const displayPrice = isFree ? 0 : (serverPlan?.amount ?? null);
           const period = billing === "annual" ? t("pricing.perYear") : t("pricing.perMonth");
           const originalMonthlyTotal = billing === "annual" && monthlyPrice !== null ? monthlyPrice * 12 : null;
+          const billingHref = withLocale(`/dashboard/profile/billing?plan=${tier}`, locale);
           const annualSavings = originalMonthlyTotal !== null && displayPrice !== null ? Math.max(0, originalMonthlyTotal - displayPrice) : null;
 
           return (
@@ -278,7 +282,9 @@ export function TariffsContent() {
               <Link
                 href={isFree
                   ? plannerHref
-                  : withLocale(`/auth?redirect=${encodeURIComponent(withLocale(`/dashboard/profile/billing?plan=${tier}`, locale))}`, locale)}
+                  : hasAccount
+                    ? billingHref
+                    : withLocale(`/auth?redirect=${encodeURIComponent(billingHref)}`, locale)}
                 className={cn(styles.cardCta, isPopular && styles.cardCtaPrimary)}
               >
                 {isFree
@@ -330,6 +336,13 @@ export function TariffsContent() {
           </table>
         </div>
       </section>
+
+      {faqBlocks.length > 0 && (
+        <section className={styles.faqSection}>
+          <h2 className={styles.faqTitle}>{t("pricing.faqTitle")}</h2>
+          <CmsPageBlocks blocks={faqBlocks} />
+        </section>
+      )}
 
       {/* ── Bottom CTA ────────────────────────────────────────────────────── */}
       <section className={styles.bottomCta}>
