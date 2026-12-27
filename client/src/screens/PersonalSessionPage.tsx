@@ -22,11 +22,12 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import { ApiError } from "@/lib/apiClient";
+import { api, ApiError } from "@/lib/apiClient";
 import { DEFAULT_LOCALE, getLocaleFromPath, stripLocaleFromPath, withLocale } from "@/i18n/locales";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeArticle } from "@/i18n/publicContent";
-import { articles as landingArticles, type Article, type ArticleContentBlock } from "@/landing/data/articles";
+import { articles as landingArticles, type ArticleContentBlock } from "@/landing/data/articles";
+import { articleToNewsItem, newsItemsFromRows, type NewsItem, type NewsRow } from "@/lib/articleFeed";
 import { useAuthStore } from "@/store/authStore";
 import { type FriendModel, type FriendRequest, useFriendsStore } from "@/store/friendsStore";
 import { useProfileStore } from "@/store/profileStore";
@@ -53,30 +54,6 @@ interface TripCardModel {
   members: Array<{ id: string; name: string }>;
 }
 
-
-interface NewsItem {
-  id: string;
-  tag: string;
-  title: string;
-  desc: string;
-  image: string;
-  content: ArticleContentBlock[];
-}
-
-function articleToNewsItem(article: Article): NewsItem {
-  const desc =
-    article.content.find((block) => block.type === "paragraph" && block.text?.trim())?.text?.trim()
-    ?? "";
-
-  return {
-    id: article.id,
-    tag: article.tag,
-    title: article.title,
-    desc,
-    image: article.image,
-    content: article.content,
-  };
-}
 
 function renderNewsArticleBlock(block: ArticleContentBlock, index: number) {
   if (block.type === "paragraph") {
@@ -618,15 +595,16 @@ function PersonalSessionPageView({
    const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
    const [deleting, setDeleting] = useState(false);
    const [deleteFailed, setDeleteFailed] = useState(false);
-  const newsItems = useMemo(
-    () => landingArticles
-      .map((article) => localizeArticle(article, locale))
-      .map(articleToNewsItem),
-    [locale],
-  );
-  const [activeArticle, setActiveArticle] = useState<NewsItem | null>(
-    initialArticleId ? newsItems.find((article) => article.id === initialArticleId) ?? null : null,
-  );
+  const [newsRows, setNewsRows] = useState<NewsRow[] | "unavailable" | null>(null);
+  // Null until the answer arrives: an article that was hidden must not appear for a moment.
+  const newsItems = useMemo(() => {
+    if (newsRows === null) return null;
+    if (newsRows !== "unavailable") {
+      return newsItemsFromRows(newsRows, landingArticles, (article) => localizeArticle(article, locale));
+    }
+    return landingArticles.map((article) => articleToNewsItem(localizeArticle(article, locale)));
+  }, [newsRows, locale]);
+  const [activeArticle, setActiveArticle] = useState<NewsItem | null>(null);
 
   const tripCards = useMemo<TripCardModel[]>(() => {
     return listedTrips.map((trip) => ({
@@ -664,12 +642,21 @@ function PersonalSessionPageView({
   }, [isAuthenticated, loadRemoteFriends]);
 
   useEffect(() => {
+    if (view !== "news") return;
+    let current = true;
+    api.get<NewsRow[]>("/news", { skipAuth: true })
+      .then((rows) => { if (current) setNewsRows(rows); })
+      .catch(() => { if (current) setNewsRows((known) => Array.isArray(known) ? known : "unavailable"); });
+    return () => { current = false; };
+  }, [view]);
+
+  useEffect(() => {
     const articleId = articleIdFromPath(pathname ?? "/") ?? initialArticleId ?? null;
     if (!articleId) {
       setActiveArticle(null);
       return;
     }
-    setActiveArticle(newsItems.find((article) => article.id === articleId) ?? null);
+    setActiveArticle(newsItems?.find((article) => article.id === articleId) ?? null);
   }, [pathname, initialArticleId, newsItems]);
 
   const clearFriendInviteQuery = useCallback(() => {
@@ -764,10 +751,9 @@ function PersonalSessionPageView({
     setDeleteConfirmOpen(true);
   }
 
+  // The dialog waits for the answer: closed earlier, it could not tell about a failure.
   function closeDeleteConfirm() {
-    setDeleteConfirmOpen(false);
-    setDeleteConfirmTrip(null);
-    setDeleteAcknowledged(false);
+    if (!deleting) setDeleteConfirmOpen(false);
   }
 
   async function handleDeleteConfirm() {
@@ -776,7 +762,7 @@ function PersonalSessionPageView({
     setDeleteFailed(false);
     try {
       await deleteTrip(deleteConfirmTrip.id);
-      closeDeleteConfirm();
+      setDeleteConfirmOpen(false);
     } catch {
       setDeleteFailed(true);
     } finally {
@@ -787,7 +773,7 @@ function PersonalSessionPageView({
   useAccessibleOverlay({
     open: deleteConfirmOpen,
     containerRef: deleteDialogRef,
-    onClose: () => setDeleteConfirmOpen(false),
+    onClose: closeDeleteConfirm,
   });
 
   function switchView(next: View) {
@@ -889,7 +875,7 @@ function PersonalSessionPageView({
               inviteStatus={inviteStatus}
             />
           )}
-          {view === "news" && (
+          {view === "news" && newsItems && (
             <NewsView
               articles={newsItems}
               activeArticle={activeArticle}
@@ -930,7 +916,7 @@ function PersonalSessionPageView({
               </label>
               {deleteFailed && <small className={styles.formError} role="alert">{t("tripWorkspace.settings.deleteTripError")}</small>}
               <div className={styles.deleteConfirmActions}>
-                <button type="button" className={styles.deleteCancelBtn} onClick={closeDeleteConfirm}>{t("personal.trips.cancel")}</button>
+                <button type="button" className={styles.deleteCancelBtn} disabled={deleting} onClick={closeDeleteConfirm}>{t("personal.trips.cancel")}</button>
                 <button type="button" className={styles.deleteBtn} disabled={!deleteAcknowledged || deleting} onClick={handleDeleteConfirm}>{t("personal.trips.deleteConfirmBtn")}</button>
               </div>
             </div>

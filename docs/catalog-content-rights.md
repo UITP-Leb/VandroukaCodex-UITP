@@ -7,7 +7,10 @@ The canonical catalog contains stable Belarus POIs and food experiences. Hotels,
 - Public reads require both `is_active = true` and `content_status = 'published'`.
 - Lifecycle values are `draft`, `pending`, `published`, `rejected`, and `archived`.
 - Canonical seed IDs are published; unrelated rows are preserved and fail closed as `pending` after migration 035 until moderated.
-- A moderator action is preserved across seed reruns. Approved photo provenance is never reset by the seed.
+- The seed of a worker start only adds bundled places that the database does not have. It never rewrites a stored name, text, price, point, status or photo: these belong to the editors. The one exception is a Belarusian or Chinese field that is an exact copy of the Russian text; it takes the translation from `server/src/seeds/attractionTranslations.ts`.
+- A correction of a bundled place therefore needs two changes: the bundled file for new databases and a migration that matches the exact old value for existing ones.
+- The name filter that hides hospitals, schools and other institutions is only a guess. A row with a moderator decision (`moderated_at`) is shown whatever its name is. Of several rows with one name and one point the row with an approved photo is shown.
+- When one place exists under two ids, the extra row is archived with `source_reference = 'MERGED_INTO:<id>'` and never deleted, because saved trips refer to it. `preferredCatalogIds` of the Belarus.by registry names the remaining id first.
 - Catalog edits and failed RAG refreshes persist `rag_status = 'pending'`. Only a successful refresh persists `indexed`, and only for the places that are in the index afterwards.
 - Public and guest responses never expose internal source references or RAG metadata.
 
@@ -33,6 +36,7 @@ Stable ordering is category, city, localized Russian/canonical name, then stable
 - Visit duration is editorial/sourced duration, never opening hours.
 - Price and opening-hours metadata carry verification/freshness state; stale values are labelled.
 - Missing BE/ZH source translations use an explicit RU fallback marker. Missing localization is never silently represented as a translation.
+- City, region, opening hours, season and visit duration are stored in Russian. Their labels in the other languages come from `client/src/i18n/catalogTerms.json`; `npm run test:catalog` fails when a bundled place uses a value without a label.
 
 
 ## Catalog 2.0 taxonomy and official provenance

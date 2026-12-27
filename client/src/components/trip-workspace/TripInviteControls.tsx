@@ -9,6 +9,7 @@ import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { useAuthStore } from "@/store/authStore";
+import { InviteDeliveryError } from "@/store/trips/membersSlice";
 import { useTripsStore } from "@/store/tripsStore";
 import styles from "./TripGroupView.module.scss";
 import panelStyles from "./TripChatParticipantsPanel.module.scss";
@@ -110,7 +111,12 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
       showToast.success(
         t("tripWorkspace.group.invitesSent", { count })
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof InviteDeliveryError) {
+        // The others are invited: a repeat must not send them a second letter with a new link.
+        setInviteEmails(error.failures.map((failure) => failure.email));
+        setEmailInput("");
+      }
       showToast.error(t("tripWorkspace.group.inviteError"));
     } finally {
       setSending(false);

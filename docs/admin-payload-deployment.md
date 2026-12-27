@@ -28,7 +28,7 @@ The Admin dashboard is operational only. Product analytics/PostHog reporting is 
 
 ## CMS content behavior
 
-`site-texts` overlays the bundled i18n dictionaries. Draft/missing values fall back to the bundled RU/BE/EN/ZH text. `npm run admin:sync-site-content` is idempotent: it creates missing translation/link/settings rows and keeps existing editor values unless an explicit overwrite mode is requested. Internal Admin UI keys (`adminDashboard.*`) are intentionally not content-managed: old imported rows are hidden, future syncs skip them, and public CMS endpoints do not serve them.
+`site-texts` overlays the bundled i18n dictionaries. Draft/missing values fall back to the bundled RU/BE/EN/ZH text. `npm run admin:sync-site-content` is idempotent: it creates missing translation rows, refreshes texts that no editor has saved, and keeps editor values unless an explicit overwrite mode is requested. Default links, pages, media and imported legacy posts are created once and recorded in `cms.content_seed_log`; a deleted default is not created again. Internal Admin UI keys (`adminDashboard.*`) are intentionally not content-managed: old imported rows are hidden, future syncs skip them, and public CMS endpoints do not serve them.
 
 `page-blocks` supplement or replace a page body without code changes. Supported kinds are section, callout, image, CTA and FAQ. CTA targets are restricted to an internal `/...` path, HTTPS URL, `mailto:` or `tel:`. Public static pages currently support `about`, `tariffs`, `contacts`, `privacy`, `terms`, `payment-info`, `cooperation` and `faq`.
 

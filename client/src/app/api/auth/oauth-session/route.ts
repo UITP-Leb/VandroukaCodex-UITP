@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "OAuth session exchange failed" }, { status: 401 });
   }
 
-  const response = NextResponse.json({ accessToken: vandrouka.accessToken, user: vandrouka.user });
+  const response = NextResponse.json({ accessToken: vandrouka.accessToken, user: vandrouka.user, passwordCleared: vandrouka.passwordCleared });
   return attachAuthCookies(response, {
     accessToken: vandrouka.accessToken,
     refreshToken: vandrouka.refreshToken,

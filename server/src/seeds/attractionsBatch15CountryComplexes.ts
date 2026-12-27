@@ -302,7 +302,7 @@ export const ATTRACTIONS_BATCH_15_COUNTRY_COMPLEXES: Attraction[] = [
     name: "Robinson Club",
     nameEn: "Robinson Club",
     description:
-      "Загородный клуб на берегу Минского моря, примерно в 7 км от Минска. Объединяет гостиничный формат, ресторан-клуб, коттеджи, SPA, летние площадки и event-инфраструктуру.",
+      "Загородный клуб на берегу Минского моря, примерно в 7 км от Минска. Объединяет гостиничный формат, ресторан-клуб, коттеджи, SPA, летние площадки и инфраструктуру для мероприятий.",
     descriptionEn:
       "A country club on the shore of the Minsk Sea, about 7 km from Minsk. It combines hotel-style accommodation, a restaurant-club, cottages, spa facilities, summer areas and event infrastructure.",
     coordinates: [53.951653, 27.338281],

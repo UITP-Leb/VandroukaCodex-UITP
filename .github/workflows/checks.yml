@@ -1,18 +1,19 @@
 name: Checks
 
-# Runs for every branch and every pull request. `deploy` has its own verification in deploy.yml.
+# Runs for every branch and every pull request. For `deploy` it runs as a part of deploy.yml.
 on:
   push:
     branches-ignore:
       - deploy
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  group: checks-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -81,6 +82,10 @@ jobs:
         run: npm run qa:bundle
       - name: Database tests
         run: npm run qa:db
+      - name: Release rehearsal
+        run: |
+          npm install --global pm2@6.0.14
+          npm run qa:deploy
       - name: API tests
         run: |
           npm run qa:api

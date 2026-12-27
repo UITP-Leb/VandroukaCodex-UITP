@@ -10,6 +10,7 @@ import * as migration_20261004_080000_cms_completeness from './20261004_080000_c
 import * as migration_20261007_120000_admin_auth_schema_contract from './20261007_120000_admin_auth_schema_contract';
 
 import * as migration_20261011_080000_blog_localization from './20261011_080000_blog_localization';
+import * as migration_20261226_002000_content_seed_log from './20261226_002000_content_seed_log';
 import * as migration_20261226_002900_events_owned_photo from './20261226_002900_events_owned_photo';
 
 export const migrations = [
@@ -67,6 +68,11 @@ export const migrations = [
     up: migration_20261011_080000_blog_localization.up,
     down: migration_20261011_080000_blog_localization.down,
     name: '20261011_080000_blog_localization',
+  },
+  {
+    up: migration_20261226_002000_content_seed_log.up,
+    down: migration_20261226_002000_content_seed_log.down,
+    name: '20261226_002000_content_seed_log',
   },
   {
     up: migration_20261226_002900_events_owned_photo.up,

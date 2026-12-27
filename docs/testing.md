@@ -10,6 +10,7 @@ Tests start the code or the platform and check what it does. Scripts that search
 | `npm --prefix server test` | Contracts without a database: catalog, planner, budget, transport, groups, routes, e-mail providers, model provider, importer | nothing |
 | `npm --prefix client test` | Interface texts in four languages, Alesya rules, analytics privacy, planner, trip list, events, admin panel, transport links | nothing |
 | `npm run qa:db` | Creates an empty database, applies all migrations and reference data, then checks errors, accounts, login limits, transactions, exchange rates, reminders, group life cycle, admin changes and catalog | QA stack |
+| `npm run qa:deploy` | A release with the real `deploy.sh` and deploy endpoint under a real PM2: switch, rollback with the database, lost terminal, time limit, refusals | QA database, `npm install --global pm2`, free ports 3000 and 4000, Linux |
 | `npm run qa:api` | API of the running platform for organizer, member, outsider, guest and administrator | QA stack |
 | `npm run qa:e2e -- --project=chromium-1440` | Browser scenarios on desktop, tablet and phone sizes | QA stack, Playwright |
 | `npm run qa:bundle` | First-load JavaScript of every page against its limit | client build |
@@ -21,7 +22,7 @@ The QA stack is described in [local-qa-environment.md](local-qa-environment.md).
 
 ## On GitHub
 
-`.github/workflows/checks.yml` runs types, lint, unit tests, database, API and browser tests for every branch and pull request. `.github/workflows/deploy.yml` verifies the exact commit again before it deploys. Logs, screenshots and traces of a failed run are attached to it for seven days.
+`.github/workflows/checks.yml` runs types, lint, unit tests, database, API and browser tests and the release rehearsal for every branch and pull request. `.github/workflows/deploy.yml` runs all of it again on the exact commit, builds it and only then deploys. Logs, screenshots and traces of a failed run are attached to it for seven days.
 
 ## Which suites to run while you work
 

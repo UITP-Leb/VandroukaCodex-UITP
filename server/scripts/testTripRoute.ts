@@ -193,6 +193,30 @@ try {
     assert.deepEqual((await chosen(tripId)).map((item) => item.name), ["nesvizh", "brest", "polotsk"]);
   });
 
+  await check("own points and chosen places share the limit of the free plan", async () => {
+    const tripId = await newTrip();
+    const setPaid = (isPaid: boolean) => query("UPDATE users SET qa_paid_override = $1 WHERE id = $2", [isPaid, owner]);
+    await setPaid(false);
+    try {
+      const stops = [1, 2, 3, 4].map((day) => ({
+        id: `own-${day}`, type: "custom", day, time: "10:00", name: `Own ${day}`, coordinates: [53.13, 26.01], source: "user-choice",
+      }));
+      assert.equal((await call(owner, "PUT", `/trips/${tripId}/route`, { stops, legs: [] })).status, 200);
+      assert.equal((await add(owner, tripId, "minsk")).status, 201);
+      const refused = await add(owner, tripId, "mir");
+      assert.equal(refused.status, 402, JSON.stringify(refused.body));
+      assert.equal(refused.body.code, "ROUTE_POINT_LIMIT");
+      // A place somebody else has chosen adds no point: the page only has to learn about it.
+      assert.equal((await add(owner, tripId, "minsk")).body.code, "ACTIVITY_DUPLICATE");
+      // The route stays within the limit, so it can still be edited.
+      const current = await route(tripId);
+      assert.equal(current.stops.length, 5);
+      assert.equal((await call(owner, "PUT", `/trips/${tripId}/route`, current)).status, 200);
+    } finally {
+      await setPaid(true);
+    }
+  });
+
   await check("a new order of places moves them between the existing days", async () => {
     const tripId = await newTrip();
     await choose(tripId, ["minsk", "mir", "brest"]);
