@@ -75,11 +75,12 @@ type OriginRow = {
 /**
  * Switches the whole budget of a trip: the plan, category and personal limits,
  * expenses and shares. The caller holds the trip lock. An amount nobody has
- * edited since the previous switch is converted from what was entered.
+ * edited since the previous switch is converted from what was entered. An
+ * administrator is not a user of the application: the actor is null then.
  */
 export async function changeBudgetCurrencyInTx(
   client: DbClient,
-  input: { tripId: string; from: string; to: string; actorUserId: string }
+  input: { tripId: string; from: string; to: string; actorUserId: string | null }
 ): Promise<void> {
   const { tripId, from, to, actorUserId } = input;
   const conversion = conversionStamp();

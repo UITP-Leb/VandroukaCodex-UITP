@@ -17,7 +17,7 @@ import type { AppEvent } from "../src/landing/data/eventsData";
 import { ApiError, setAccessToken } from "../src/lib/apiClient";
 import { addCalendarEventToTrip, eventRouteSlot } from "../src/lib/calendarEventRoute";
 import { matchCatalogLocationId } from "../src/lib/tripItineraryEvents";
-import { scheduleRouteSlots } from "../src/lib/tripTravelDates";
+import { resolveTripEndDate, resolveTripStartDate, scheduleRouteSlots } from "../src/lib/tripTravelDates";
 import { useTripsStore } from "../src/store/tripsStore";
 import type { Trip } from "../src/types/trip";
 import type { CalendarDay, CalendarEvent } from "../src/types/tripCalendar";
@@ -232,6 +232,14 @@ async function main() {
       assert.deepEqual(await press(`${add}: ${name}`), { ok: true });
       assert.deepEqual(written().map((request) => (request.body as { catalog_location_id?: string }).catalog_location_id), ["mir"]);
     }
+  });
+
+  await test("the calendar opens on the dates of the trip, not on those of the wizard", () => {
+    const wizard = { onboardingCompleted: true, travelDates: { departureDate: "2027-05-10", returnDate: "2027-05-12" } };
+    const trip = { startDate: "2027-06-14", endDate: "2027-06-16", creationState: wizard } as unknown as Trip;
+    assert.deepEqual([resolveTripStartDate(trip), resolveTripEndDate(trip)], ["2027-06-14", "2027-06-16"]);
+    const undated = { creationState: wizard } as unknown as Trip;
+    assert.deepEqual([resolveTripStartDate(undated), resolveTripEndDate(undated)], ["2027-05-10", "2027-05-12"]);
   });
 
   console.log(`Trip calendar: ${passed} checks passed`);

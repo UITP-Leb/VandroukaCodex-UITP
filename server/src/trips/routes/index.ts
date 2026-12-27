@@ -1,6 +1,6 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { query, queryOne, withTransaction } from "../../db.js";
+import { query, queryOne, withTransaction, type DbClient } from "../../db.js";
 import type { TripRow } from "../../db/types.js";
 import { uuid } from "../../lib/ids.js";
 import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
@@ -301,7 +301,7 @@ tripsRouter.get("/:tripId", async (req: AuthedRequest, res) => {
   });
 });
 
-const patchSchema = z.object({
+export const patchSchema = z.object({
   name: z.string().max(MAX_TITLE_LENGTH).optional(),
   description: z.string().max(MAX_TEXT_LENGTH).optional(),
   note: z.string().max(MAX_TEXT_LENGTH).optional(),
@@ -313,22 +313,37 @@ const patchSchema = z.object({
   route: z.any().optional(),
 });
 
-// ── PATCH /trips/:id ───────────────────────────────────────────────────────────
-tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
-  const access = await assertTripMember(req.params.tripId!, req.user!.sub);
-  if (!access) return res.status(404).json({ error: "Trip not found" });
-  const parsed = patchSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+export type TripSettingsRow = {
+  id: string;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+  total_budget: string;
+  currency: string;
+  workspace_mode: string;
+};
+
+export const TRIP_SETTINGS_SQL = `SELECT id, name, start_date::text AS start_date, end_date::text AS end_date,
+  total_budget, currency, workspace_mode FROM trips WHERE id = $1`;
+
+/**
+ * The one way to change trip settings, for a member and for the admin panel:
+ * the same refusals, the same calendar and budget recalculation, the same
+ * messages to open tabs. `alsoInTx` runs before the commit and may still refuse
+ * the change by throwing.
+ */
+export async function changeTripSettings(
+  trip: { id: string },
+  actorUserId: string | null,
+  changes: z.infer<typeof patchSchema>,
+  alsoInTx?: (client: DbClient, before: TripSettingsRow) => Promise<void>,
+) {
   const { name, description, note, startDate, endDate, totalBudget, currency, workspaceMode, route } =
-    parsed.data;
-  const trip = access.trip;
+    changes;
   const dateFieldsProvided = startDate !== undefined || endDate !== undefined;
   // Keep settings, creation-state dates and regenerated route calendar atomic.
   const result = await withTransaction(async (client) => {
-    const current = await client.query<{ start_date: string | null; end_date: string | null; currency: string }>(
-      "SELECT start_date::text AS start_date, end_date::text AS end_date, currency FROM trips WHERE id = $1 FOR UPDATE",
-      [trip.id]
-    );
+    const current = await client.query<TripSettingsRow>(`${TRIP_SETTINGS_SQL} FOR UPDATE`, [trip.id]);
     if (!current.rows[0]) return { code: "TRIP_NOT_FOUND", status: 404 };
     const existingDates = dateFieldsProvided ? await loadTripTravelDates(client, trip.id) : null;
     const nextStart = startDate !== undefined ? startDate : (existingDates?.startDate ?? current.rows[0].start_date);
@@ -372,7 +387,7 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
         tripId: trip.id,
         from: current.rows[0].currency,
         to: currency,
-        actorUserId: req.user!.sub,
+        actorUserId,
       });
     }
     await client.query(
@@ -403,8 +418,25 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
       );
       await rebuildCalendarFromRouteInTx(client, trip.id);
     }
+    await alsoInTx?.(client, current.rows[0]);
     return { code: "OK", status: 200, datesChanged, currencyChanged };
   });
+  if (result.code !== "OK") return result;
+  if (result.datesChanged) hub.broadcast(trip.id, { type: "calendar_updated" });
+  if (result.currencyChanged) hub.broadcast(trip.id, { type: "budget_updated" });
+  if (route !== undefined) hub.broadcast(trip.id, { type: "route_updated" });
+  hub.broadcast(trip.id, { type: "trip_updated" });
+  return result;
+}
+
+// ── PATCH /trips/:id ───────────────────────────────────────────────────────────
+tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
+  const access = await assertTripMember(req.params.tripId!, req.user!.sub);
+  if (!access) return res.status(404).json({ error: "Trip not found" });
+  const parsed = patchSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+  const trip = access.trip;
+  const result = await changeTripSettings(trip, req.user!.sub, parsed.data);
   if (result.code !== "OK") {
     return res.status(result.status).json({
       code: result.code,
@@ -417,12 +449,8 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
         : "Invalid trip date range",
     });
   }
-  if (result.datesChanged) hub.broadcast(trip.id, { type: "calendar_updated" });
-  if (result.currencyChanged) hub.broadcast(trip.id, { type: "budget_updated" });
   const updated = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [trip.id]);
   if (!updated) return res.status(404).json({ error: "Trip not found" });
-  if (route !== undefined) hub.broadcast(trip.id, { type: "route_updated" });
-  hub.broadcast(trip.id, { type: "trip_updated" });
   res.json({
     ...tripToApi(updated, tripPermissions(updated, req.user!.sub, access.role)),
     members: await tripMembers(trip.id),

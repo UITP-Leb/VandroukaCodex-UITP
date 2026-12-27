@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { generateImportMap } from "payload";
 import { catalogChangeProblem } from "../src/admin/catalogTaxonomy";
+import { changedTripFields, tripRefusalText } from "../src/admin/tripChange";
 import { formatJsonFieldText, parseJsonFieldText, validateJsonObjectField } from "../src/payload/lib/jsonObjectField";
 
 let passed = 0;
@@ -73,6 +74,23 @@ async function main() {
     assert.match(catalogChangeProblem({ ...card, protectedAreaTags: ["UNESCO-MAB"] }, stored)!, /UNESCO-MAB/);
     assert.match(catalogChangeProblem({ ...card, city: `${stored.city}!` }, stored)!, /160/);
     assert.equal(catalogChangeProblem({ city: null, themeTags: [] }, { ...stored, city: null, theme_tags: null }), null);
+  });
+
+  await test("the trip form sends on only what the administrator has changed", () => {
+    const stored = {
+      id: "trip", name: "Weekend", start_date: null, end_date: null,
+      total_budget: "500.00", currency: "BYN", workspace_mode: "group",
+    };
+    const form = { name: "Weekend", startDate: null, endDate: null, totalBudget: 500, currency: "BYN", workspaceMode: "group" };
+    assert.deepEqual(changedTripFields(form, stored), {});
+    assert.deepEqual(changedTripFields({ ...form, currency: "USD" }, stored), { currency: "USD" });
+    assert.deepEqual(
+      changedTripFields({ ...form, startDate: "2027-05-10", endDate: "2027-05-12" }, stored),
+      { startDate: "2027-05-10", endDate: "2027-05-12" },
+    );
+    assert.deepEqual(changedTripFields({ startDate: null }, { ...stored, start_date: "2027-05-10" }), { startDate: null });
+    assert.match(tripRefusalText("WORKSPACE_MODE_GROUP_REQUIRED"), /участник/);
+    assert.equal(tripRefusalText(undefined), "Не удалось изменить поездку");
   });
 
   console.log(`admin panel tests: ${passed} passed`);
