@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { headers } from "next/headers";
+import { AnalyticsProvider } from "@/components/AnalyticsProvider";
 import { AppI18nProvider } from "@/components/AppI18nProvider";
+import { CookieConsent } from "@/components/CookieConsent";
 import { DEFAULT_LOCALE, isSupportedLocale } from "@/i18n/locales";
 import { siteJsonLd } from "@/lib/seo";
 
@@ -21,7 +23,11 @@ export default async function LandingLayout({ children }: { children: ReactNode 
         />
       </head>
       <body>
-        <AppI18nProvider locale={locale}>{children}</AppI18nProvider>
+        <AppI18nProvider locale={locale}>
+          <CookieConsent />
+          <AnalyticsProvider />
+          {children}
+        </AppI18nProvider>
       </body>
     </html>
   );

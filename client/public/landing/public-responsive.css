@@ -346,6 +346,15 @@ html { -webkit-text-size-adjust: 100%; }
   }
 }
 
+/* The cookie question comes from the application, whose theme is not loaded here. */
+:root {
+  --c-map-control-bg: rgba(255,255,255,.94);
+  --c-map-control-border: rgba(23,23,23,.1);
+  --c-map-control-text: #274b60;
+  --c-brand: #4d7895;
+  --c-text-inverse: #fff;
+}
+
 /* Utilities of the markup that the prebuilt landing.css does not have and the page needs.
    The nested layer keeps the variants of landing.css (md:p-6 and others) stronger.
    The other names without a rule (border-black/15, sm:px-5, md:text-[22px] and similar)
