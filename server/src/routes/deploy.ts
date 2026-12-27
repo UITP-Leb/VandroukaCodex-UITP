@@ -141,6 +141,8 @@ deployRouter.post("/deploy", (req: Request, res: Response) => {
     logFd = fs.openSync(DEPLOY_LOG_PATH, "w", 0o600);
     fs.writeSync(logFd, `=== deploy accepted ${new Date().toISOString()} ref=${ref} repo=${repo} ===\n`);
 
+    // The runner leaves the process tree of this server by itself, because `pm2 stop` ends the whole tree,
+    // and it watches its own time limit. `timeout` only ends the process that waits here for the runner.
     const timeoutSeconds = Math.max(60, Math.ceil(DEPLOY_TIMEOUT_MS / 1000));
     const child = spawn(
       "timeout",
@@ -155,6 +157,7 @@ deployRouter.post("/deploy", (req: Request, res: Response) => {
           DEPLOY_BRANCH: branch,
           DEPLOY_REPO: repo,
           DEPLOY_STATE_DIR,
+          DEPLOY_TIMEOUT_MS: String(DEPLOY_TIMEOUT_MS),
         },
       },
     );
