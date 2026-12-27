@@ -126,7 +126,11 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
 
   return (
     <>
-      <div className={cn(variant === "panel" ? panelStyles.inviteActions : styles.soloActions, className)}>
+      {/* A disabled button takes no pointer events, so the reason stands on its frame. */}
+      <div
+        className={cn(variant === "panel" ? panelStyles.inviteActions : styles.soloActions, className)}
+        title={hasCapacity ? undefined : t("tripWorkspace.group.groupFull")}
+      >
         <Button
           type="button"
           variant="primary"
@@ -135,7 +139,6 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
           leftIcon={<UserPlus size={14} />}
           onClick={openInviteModal}
           disabled={!hasCapacity}
-          title={hasCapacity ? undefined : t("tripWorkspace.group.groupFull")}
           data-alesya-target="group-invite"
         >
           {t("tripWorkspace.group.invite")}

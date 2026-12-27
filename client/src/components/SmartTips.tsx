@@ -100,9 +100,7 @@ export function useSmartTips(
 
     // Подсказка для незаполненных предпочтений
     const memberCount = trip.members?.length ?? 0;
-    const membersWithoutPrefs = trip.members?.filter(
-      (m: any) => !m.preferences || !m.preferences.dietaryRestrictions
-    ).length ?? 0;
+    const membersWithoutPrefs = trip.members?.filter((m: any) => !m.preferences).length ?? 0;
 
     if (memberCount > 0 && membersWithoutPrefs > 0) {
       result.push({
