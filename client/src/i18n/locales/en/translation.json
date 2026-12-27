@@ -3318,6 +3318,7 @@
     "trips": "Trips",
     "chatMessages": "Chat messages",
     "period": "Period",
+    "periodDays": "{{days}} days",
     "allTime": "All time",
     "platform": "Platform",
     "newForPeriod": "+{{count}} for the period",

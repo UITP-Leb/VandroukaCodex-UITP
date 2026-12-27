@@ -305,7 +305,8 @@
   outline: 3px solid rgb(37 99 235 / 22%);
   outline-offset: 2px;
 }
-.vandrouka-button:disabled { opacity: .48; cursor: default; transform: none; }
+.vandrouka-button:disabled,
+.vandrouka-button[aria-disabled="true"] { opacity: .48; cursor: default; transform: none; }
 .vandrouka-button.is-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 .vandrouka-button.is-primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
 .vandrouka-button.is-secondary { background: var(--theme-elevation-0); border-color: var(--theme-elevation-200); color: var(--theme-text); }

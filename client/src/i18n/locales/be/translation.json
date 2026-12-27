@@ -3318,6 +3318,7 @@
     "trips": "Паездкі",
     "chatMessages": "Паведамленні ў чатах",
     "period": "Перыяд",
+    "periodDays": "{{days}} дзён",
     "allTime": "Увесь час",
     "platform": "Платформа",
     "newForPeriod": "+{{count}} за перыяд",

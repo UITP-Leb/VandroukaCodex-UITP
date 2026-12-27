@@ -3318,6 +3318,7 @@
     "trips": "行程",
     "chatMessages": "聊天消息",
     "period": "时间范围",
+    "periodDays": "{{days}} 天",
     "allTime": "全部时间",
     "platform": "平台",
     "newForPeriod": "本期新增 {{count}}",
