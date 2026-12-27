@@ -99,7 +99,8 @@ test("an event of the calendar opens and moves with the keyboard", async ({ page
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await day("2027-06-08").locator("article").filter({ hasText: "Обед у реки" }).getByRole("button", { name: "Переместить событие" }).focus();
+  const handle = (date) => day(date).locator("article").filter({ hasText: "Обед у реки" }).getByRole("button", { name: "Переместить событие" });
+  await handle("2027-06-08").focus();
   await page.keyboard.press("Space");
   await page.waitForTimeout(300);
   await page.keyboard.press("ArrowRight");
@@ -108,6 +109,48 @@ test("an event of the calendar opens and moves with the keyboard", async ({ page
   await page.keyboard.press("Space");
   const saved = async () => JSON.stringify(await api("GET", `/trips/${tripId}/calendar`));
   await expect.poll(saved).toMatch(/2027-06-09[^{}]*Обед у реки|Обед у реки[^{}]*2027-06-09/);
+  // The next key press belongs to the moved event, never to its delete button.
+  await expect(handle("2027-06-09")).toBeFocused();
+});
+
+test("the places of the wizard are moved with the keyboard, their window survives a selection", async ({ page }) => {
+  const { items } = await api("GET", "/locations/catalog?limit=3");
+  const places = items.slice(0, 3).map((place, order) => ({ placeId: place.id, order }));
+  const { id } = await api("POST", "/trips", { name: "QA keyboard draft", description: "" });
+  try {
+    await api("PATCH", `/trips/${id}/creation`, {
+      onboardingCompleted: false, tripType: "solo", step: "routePlanning",
+      travelDates: { departureDate: "2027-06-07", returnDate: "2027-06-10", flexibleDates: false },
+      routePlanning: { routeInitialized: true, selectedRouteStops: places },
+    });
+    await open(page, "route");
+    await page.goto("/ru/onboarding", { waitUntil: "domcontentloaded" });
+    const handles = page.getByRole("button", { name: "Изменить порядок", exact: true });
+    await expect(handles).toHaveCount(3, { timeout: 30_000 });
+    await handles.first().focus();
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(300);
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Space");
+    const order = async () => (await api("GET", `/trips/${id}/creation`)).routePlanning.selectedRouteStops.map((stop) => stop.placeId);
+    await expect.poll(order, { timeout: 15_000 }).toEqual([1, 0, 2].map((index) => places[index].placeId));
+
+    await page.locator('[class*="stopBody"]').first().click();
+    const dialog = page.getByRole("dialog", { name: items[1].name });
+    await expect(dialog).toBeVisible();
+    const [title, frame] = [await dialog.getByRole("heading").first().boundingBox(), await dialog.boundingBox()];
+    await page.mouse.move(title.x + 20, title.y + title.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(frame.x - 60, title.y + title.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(frame.x - 60, frame.y + 20);
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    await api("DELETE", `/trips/${id}`).catch(() => undefined);
+  }
 });
 
 test("selecting text past the edge of a dialog keeps it open, a click beside it closes it", async ({ page }) => {

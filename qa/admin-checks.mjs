@@ -1,11 +1,14 @@
 /** The admin panel over HTTP: uploads, catalog cards, trips, moderation, accounts, exports. Runs as a part of qa:api. */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { apiUrl, assert, baseUrl, bearer, request, runId } from "./lib.mjs";
 
+const { Client } = createRequire(new URL("../server/package.json", import.meta.url))("pg");
 const catalogId = "qa-poi-mir-culture";
+const contentSlug = runId.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 /** A PNG of random pixels: it cannot be compressed, so its size is known. */
 function noisePng(width, height) {
@@ -134,6 +137,53 @@ export async function runAdminChecks(report, organizer) {
     assert(unknown.status === 400 && unknown.body.error.includes("no-such-tag"), `unknown tag ${unknown.status} ${unknown.body?.error}`);
     const published = await admin("PATCH", "/api/admin/content/catalog/qa-poi-draft-hidden", { contentStatus: "published", isActive: true });
     assert(published.status === 400 && published.body.error.includes("фотографию"), `publish without a photo ${published.status} ${published.body?.error}`);
+  });
+
+  await report.check("a refused save tells the editor which field and why", async () => {
+    const refusal = async (method, pathname, data, words) => {
+      const { status, body, text } = await admin(method, pathname, data);
+      const reason = body?.error ?? JSON.stringify(body?.errors);
+      assert(status === 400 && reason?.includes(words), `${pathname} ${status} ${reason ?? text}`);
+    };
+    const published = { status: "published" };
+    await refusal("POST", "/api/pages", { ...published, slug: contentSlug, locale: "ru", title: "QA" }, "SEO-заголовок");
+    await refusal("POST", "/api/site-links", { ...published, zone: "primary", label_ru: "QA", href: " " }, "Укажите, куда ведёт ссылка");
+    await refusal("POST", "/api/site-texts", { ...published, key: "", value_ru: "QA" }, "Укажите ключ текста");
+    await refusal("PATCH", `/api/admin/content/catalog/${catalogId}`, { nameBe: "а".repeat(201) }, "Название BE: не длиннее 200");
+  });
+  await report.check("the blocks of a page leave the site together with the page", async () => {
+    const own = { slug: contentSlug, locale: "ru", status: "published" };
+    const page = await admin("POST", "/api/pages", { ...own, title: "QA", metaTitle: "QA", metaDescription: "QA" });
+    const pageId = page.body?.doc?.id;
+    assert(page.status === 201 && pageId, `page ${page.status} ${page.text}`);
+    const block = await admin("POST", "/api/page-blocks", { page_slug: contentSlug, locale: "ru", status: "published", kind: "callout", title: "QA" });
+    const blockId = block.body?.doc?.id;
+    const shown = async () => (await admin("GET", `/api/cms/pages/${contentSlug}?locale=ru`, undefined, {})).body?.page?.blocks?.length ?? 0;
+    try {
+      assert(block.status === 201 && blockId, `block ${block.status} ${block.text}`);
+      assert(await shown() === 1, "the published block is not on its page");
+      const hidden = await admin("PATCH", `/api/pages/${pageId}`, { status: "draft" });
+      assert(hidden.status === 200 && await shown() === 0, `the block outlives its page, ${hidden.status}`);
+    } finally {
+      if (blockId) await admin("DELETE", `/api/page-blocks/${blockId}`);
+      await admin("DELETE", `/api/pages/${pageId}`);
+    }
+  });
+  await report.check("only the texts that an editor saved travel to the site", async () => {
+    const [copied, edited] = [`qa.${contentSlug}.copied`, `qa.${contentSlug}.edited`];
+    const database = new Client({ connectionString: process.env.QA_DATABASE_URL });
+    await database.connect();
+    try {
+      // The release writes the copies of the bundled texts without an editor.
+      await database.query("INSERT INTO cms.site_texts (key, status, value_ru) VALUES ($1, 'published', 'QA')", [copied]);
+      const saved = await admin("POST", "/api/site-texts", { status: "published", key: edited, value_ru: "QA" });
+      assert(saved.status === 201, `save ${saved.status} ${saved.text}`);
+      const { translations } = (await admin("GET", "/api/cms/site-content?locale=ru", undefined, {})).body;
+      assert(translations[edited] === "QA" && !(copied in translations), `sent ${Object.keys(translations)}`);
+    } finally {
+      await database.query("DELETE FROM cms.site_texts WHERE key = ANY($1)", [[copied, edited]]);
+      await database.end();
+    }
   });
 
   if (organizer) {

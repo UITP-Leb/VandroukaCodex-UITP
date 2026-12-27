@@ -41,4 +41,4 @@ Sizes to look at by hand: 1440x900, 1024x768, 390x844, 360x800. Languages: Russi
 - P2 and P3 need an owner and a date.
 - Card payment is not available until the WebPay contract is in place.
 
-`npm run qa:release` runs static checks, API, Alesya, providers and all browsers. Without provider keys it names Alesya and the providers as skipped: they are not checked then. Suites that change data must never target production. `next build` and a running `next dev` share `client/.next`, so do not run them at the same time.
+`npm run qa:release` runs static checks, API, Alesya, providers and all browsers. Without provider keys it names Alesya and the providers as skipped: they are not checked then. Start it on a stack without `QA_REAL_*` keys and run these two suites on their own with the keys: the API and browser suites create many accounts, and their letters and questions would go to the real services. Suites that change data must never target production. `next build` and a running `next dev` share `client/.next`, so do not run them at the same time.

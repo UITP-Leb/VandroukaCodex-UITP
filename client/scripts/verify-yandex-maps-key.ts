@@ -85,6 +85,11 @@ const invalidKeyWarning = diagnostics.browserMessages.some((message) => /Invalid
 console.log(`Yandex Maps key diagnostics: present=${diagnostics.present} sameAsRasp=${diagnostics.sameAsRaspKey} jsApiLoad=${diagnostics.jsApiLoad} masstransitRoute=${diagnostics.masstransitRoute} invalidKeyWarning=${invalidKeyWarning}`);
 console.log(`Artifacts: ${artifactsDir}`);
 
-if (!diagnostics.present || diagnostics.placeholder || diagnostics.sameAsRaspKey || diagnostics.jsApiLoad !== "loaded" || diagnostics.masstransitRoute !== "loaded" || invalidKeyWarning) {
+// As in the other Yandex checks: 1 is a key that does not work, 2 means that nothing was checked.
+if (!diagnostics.present) {
+  console.log("SKIPPED: NEXT_PUBLIC_YANDEX_MAPS_API_KEY is not set, nothing was checked");
   process.exit(2);
+}
+if (diagnostics.placeholder || diagnostics.sameAsRaspKey || diagnostics.jsApiLoad !== "loaded" || diagnostics.masstransitRoute !== "loaded" || invalidKeyWarning) {
+  process.exit(1);
 }

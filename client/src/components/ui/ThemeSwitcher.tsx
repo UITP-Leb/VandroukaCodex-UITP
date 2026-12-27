@@ -48,7 +48,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   const { theme, isHydrated, toggleTheme } = useTheme();
   const label = !isHydrated
     ? t("theme.label")
-    : `${t("theme.label")}: ${theme === "dark" ? t("theme.light") : t("theme.dark")}`;
+    : theme === "dark" ? t("theme.toLight") : t("theme.toDark");
   return (
     <button
       type="button"

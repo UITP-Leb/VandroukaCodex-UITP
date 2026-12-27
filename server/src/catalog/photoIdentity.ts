@@ -29,6 +29,8 @@ const COMMON = words(`
   complex reserve biosphere nature lake lakes canal square saint st holy transfiguration sophia old new great arc
 `);
 const COUNTRY = words("Беларусь Белоруссия Республики Беларусі Belarus");
+/** The Belovezhskaya Pushcha, the Augustow Canal and the Struve Arc go on in other countries. */
+const ABROAD = words("Польша Литва Латвия Украина Россия Poland Polska Lithuania Latvia Ukraine Russia");
 /** Words before the subject of a title that say nothing about it. */
 const LEAD = new Set(words("вид виды на в фото фотография панорама file img dsc photo view views of the in at a panorama aerial"));
 const LATIN: Record<string, string> = {
@@ -52,6 +54,7 @@ const has = (list: Iterable<string>, word: string) => [...list].some((item) => s
  */
 export function photoTitleNamesPlace(place: { name: string; city: string | null; aliases: string[] | null }, title: string | null): boolean {
   const shown = words(title?.replace(/\.[a-z]{3,4}$/i, "")).filter((word) => !/^\d+$/.test(word));
+  if (shown.some((word) => has(ABROAD, word))) return false;
   const cityNames = words(place.city).filter((word) => word.length >= 3);
   const city = [...cityNames, ...cityNames.map((word) => [...word].map((letter) => LATIN[letter] ?? letter).join(""))];
   const ofCity = (word: string) => has(city, word) || city.some((name) => {

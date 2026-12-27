@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent, canModerateContent } from "./contentAccess";
 import { validateCmsPublicAssetUrl } from "@/lib/cmsUrl";
@@ -45,12 +46,12 @@ export const BlogPosts: CollectionConfig = {
         const rejectionReason = String(merged.rejection_reason ?? "").trim();
         if (status === "approved") {
           if (!title.trim() || !excerpt || !content.trim()) {
-            throw new Error("Перед публикацией статьи заполните заголовок, короткое описание и текст");
+            throw editorError("Перед публикацией статьи заполните заголовок, короткое описание и текст");
           }
-          if (!coverImage) throw new Error("Перед публикацией статьи добавьте обложку");
+          if (!coverImage) throw editorError("Перед публикацией статьи добавьте обложку");
         }
         if (status === "rejected" && !rejectionReason) {
-          throw new Error("При отклонении статьи укажите причину для автора");
+          throw editorError("При отклонении статьи укажите причину для автора");
         }
         const publishedAt = status === "approved" && !merged.published_at
           ? new Date().toISOString()

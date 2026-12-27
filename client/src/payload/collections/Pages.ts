@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent } from "./contentAccess";
 import { validateCmsRichTextLinks } from "@/lib/cmsUrl";
@@ -132,9 +133,9 @@ export const Pages: CollectionConfig = {
         const merged = { ...(originalDoc ?? {}), ...data } as Record<string, unknown>;
         const slug = normalizedSlug(merged.slug);
         const locale = String(merged.locale ?? "ru");
-        if (!slug) throw new Error("Укажите адрес страницы (slug)");
+        if (!slug) throw editorError("Укажите адрес страницы (slug)");
         if (RESERVED_DYNAMIC_SLUGS.has(slug)) {
-          throw new Error(`Адрес «/${slug}» занят системной страницей BELTRIP и не может быть создан через CMS`);
+          throw editorError(`Адрес «/${slug}» занят системной страницей BELTRIP и не может быть создан через CMS`);
         }
         return { ...data, slug, locale, page_key: `${slug}:${locale}` };
       },
@@ -163,17 +164,17 @@ export const Pages: CollectionConfig = {
               pagination: false,
             });
             if (blocks.totalDocs > 0) {
-              throw new Error("Нельзя менять slug или язык страницы, пока к ней привязаны блоки. Сначала перенесите или удалите блоки страницы.");
+              throw editorError("Нельзя менять slug или язык страницы, пока к ней привязаны блоки. Сначала перенесите или удалите блоки страницы.");
             }
           }
         }
 
         if (String(merged.status ?? "draft") === "published") {
           if (!String(merged.metaTitle ?? "").trim()) {
-            throw new Error("Перед публикацией страницы заполните SEO-заголовок");
+            throw editorError("Перед публикацией страницы заполните SEO-заголовок");
           }
           if (!String(merged.metaDescription ?? "").trim()) {
-            throw new Error("Перед публикацией страницы заполните SEO-описание");
+            throw editorError("Перед публикацией страницы заполните SEO-описание");
           }
         }
 
@@ -195,7 +196,7 @@ export const Pages: CollectionConfig = {
           pagination: false,
         });
         if (blocks.totalDocs > 0) {
-          throw new Error("Нельзя удалить страницу, пока к ней привязаны блоки. Сначала удалите или перенесите блоки страницы.");
+          throw editorError("Нельзя удалить страницу, пока к ней привязаны блоки. Сначала удалите или перенесите блоки страницы.");
         }
       },
     ],
