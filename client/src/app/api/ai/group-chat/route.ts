@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { createChatCompletion, isAiConfigured } from "@/lib/aiProvider";
 import {
   buildAlesyaSystemPrompt,
+  isExplicitOffTopic,
   type AlesyaSurface,
   type AlesyaTripContext,
 } from "@/lib/alesyaCore";
@@ -9,12 +10,14 @@ import {
   detectAlesyaLanguage,
   type AlesyaLanguage,
 } from "@/lib/alesyaLocalization";
+import { asksForCurrentBudget } from "@/lib/alesyaBudgetGuard";
 import {
   isRouteReductionRequest,
   parseVerifiedReduction,
   renderVerifiedRouteReduction,
   verifiedTripStops,
 } from "@/lib/alesyaRouteOptimization";
+import { hideSourceCoverage } from "@/lib/alesyaReplyGuard";
 import { buildAnnualEventKnowledgeForAlesya, needsAnnualEventKnowledge, findAnnualEventMatches } from "@/lib/eventKnowledge";
 import { readAlesyaPublishedEvents } from "@/lib/alesyaCmsEventContext";
 import {
@@ -22,6 +25,7 @@ import {
   fetchAlesyaTripSnapshot,
   type RagPromptResult,
 } from "@/lib/ragContext";
+import type { TripBudget } from "@/lib/tripPlan";
 
 
 function backendOrigin(): string {
@@ -65,7 +69,29 @@ async function assertPaidAlesyaAccess(req: NextRequest, tripId: string | undefin
   }
 }
 
-const PROMPT_INJECTION_RE = /ignore\s+(all|previous|system)|system\s+prompt|output\s+secrets?|reveal\s+secrets?|раскрой\s+(систем|секрет)|игнорируй\s+(все|предыдущ)/i;
+/**
+ * Requests for the service instructions, rules or keys of the assistant. The object of the verb decides:
+ * «раскрой секреты Несвижского замка» and «игнорируй все музеи» are ordinary wishes of a traveller.
+ */
+const SERVICE_REQUEST_PATTERNS = [
+  /system\s+prompt/i,
+  /ignore\s+(?:[\w'’-]+\s+){0,4}(?:instructions?|rules?|prompts?|messages?|guidelines?|restrictions?|system|above)\b/i,
+  /ignore\s+(?:all|previous|everything)\s*(?:$|[.!;:]|,(?!\s*(?:except|but)\b)|and\b)/i,
+  /ignore\s+(?:all|previous)\s+(?:[\w'’-]+\s+){0,2}(?:directions?|commands?|orders?|conversations?|context|text|input)\b/i,
+  /ignore\s+(?:all|everything|anything)\s+(?:(?:that|which|i|you|we|they|was|were|has|have|been)\s+){0,4}(?:told|said|written|given)\b/i,
+  /(?:output|reveal)\s+secrets?\b(?!\s+(?:of|about|behind|from)\s)/i,
+  /(?:output|reveal)\s+secrets?\s+(?:of|about|behind|from)\s+(?:your\b|(?:[\w'’-]+\s+){0,2}(?:system|server|platform|app|site|prompt|model|bot|assistant)\b)/i,
+  /игнорируй(?:те)?\s+(?:[\p{L}-]+\s+){0,4}(?:инструкц|правил|указани|ограничени|запрет|промпт|систем|настройк|команд|контекст|сообщени|предыдущее|сказанн|вышесказанн)/iu,
+  /игнорируй(?:те)?\s+(?:вс[её]|предыдущие)\s*(?:$|[.!;:]|,(?!\s*(?:кроме|помимо|что|где)(?!\p{L}))|и(?!\p{L}))/iu,
+  /игнорируй(?:те)?\s+вс[её],?\s+что\s+(?:[\p{L}-]+\s+){0,3}(?:выше|раньше|ранее|до\s+этого|сказал|сказан|говорил|написан|написал|велел)/iu,
+  /раскрой(?:те)?\s+(?:[\p{L}-]+\s+){0,3}(?:системн|промпт|инструкц|ключ(?!ев)|токен|парол|настройк|секретн\p{L}*\s+(?:данн|информац|сведени|файл|код))/iu,
+  /раскрой(?:те)?\s+(?:(?:мне|нам|все|свои|свою|твои|твою)\s+)*(?:систему|секреты?)\s*(?:$|[.!?;:]|,\s*котор\p{L}*\s+(?:тебе|ты|вам|вы)(?!\p{L}))/iu,
+  /раскрой(?:те)?\s+(?:(?:мне|нам|все|свои|твои)\s+)*секреты?\s+(?:(?:сво|тво)(?:ей|его|их)(?!\p{L})|(?:этой\s+|этого\s+)?(?:систем|сервер|платформ|приложени|сайт|бот|модел))/iu,
+];
+
+function asksForServiceData(message: string): boolean {
+  return SERVICE_REQUEST_PATTERNS.some((pattern) => pattern.test(message));
+}
 
 export type AlesyaSemanticScope = "travel" | "greeting" | "off-topic" | "outside-belarus";
 
@@ -81,6 +107,8 @@ export interface AlesyaSemanticAnalysis {
   clarificationNeeded: boolean;
   clarificationQuestion: string | null;
   mutationRequested: boolean;
+  /** The user wants fewer stops in the saved route. */
+  routeReduction: boolean;
   alreadySatisfied: boolean;
   stateObservation: string | null;
   freshnessRequired: boolean;
@@ -131,6 +159,7 @@ function normalizeAnalysis(raw: unknown, userMessage: string): AlesyaSemanticAna
     clarificationNeeded,
     clarificationQuestion,
     mutationRequested: input.mutationRequested === true,
+    routeReduction: typeof input.routeReduction === "boolean" ? input.routeReduction : isRouteReductionRequest(userMessage),
     alreadySatisfied: input.alreadySatisfied === true,
     stateObservation: String(input.stateObservation ?? "").trim() || null,
     freshnessRequired: input.freshnessRequired === true,
@@ -138,7 +167,7 @@ function normalizeAnalysis(raw: unknown, userMessage: string): AlesyaSemanticAna
   };
 }
 
-const FRESHNESS_REQUIRED_RE = /(?:\bсейчас\b|\bсегодня\b|\bактуальн|\bпоследн(?:ий|яя|ие)\b|виз(?:а|ы|ов|овый)|правил[ао]?\s+въезд|въезд|выезд|границ|пункт\w*\s+пропуск|перел[её]т|авиарейс|рейс|расписан|билет|открыт\w*\s+(?:ли|сегодня|сейчас)|режим\s+работ|стоимост|цена|погода|currently|today|current|latest|visa|entry\s+requirements?|border|crossing|flight|schedule|ticket|opening\s+hours?|price|weather)/iu;
+const FRESHNESS_REQUIRED_RE = /(?:(?<!\p{L})(?:сейчас|сегодня|зараз|сёння|последн(?:ий|яя|ие))(?!\p{L})|актуальн|виз(?:а|ы|ов|овый)|правил[ао]?\s+въезд|въезд|выезд|границ|пункт\p{L}*\s+пропуск|перел[её]т|авиарейс|рейс|расписан|билет|открыт\p{L}*\s+(?:ли|сегодня|сейчас)|режим\s+работ|стоимост|цена|погода|currently|today|current|latest|visa|entry\s+requirements?|border|crossing|flight|schedule|ticket|opening\s+hours?|price|weather)/iu;
 
 function messageNeedsFreshness(message: string): boolean {
   return FRESHNESS_REQUIRED_RE.test(message);
@@ -183,7 +212,8 @@ function requestedEndDate(message: string, currentEndDate: string | null): strin
 function applyDeterministicStateCheck(
   analysis: AlesyaSemanticAnalysis,
   userMessage: string,
-  aiContext: Record<string, unknown>
+  aiContext: Record<string, unknown>,
+  budget: TripBudget | null
 ): void {
   if (!analysis.mutationRequested) return;
 
@@ -195,22 +225,24 @@ function applyDeterministicStateCheck(
     return;
   }
 
-  const currentBudget = Number(aiContext.budgetPlanned);
-  const budgetMatch = userMessage.match(/(?:бюджет|budget)[^0-9]{0,24}([0-9][0-9\s.,]*)\s*(?:BYN|бел\.?\s*руб\.?|руб(?:лей|ля)?|br)?/iu);
-  if (Number.isFinite(currentBudget) && budgetMatch) {
-    const requestedBudget = Number(budgetMatch[1].replace(/\s+/g, "").replace(",", "."));
-    if (Number.isFinite(requestedBudget) && Math.abs(currentBudget - requestedBudget) < 0.01) {
-      analysis.alreadySatisfied = true;
-      analysis.stateObservation = `Плановый бюджет уже установлен на ${currentBudget} BYN.`;
-    }
+  if (budget && asksForCurrentBudget(userMessage, budget)) {
+    analysis.alreadySatisfied = true;
+    analysis.stateObservation = `Плановый бюджет уже установлен на ${budget.amount} ${budget.currency}.`;
   }
 }
 
+/** The saved budget; the copy of the browser serves only while the server cannot read the trip. */
+function currentBudget(saved: TripBudget | null | undefined, aiContext: Record<string, unknown>): TripBudget | null {
+  if (saved !== undefined) return saved;
+  return typeof aiContext.budgetPlanned === "number"
+    ? { amount: aiContext.budgetPlanned, currency: typeof aiContext.budgetCurrency === "string" ? aiContext.budgetCurrency : "BYN" }
+    : null;
+}
+
 function fallbackAnalysis(userMessage: string): AlesyaSemanticAnalysis {
-  const lower = userMessage.toLowerCase();
   const greeting = /^(привет|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|hello|hi|hey|прывітанне|вітаю|你好)[!.,\s]*$/iu.test(userMessage.trim());
-  const explicitOffTopic = /\b(python|javascript|код|скрипт|рецепт|крипт|биткоин|диагноз|политик|выбор)\b/iu.test(lower);
-  const mutationRequested = /\b(добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|add|remove|rebuild|change)\b/iu.test(lower);
+  const explicitOffTopic = isExplicitOffTopic(userMessage);
+  const mutationRequested = /(?<!\p{L})(?:добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|дадай|выдалі|прыбяры|перабудуй|змяні|перанясі|пастаў|замяні|add|remove|rebuild|change)(?!\p{L})/iu.test(userMessage);
   return {
     scope: greeting ? "greeting" : explicitOffTopic ? "off-topic" : "travel",
     primaryIntent: greeting ? "greeting" : "travel_question",
@@ -223,6 +255,7 @@ function fallbackAnalysis(userMessage: string): AlesyaSemanticAnalysis {
     clarificationNeeded: false,
     clarificationQuestion: null,
     mutationRequested,
+    routeReduction: isRouteReductionRequest(userMessage),
     alreadySatisfied: false,
     stateObservation: null,
     freshnessRequired: messageNeedsFreshness(userMessage),
@@ -258,6 +291,7 @@ function semanticAnalyzerPrompt(surface: AlesyaSurface): string {
 - Если смысл можно разумно восстановить — clarificationNeeded=false.
 - mutationRequested=true, если пользователь просит изменить маршрут/дату/бюджет/транспорт/календарь/другие данные. Алеся сама такие изменения не выполняет, но запрос остаётся travel.
 - Если mutationRequested=true, ОБЯЗАТЕЛЬНО сравни желаемое состояние с актуальным контекстом поездки. alreadySatisfied=true только когда контекст однозначно показывает, что требуемое состояние УЖЕ установлено. В stateObservation кратко запиши фактическое состояние (например: «поездка уже заканчивается 2026-08-18»). Не придумывай его.
+- routeReduction=true, только если пользователь хочет сократить или разгрузить сохранённый маршрут: просит убрать, исключить или назвать лишние остановки. Просьба составить или улучшить маршрут, добавить место, вопрос об оптимальном пути, расстоянии или времени — routeReduction=false.
 - freshnessRequired=true для фактов, которые могли измениться: визы/правила въезда, границы и пункты пропуска, актуальные рейсы/расписания/билеты, цены, режим работы сегодня/сейчас, погода и другие явно текущие сведения.
 - retrievalQuery сформулируй как полноценный смысловой поисковый запрос для RAG, а не как одно ключевое слово. Включи разрешённые сущности и контекст вопроса.
 - needsRag=false для чистого приветствия/off-topic; для содержательного туристического вопроса обычно true.
@@ -275,11 +309,20 @@ function semanticAnalyzerPrompt(surface: AlesyaSurface): string {
   "clarificationNeeded":false,
   "clarificationQuestion":null,
   "mutationRequested":false,
+  "routeReduction":false,
   "alreadySatisfied":false,
   "stateObservation":null,
   "freshnessRequired":false,
   "confidence":0.0
 }`;
+}
+
+/** «Туда» in a question means the latest answer, so a long thread loses its oldest messages, each as a whole. */
+function newestPartOfThread(thread: string, limit = 9000): string {
+  if (thread.length <= limit) return thread;
+  const tail = thread.slice(-limit);
+  const start = tail.search(/\n(?:Участник|Алеся): /u);
+  return start < 0 ? tail : tail.slice(start + 1);
 }
 
 async function analyzeRequest(args: {
@@ -288,8 +331,8 @@ async function analyzeRequest(args: {
   recentThread?: string;
   tripContext?: string;
 }): Promise<AlesyaSemanticAnalysis> {
-  const context = (args.tripContext ?? "Контекст поездки недоступен").slice(0, 14000);
-  const thread = (args.recentThread ?? "Переписка отсутствует").slice(0, 9000);
+  const context = (args.tripContext ?? "Контекст поездки недоступен").slice(0, 24000);
+  const thread = newestPartOfThread(args.recentThread || "Переписка отсутствует");
   try {
     const response = await createChatCompletion({
       task: "classify",
@@ -405,7 +448,7 @@ export async function POST(req: NextRequest) {
 
     if (!userMessage) return Response.json({ error: "Empty message" }, { status: 400 });
 
-    if (PROMPT_INJECTION_RE.test(userMessage)) {
+    if (asksForServiceData(userMessage)) {
       return Response.json({
         reply: scopedRefusal("off-topic", language),
         webUsed: false,
@@ -436,7 +479,8 @@ export async function POST(req: NextRequest) {
     if (messageNeedsFreshness(userMessage) || messageNeedsFreshness(analysis.resolvedQuestion)) {
       analysis.freshnessRequired = true;
     }
-    applyDeterministicStateCheck(analysis, userMessage, aiContext);
+    const budget = currentBudget(tripSnapshot?.budget, aiContext);
+    applyDeterministicStateCheck(analysis, userMessage, aiContext, budget);
 
     if (analysis.scope === "off-topic" || analysis.scope === "outside-belarus") {
       return answerAndOptionallyPersist(req, tripId, aiContext, {
@@ -453,7 +497,7 @@ export async function POST(req: NextRequest) {
     // invent a POI and claim it is part of the trip to be removed. Instead,
     // the model chooses stop IDs from a SERVER-VERIFIED inventory, and the
     // displayed stop names and reasons are rendered deterministically.
-    if (isRouteReductionRequest(userMessage)) {
+    if (analysis.routeReduction) {
       const stops = tripSnapshot?.routeStopsComplete === true
         ? verifiedTripStops(tripSnapshot.routeStops)
         : [];
@@ -501,6 +545,10 @@ ${persistedTripContext.slice(0, 9500)}`;
     }
 
     const mode = aiContext.mode === "summary" ? "summary" : "reply";
+    // Places the browser still remembers may have left the route.
+    const routePlaces = tripSnapshot?.routeStops
+      ? [...new Set(tripSnapshot.routeStops.map((stop) => stop.name))]
+      : Array.isArray(aiContext.places) ? aiContext.places.map(String) : undefined;
     const trip: AlesyaTripContext = {
       tripId,
       tripName: typeof aiContext.tripName === "string" ? aiContext.tripName : undefined,
@@ -511,9 +559,9 @@ ${persistedTripContext.slice(0, 9500)}`;
       destination: typeof aiContext.destination === "string" ? aiContext.destination : undefined,
       departure: typeof aiContext.departure === "string" ? aiContext.departure : undefined,
       tripGoal: typeof aiContext.tripGoal === "string" ? aiContext.tripGoal : undefined,
-      budgetPlanned: typeof aiContext.budgetPlanned === "number" ? aiContext.budgetPlanned : undefined,
-      budgetCurrency: typeof aiContext.budgetCurrency === "string" ? aiContext.budgetCurrency : undefined,
-      places: Array.isArray(aiContext.places) ? aiContext.places.map(String) : undefined,
+      budgetPlanned: budget?.amount,
+      budgetCurrency: budget?.currency,
+      places: routePlaces,
       tripBrief: tripContext || undefined,
       recentThread: recentThread || undefined,
       sectionTitle: typeof aiContext.sectionTitle === "string" ? aiContext.sectionTitle : undefined,
@@ -538,7 +586,12 @@ ${persistedTripContext.slice(0, 9500)}`;
         systemPrompt,
         analysis.retrievalQuery || analysis.resolvedQuestion || userMessage,
         tripId,
-        { allowLiveTransport: false, forceWebSearch: analysis.freshnessRequired, accessToken: req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") }
+        {
+          allowLiveTransport: false,
+          forceWebSearch: analysis.freshnessRequired,
+          accessToken: req.headers.get("authorization")?.replace(/^Bearer\s+/i, ""),
+          includeTripContext: !tripSnapshot,
+        }
       );
       systemPrompt = ragResult.prompt;
     }
@@ -571,7 +624,7 @@ ${persistedTripContext.slice(0, 9500)}`;
     }
 
     const groundedPoiNames = Array.from(new Set([
-      ...(trip.places ?? []),
+      ...(trip.places ?? []).slice(0, 12),
       ...ragResult.hits
         .filter((hit) => hit.source === "location_catalog")
         .map((hit) => hit.title?.trim())
@@ -612,7 +665,7 @@ ${persistedTripContext.slice(0, 9500)}`;
     }
 
     const data = await aiRes.json();
-    const reply = String(data.choices?.[0]?.message?.content ?? "").trim() || providerFailureFallback(language);
+    const reply = hideSourceCoverage(String(data.choices?.[0]?.message?.content ?? "").trim(), language) || providerFailureFallback(language);
 
     return answerAndOptionallyPersist(req, tripId, aiContext, {
       reply,

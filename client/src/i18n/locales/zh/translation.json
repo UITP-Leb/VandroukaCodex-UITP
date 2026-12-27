@@ -33,8 +33,14 @@
     "done": "完成",
     "send": "发送",
     "saveFailed": "保存失败",
-    "day": "日",
-    "days": "日",
+    "dayCount_one": "{{count}} 天",
+    "dayCount_few": "{{count}} 天",
+    "dayCount_many": "{{count}} 天",
+    "dayCount_other": "{{count}} 天",
+    "nightCount_one": "{{count}} 晚",
+    "nightCount_few": "{{count}} 晚",
+    "nightCount_many": "{{count}} 晚",
+    "nightCount_other": "{{count}} 晚",
     "dismiss": "关闭",
     "share": "分享",
     "more": "更多"
@@ -228,6 +234,7 @@
     "groupPaymentPending": "组织者选择为整个团队付款。组织者付款确认后将开放访问。",
     "goToBilling": "前往支付",
     "accessCheckFailed": "无法确认您的聊天权限。",
+    "alesyaCheckFailed": "无法确认您对 Alesya 的使用权限。",
     "tiers": {
       "free": "免费",
       "paid": "付费",
@@ -262,6 +269,8 @@
     "freePrice": "免费",
     "active": "已启用",
     "trialDaysLeft_one": "试用期：剩余 {{count}} 天",
+    "trialDaysLeft_few": "试用期：剩余 {{count}} 天",
+    "trialDaysLeft_many": "试用期：剩余 {{count}} 天",
     "trialDaysLeft_other": "试用期：剩余 {{count}} 天",
     "trialEnded": "试用已结束。升级您的套餐以继续使用。",
     "processing": "处理中..."
@@ -560,7 +569,10 @@
     "delete": "删除通知",
     "generated": {
       "routeTitle": "路线已生成",
-      "routeMessage": "AI 导游 Alesya 已规划“{{destination}}”：{{count}} 个站点 · {{duration}}",
+      "routeMessage_one": "AI 导游 Alesya 已规划“{{destination}}”：{{count}} 个站点 · {{duration}}",
+      "routeMessage_few": "AI 导游 Alesya 已规划“{{destination}}”：{{count}} 个站点 · {{duration}}",
+      "routeMessage_many": "AI 导游 Alesya 已规划“{{destination}}”：{{count}} 个站点 · {{duration}}",
+      "routeMessage_other": "AI 导游 Alesya 已规划“{{destination}}”：{{count}} 个站点 · {{duration}}",
       "memberTitle": "新成员",
       "memberMessage": "{{name}} 已加入“{{trip}}”",
       "inviteTitle": "邀请已发送",
@@ -771,7 +783,10 @@
     "pdfOpenError": "打开 PDF 时出错",
     "routeFilename": "路线",
     "dayTime": "第 {{day}} 天 • {{time}}",
-    "stopsCount": "{{count}} 个站点",
+    "stopsCount_one": "{{count}} 个站点",
+    "stopsCount_few": "{{count}} 个站点",
+    "stopsCount_many": "{{count}} 个站点",
+    "stopsCount_other": "{{count}} 个站点",
     "legDrive": "驾车",
     "legBus": "巴士",
     "via": "经",
@@ -1165,6 +1180,8 @@
     "wsConnected": "在线",
     "scrollToBottom": "跳到最新",
     "newMessages_one": "{{count}} 条新消息",
+    "newMessages_few": "{{count}} 条新消息",
+    "newMessages_many": "{{count}} 条新消息",
     "newMessages_other": "{{count}} 条新消息",
     "panelAriaLabel": "群组聊天",
     "defaultTitle": "群组聊天",
@@ -1180,6 +1197,9 @@
     "composePlaceholder": "写消息...",
     "emoji": "表情",
     "send": "发送",
+    "alesyaNotSaved": "Alesya 的回复未能保存到群组",
+    "alesyaNotSavedHint": "Alesya 的回复未能保存到群组。请检查网络连接后重试。",
+    "alesyaLimit": "提问过于频繁，请一分钟后再试。",
     "alesyaSources": "来源",
     "startDiscussion": "开始旅行讨论",
     "startDiscussionSub": "在一个地方协调时间、预算、预订和路线想法。",
@@ -1215,7 +1235,10 @@
     "reaction": "表情",
     "edited": "已编辑",
     "searchPlaceholder": "搜索聊天",
-    "participantCount": "{{count}} 参与者",
+    "participantCount_one": "{{count}} 参与者",
+    "participantCount_few": "{{count}} 参与者",
+    "participantCount_many": "{{count}} 参与者",
+    "participantCount_other": "{{count}} 参与者",
     "inputHint": "Enter 发送，Shift + Enter 换行",
     "humanTyping": "{{names}} 正在输入",
     "createPoll": "创建调查",
@@ -1375,7 +1398,10 @@
     "groupCreated": "群组已创建 — 邀请朋友",
     "noGroups": "暂无群组",
     "createFirst": "创建第一个群组",
-    "memberCount": "{{count}} 位成员",
+    "memberCount_one": "{{count}} 位成员",
+    "memberCount_few": "{{count}} 位成员",
+    "memberCount_many": "{{count}} 位成员",
+    "memberCount_other": "{{count}} 位成员",
     "soloTrip": "邀请朋友",
     "noTripTitle": "选择群组",
     "noTripSub": "创建群组或从列表中选择",
@@ -1405,7 +1431,10 @@
     "alisaTitle": "群组中的 Alesya",
     "alisaSub": "解答路线、地点和交通相关问题",
     "alisaBar": "Alesya",
-    "routePoints": "个景点",
+    "routePoints_one": "个景点",
+    "routePoints_few": "个景点",
+    "routePoints_many": "个景点",
+    "routePoints_other": "个景点",
     "routeDuration": "时长",
     "noRoute": "请在“地点”或规划器中添加景点",
     "morePoints": "更多",
@@ -1422,9 +1451,9 @@
     "openBooking": "前往预订",
     "aiGuideHint": "输入 @AI Guide — 将根据偏好分配景点",
     "aiQuickActions": [
-      "Optimize route",
-      "Consider diets",
-      "Split budget"
+      "优化路线",
+      "考虑饮食需求",
+      "分摊预算"
     ],
     "alisaHelp": "帮助计划旅行",
     "viewOnMap": "在地图上",
@@ -1433,7 +1462,11 @@
     "tripSoon": "即将推出",
     "tripPlanning": "规划",
     "tripStarting": "首页",
-    "daysLeft": "左 {{days}} d．",
+    "tripEnded": "已结束",
+    "daysLeft_one": "还剩 {{count}} 天",
+    "daysLeft_few": "还剩 {{count}} 天",
+    "daysLeft_many": "还剩 {{count}} 天",
+    "daysLeft_other": "还剩 {{count}} 天",
     "progress": "进展",
     "activeTrips": "活跃",
     "pastTrips": "已完成",
@@ -1477,14 +1510,20 @@
     },
     "chat": {
       "title": "群组聊天",
-      "active": "{{count}} 位参与者在线",
+      "active_one": "{{count}} 位参与者在线",
+      "active_few": "{{count}} 位参与者在线",
+      "active_many": "{{count}} 位参与者在线",
+      "active_other": "{{count}} 位参与者在线",
       "participantsPanel": {
         "title": "参与者",
         "toggle": "聊天参与者",
         "close": "隐藏",
         "memberCount": "群组共 {{count}} 人",
         "readiness": "准备度",
-        "pendingInvites": "{{count}} 人待确认",
+        "pendingInvites_one": "{{count}} 人待确认",
+        "pendingInvites_few": "{{count}} 人待确认",
+        "pendingInvites_many": "{{count}} 人待确认",
+        "pendingInvites_other": "{{count}} 人待确认",
         "online": "在线",
         "soloTitle": "目前只有你",
         "soloHint": "邀请好友一起规划行程。"
@@ -1492,9 +1531,9 @@
       "alesyaTyping": "Alesya 正在输入…",
       "alesyaHint": "在聊天中 @Alesya",
       "quickActions": [
-        "Optimize route",
-        "Consider diets",
-        "Split budget"
+        "优化路线",
+        "考虑饮食需求",
+        "分摊预算"
       ],
       "mockAction": "{{label}} — 即将推出",
       "actionSaved": "{{label}}",
@@ -1512,8 +1551,14 @@
       "openSection": "打开「{{section}}」进行预订",
       "hotelVoteQuestion": "投票：{{option}}",
       "otherOption": "其他选项",
-      "liveLocations": "{{count}} 人正在共享位置",
-      "unread": "{{count}} 条未读",
+      "liveLocations_one": "{{count}} 人正在共享位置",
+      "liveLocations_few": "{{count}} 人正在共享位置",
+      "liveLocations_many": "{{count}} 人正在共享位置",
+      "liveLocations_other": "{{count}} 人正在共享位置",
+      "unread_one": "{{count}} 条未读",
+      "unread_few": "{{count}} 条未读",
+      "unread_many": "{{count}} 条未读",
+      "unread_other": "{{count}} 条未读",
       "tripSummary": {
         "title": "行程概览",
         "subtitle": "「{{name}}」的关键信息",
@@ -1532,7 +1577,6 @@
         "flexibleDates": "灵活日期",
         "duration": "{{days}} 天 · {{nights}} 晚",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "已记录 {{amount}} {{currency}}",
         "alesyaTitle": "可以向 Alesya 询问",
         "alesyaHint": "可以询问 Alesya 关于路线、日程、景点、本地建议和行程交通的问题。",
         "transportModes": {
@@ -1545,33 +1589,36 @@
         },
         "alesyaItems": [
           {
-            "label": "Optimize route",
-            "prompt": "optimize the route for fewer transfers"
+            "label": "优化路线",
+            "prompt": "优化路线，减少换乘"
           },
           {
-            "label": "Find hotels",
-            "prompt": "suggest 4–5 star hotels in the city center"
+            "label": "查找酒店",
+            "prompt": "按预算推荐路线沿途的酒店"
           },
           {
-            "label": "Pick restaurants",
-            "prompt": "restaurants with Belarusian cuisine"
+            "label": "挑选餐厅",
+            "prompt": "按饮食需求推荐路线沿途的餐厅和咖啡馆"
           },
           {
-            "label": "Compare transport",
-            "prompt": "how to get to the castles"
+            "label": "比较交通",
+            "prompt": "路线各站之间怎么走"
           },
           {
-            "label": "Split budget",
-            "prompt": "split the budget for our group"
+            "label": "分摊预算",
+            "prompt": "为我们的群组分摊预算"
           },
           {
-            "label": "Trip summary",
-            "prompt": "give me a short trip summary"
+            "label": "行程摘要",
+            "prompt": "给我一份简短的行程摘要"
           }
         ]
       },
       "routeApplied": "路线已更新",
-      "alesyaRouteApplied": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。"
+      "alesyaRouteApplied_one": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。",
+      "alesyaRouteApplied_few": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。",
+      "alesyaRouteApplied_many": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。",
+      "alesyaRouteApplied_other": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。"
     },
     "assistant": {
       "open": "打开 Alesya 助手",
@@ -1814,7 +1861,10 @@
       "viewMap": "地图",
       "mapLoading": "正在加载地图地点…",
       "mapLoadError": "无法加载地图地点",
-      "mapCount": "地图上共有 {{count}} 个地点",
+      "mapCount_one": "地图上共有 {{count}} 个地点",
+      "mapCount_few": "地图上共有 {{count}} 个地点",
+      "mapCount_many": "地图上共有 {{count}} 个地点",
+      "mapCount_other": "地图上共有 {{count}} 个地点",
       "searchPlaceholder": "搜索地点…",
       "filtersLabel": "类别",
       "categoryFilter": "按类别筛选",
@@ -1917,7 +1967,10 @@
     },
     "route": {
       "title": "路线规划",
-      "stopsCount": "{{count}} 个站点",
+      "stopsCount_one": "{{count}} 个站点",
+      "stopsCount_few": "{{count}} 个站点",
+      "stopsCount_many": "{{count}} 个站点",
+      "stopsCount_other": "{{count}} 个站点",
       "shareRoute": "分享路线",
       "shareSoon": "路线链接——即将推出",
       "sharedWithGroup": "已与群组共享",
@@ -2492,7 +2545,10 @@
       "applyBudget": "应用",
       "addToRoute": "加入路线",
       "vote": "投票",
-      "totalNights": "合计（{{count}} 晚）",
+      "totalNights_one": "合计（{{count}} 晚）",
+      "totalNights_few": "合计（{{count}} 晚）",
+      "totalNights_many": "合计（{{count}} 晚）",
+      "totalNights_other": "合计（{{count}} 晚）",
       "confirm": "确认",
       "calendar": "日历",
       "routeUpdate": "更新的路线",
@@ -2585,6 +2641,7 @@
   "tripChecklist": {
     "emptyTitle": "任务清单为空",
     "emptyText": "添加出行前需要完成的事项",
+    "emptyFilter": "该成员暂无任务",
     "title": "旅行清单",
     "remaining": "{{count}} 左",
     "mine": "我的",
@@ -3027,8 +3084,6 @@
     "endDate": "结束日期",
     "tripDuration": "旅行时长",
     "selectDates": "选择日期",
-    "days": "天",
-    "nights": "晚",
     "daysPlural": "天",
     "daySingular": "天",
     "nightsPlural": "晚",
@@ -3208,8 +3263,10 @@
     "summaryDestinationFallback": "白俄罗斯之旅",
     "summaryDates": "日期",
     "summaryParticipants": "参与者",
-    "summaryDuration": "{{days}} 天，{{nights}} 晚",
-    "summaryAdults": "{{count}} 位成人",
+    "summaryAdults_one": "{{count}} 位成人",
+    "summaryAdults_few": "{{count}} 位成人",
+    "summaryAdults_many": "{{count}} 位成人",
+    "summaryAdults_other": "{{count}} 位成人",
     "summaryOpenPlanner": "前往规划器",
     "summaryOpeningPlanner": "正在打开规划器…",
     "summaryCompleteFailed": "无法保存行程。请检查网络连接后重试。",
@@ -3913,7 +3970,10 @@
   },
   "smartTips": {
     "prefsTitle": "参与者的偏好",
-    "prefsDesc": "{{count}} 成员未表明偏好",
+    "prefsDesc_one": "{{count}} 成员未表明偏好",
+    "prefsDesc_few": "{{count}} 成员未表明偏好",
+    "prefsDesc_many": "{{count}} 成员未表明偏好",
+    "prefsDesc_other": "{{count}} 成员未表明偏好",
     "fillPrefs": "填写",
     "datesTitle": "旅行日期",
     "datesDesc": "输入旅行日期以预订住宿和门票",
@@ -4125,6 +4185,7 @@
       "searchPlaceholder": "名称、城市或地区",
       "loading": "正在加载已验证目录…",
       "empty": "没有符合条件的已验证景点。请调整筛选或目的地。",
+      "more": "显示更多（{{count}}）",
       "free": "免费",
       "fee": "门票 {{amount}} BYN",
       "feeUnknown": "价格未验证"
@@ -4133,7 +4194,10 @@
       "title": "路线预览",
       "subtitle": "在确认导入前，路线只保存在当前标签页。",
       "mapLabel": "访客路线预览地图",
-      "poiCount": "{{count}} 个旅游景点",
+      "poiCount_one": "{{count}} 个旅游景点",
+      "poiCount_few": "{{count}} 个旅游景点",
+      "poiCount_many": "{{count}} 个旅游景点",
+      "poiCount_other": "{{count}} 个旅游景点",
       "distance": "距离",
       "duration": "预计时间",
       "distanceValue": "约 {{value}} 公里",
@@ -4168,6 +4232,7 @@
       "budget": "请输入0至1,000,000 BYN之间的整数。",
       "poiRequired": "请至少选择一个旅游景点。",
       "poiLimit": "免费路线最多可添加 5 个地点。请先删除一个地点再添加新的地点。",
+      "zeroBudgetRemoved": "行程预算为 0 BYN，未确认免费入场的景点已移除。",
       "catalog": "景点目录暂时不可用。",
       "preview": "无法验证路线。",
       "storage": "浏览器无法在此标签页安全保存草稿。"

@@ -385,7 +385,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                 ) : (
                   <div className={styles.groupList}>
                     {tripsWithGroups.map((trip) => {
-                      const memberCount = (trip.members?.length ?? 0) + 1;
+                      const memberCount = trip.members?.length ?? 0;
                       const hasRoute = !!trip.route;
                       return (
                         <button

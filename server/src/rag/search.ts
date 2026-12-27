@@ -67,6 +67,10 @@ function hasFilters(filters: MetadataFilters): boolean {
   return Object.values(filters).some((values) => Boolean(values?.length));
 }
 
+/**
+ * What the words of a question hint at. A guess reorders the results and never hides a text.
+ * The patterns start at a word: «комфортный» is not «форт», «поездка» is not «поезд».
+ */
 function inferMetadataFilters(queryText: string): MetadataFilters {
   const q = queryText.toLowerCase();
   const filters: MetadataFilters = {};
@@ -88,30 +92,31 @@ function inferMetadataFilters(queryText: string): MetadataFilters {
   if (/гомельск/.test(q)) regionMatches.push("Гомельская область");
   if (regionMatches.length) filters.region = unique(regionMatches);
 
-  if (/форт|крепост|фортификац|военн/.test(q)) {
+  if (/(?<!\p{L})(?:форт(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|крепост|фортификац|военн)/u.test(q)) {
     filters.ragCategory = ["military"];
   }
-  if (/татар|мечет|ислам|мусульман/.test(q)) {
+  if (/(?<!\p{L})(?:татар|мечет|ислам|мусульман)/u.test(q)) {
     filters.ragCategory = ["religious"];
     filters.subcategory = ["mosque"];
   }
-  if (/железнодорож|паровоз|поезд/.test(q)) {
+  if (/(?<!\p{L})(?:железнодорож|паровоз|поезд(?:а|у|ом|е|ов|ам|ами|ах)?(?!\p{L}))/u.test(q)) {
     filters.subcategory = ["railway-museum"];
   }
-  if (/усадьб|дом-музей|колас|купал|орда/.test(q)) {
+  if (/(?<!\p{L})(?:усадьб|усадеб|дом-музей|(?:колас|купал)(?:а|у|ы|ом|ой|е)?(?!\p{L})|орд(?:а|ы|е|у|ой)(?!\p{L}))/u.test(q)) {
     filters.subcategory = ["manor-museum", "house-museum"];
   }
-  if (/реб[её]н|дет|семь|семей|дожд|аквапарк|зоопарк|цирк/.test(q)) {
+  if (/(?<!\p{L})(?:реб[её]н|дет(?:и|ей|ям|ьми|ях|ск\p{L}*)(?!\p{L})|семь(?:я|и|е|ю|[её]й|ями|ям|ях)(?!\p{L})|семей|дожд|аквапарк|зоопарк|цирк)/u.test(q)) {
     filters.ragCategory = unique([...(filters.ragCategory ?? []), "entertainment"]);
   }
-  if (/замок/.test(q)) filters.category = ["castle"];
-  if (/дворец/.test(q)) filters.category = ["palace"];
+  if (/(?<!\p{L})замок/u.test(q)) filters.category = ["castle"];
+  if (/(?<!\p{L})дворец/u.test(q)) filters.category = ["palace"];
 
   return filters;
 }
 
 function buildMetadataPredicate(filters: MetadataFilters, firstParamIndex: number) {
-  const clauses: string[] = [];
+  // Passages of web pages are not reference texts: an older release stored them here without a date.
+  const clauses = ["source <> 'web_cache'"];
   const params: string[][] = [];
   let index = firstParamIndex;
 
@@ -124,7 +129,7 @@ function buildMetadataPredicate(filters: MetadataFilters, firstParamIndex: numbe
   }
 
   return {
-    sql: clauses.length ? ` AND ${clauses.join(" AND ")}` : "",
+    sql: ` AND ${clauses.join(" AND ")}`,
     params,
   };
 }
@@ -213,7 +218,7 @@ async function searchFuzzy(queryText: string, limit: number, filters: MetadataFi
   return rows.map((row) => rowToHit(row, Math.max(0, Math.min(1, Number(row.rank ?? 0)))));
 }
 
-async function searchVector(queryText: string, limit: number, filters: MetadataFilters): Promise<RagHit[]> {
+export async function searchVector(queryText: string, limit: number, filters: MetadataFilters): Promise<RagHit[]> {
   const queryVector = await embedText(queryText);
   if (!queryVector) return [];
 
@@ -231,7 +236,18 @@ async function searchVector(queryText: string, limit: number, filters: MetadataF
   return rows.map((row) => rowToHit(row, Number(row.similarity ?? 0)));
 }
 
-function mergeHits(fts: RagHit[], fuzzy: RagHit[], vector: RagHit[]): RagHit[] {
+const PREFERENCE_BOOST = 0.05;
+
+/** Moves a fitting text up the list. The score itself stays: it decides whether the web is asked. */
+function preferenceBoost(hit: RagHit, preferred: MetadataFilters): number {
+  const matches = Object.entries(preferred).filter(([key, values]) => {
+    const value = hit.metadata?.[key];
+    return typeof value === "string" && values.includes(value);
+  });
+  return matches.length * PREFERENCE_BOOST;
+}
+
+function mergeHits(fts: RagHit[], fuzzy: RagHit[], vector: RagHit[], preferred: MetadataFilters): RagHit[] {
   const map = new Map<string, RagHit>();
 
   const add = (hit: RagHit, weightedScore: number, exactNameBoost = 0) => {
@@ -248,10 +264,16 @@ function mergeHits(fts: RagHit[], fuzzy: RagHit[], vector: RagHit[]): RagHit[] {
   }
   for (const hit of vector) add(hit, hit.score * 0.50);
 
-  return [...map.values()].sort((a, b) => b.score - a.score).slice(0, TOP_K);
+  return [...map.values()]
+    .sort((a, b) => b.score + preferenceBoost(b, preferred) - a.score - preferenceBoost(a, preferred))
+    .slice(0, TOP_K);
 }
 
-async function searchWithFilters(queryText: string, filters: MetadataFilters): Promise<RagHit[]> {
+async function searchWithFilters(
+  queryText: string,
+  filters: MetadataFilters,
+  preferred: MetadataFilters = {}
+): Promise<RagHit[]> {
   const candidateLimit = Math.max(TOP_K * 3, 18);
   const [fts, fuzzy, vector] = await Promise.all([
     searchFullText(queryText, candidateLimit, filters),
@@ -259,7 +281,7 @@ async function searchWithFilters(queryText: string, filters: MetadataFilters): P
     searchVector(queryText, candidateLimit, filters),
   ]);
 
-  const merged = mergeHits(fts, fuzzy, vector);
+  const merged = mergeHits(fts, fuzzy, vector, preferred);
   if (merged.length > 0) return merged;
 
   const like = `%${queryText.replace(/[%_]/g, "")}%`;
@@ -279,14 +301,14 @@ export async function searchKnowledge(queryText: string, options: SearchOptions 
   const trimmed = queryText.trim();
   if (!trimmed) return [];
 
-  const filters =
-    options.filters ?? (options.inferFilters === false ? {} : inferMetadataFilters(trimmed));
-  const hits = await searchWithFilters(trimmed, filters);
+  const filters = options.filters ?? {};
+  const preferred = options.filters || options.inferFilters === false ? {} : inferMetadataFilters(trimmed);
+  const hits = await searchWithFilters(trimmed, filters, preferred);
   if (hits.length > 0 || !hasFilters(filters)) return hits;
 
   return searchWithFilters(trimmed, {});
 }
 
 export function bestScore(hits: RagHit[]): number {
-  return hits[0]?.score ?? 0;
+  return Math.max(0, ...hits.map((hit) => hit.score));
 }

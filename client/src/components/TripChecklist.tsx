@@ -226,6 +226,12 @@ export function TripChecklist({ tripId, members }: Props) {
             <p>{t("tripChecklist.emptyText")}</p>
           </div>
         )}
+
+        {tasks.length > 0 && filtered.length === 0 && (
+          <div className={styles.empty}>
+            <p>{t("tripChecklist.emptyFilter")}</p>
+          </div>
+        )}
       </div>
     </div>
   );

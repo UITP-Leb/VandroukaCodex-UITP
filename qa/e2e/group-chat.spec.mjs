@@ -28,7 +28,8 @@ async function api(person, method, path, data) {
   return body;
 }
 
-const say = (person, tripId, text) => api(person, "POST", `/trips/${tripId}/messages`, { text });
+const say = (person, tripId, text, replyTo) =>
+  api(person, "POST", `/trips/${tripId}/messages`, { text, ...(replyTo ? { replyTo } : {}) });
 
 async function signInByApi(email, password) {
   const response = await fetch(`${apiBase}/api/auth/login`, {
@@ -168,6 +169,89 @@ test("a long chat opens on its last message and keeps the way to older ones", as
   await expect(page.getByRole("button", { name: "Загрузить ранние сообщения" })).toHaveCount(1);
 });
 
+test("older messages appear above the one that is read and a quote leads to its message", async ({ page }) => {
+  const { items } = await api(people.member, "GET", `/trips/${longTrip}/messages?limit=50`);
+  await say(people.member, longTrip, "ответ издалека", items.find((message) => message.text === "Сообщение 18").id);
+  await enter(page, people.organizer, `/ru/dashboard/trip/${longTrip}`);
+  const answer = chat(page).getByText("ответ издалека", { exact: true });
+  await expect(answer).toBeInViewport({ timeout: 30_000 });
+  await page.waitForTimeout(1_500);
+
+  const quoted = chat(page).locator('[id^="message-"]').getByText("Сообщение 18", { exact: true });
+  await chat(page).getByRole("button", { name: "Сообщение 18" }).click();
+  await expect(quoted).toBeInViewport();
+  await page.waitForTimeout(700);
+  await expect(quoted).toBeInViewport();
+
+  // The first messages are not on the page yet. What stands in the window stays there when they come.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/trips/${longTrip}/messages?*cursor=*`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await chat(page).hover();
+  const older = page.getByRole("button", { name: "Загрузка" });
+  await expect(async () => {
+    await page.mouse.wheel(0, -400);
+    await expect(older).toBeInViewport({ timeout: 300 });
+  }).toPass({ timeout: 20_000 });
+  const read = chat(page).getByText("Сообщение 9", { exact: true });
+  await page.waitForTimeout(500);
+  const before = (await read.boundingBox()).y;
+  release();
+  await expect(older).toHaveCount(0);
+  await page.waitForTimeout(700);
+  expect(Math.abs((await read.boundingBox()).y - before)).toBeLessThan(4);
+
+  // Rows of a long chat stand as far from each other as in a short one.
+  const gaps = await chat(page).locator('[class*="GroupChat_messageBlock__"]').evaluateAll((rows) => {
+    const boxes = rows.map((row) => row.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+    return boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index].bottom));
+  });
+  expect(new Set(gaps)).toEqual(new Set([14]));
+});
+
+test("long options, quotes and addresses stay inside the chat on every width", async ({ page }) => {
+  const tripId = await createGroup("QA chat: wide");
+  try {
+    const long = "Давайте встретимся у входа на вокзал ровно в девять утра, иначе опоздаем";
+    const address = `https://maps.example/place/${"%D0%9C%D0%B8%D1%80".repeat(12)}/@53.45,26.47,17z`;
+    const asked = await say(people.member, tripId, long);
+    await say(people.organizer, tripId, "Хорошо, буду вовремя", asked.id);
+    await say(people.member, tripId, `Вот место: ${address}. Смотри, @Анна`);
+    await say(people.organizer, tripId, address);
+    await say(people.member, tripId, "Да");
+    await say(people.organizer, tripId, "Да");
+    const options = ["Поехать на электричке через Барановичи с пересадкой", "Взять машину в аренду на все выходные сразу"];
+    for (const person of [people.member, people.organizer]) {
+      await api(person, "POST", `/trips/${tripId}/polls`, { question: "Как поедем?", options });
+    }
+    await enter(page, people.organizer, `/ru/dashboard/trip/${tripId}`);
+    await expect(chat(page).getByText("Хорошо, буду вовремя", { exact: true })).toBeVisible({ timeout: 30_000 });
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(400);
+      const outside = await chat(page).evaluate((node) => {
+        const frame = node.getBoundingClientRect();
+        const parts = node.querySelectorAll('[class*="GroupChat_bubble__"], [class*="GroupChat_messageActions__"], [class*="PollMessage_optionText"]');
+        const cut = [...parts].filter((part) => {
+          const box = part.getBoundingClientRect();
+          return box.left < frame.left - 1 || box.right > frame.left + node.clientWidth + 1 || part.scrollWidth > part.clientWidth + 1;
+        });
+        return { wide: node.scrollWidth - node.clientWidth, cut: cut.map((part) => part.textContent) };
+      });
+      expect(outside, `width ${width}`).toEqual({ wide: 0, cut: [] });
+      const short = await chat(page).getByText("Да", { exact: true }).evaluateAll((texts) => texts.map((text) => text.getClientRects().length));
+      expect(short, `width ${width}`).toEqual([1, 1]);
+    }
+    await expect(chat(page).getByRole("link", { name: address })).toHaveCount(2);
+    await expect(chat(page).locator('[class*="GroupChat_mention__"]')).toHaveText(["@Анна"]);
+  } finally {
+    await api(people.organizer, "DELETE", `/trips/${tripId}`);
+  }
+});
+
 test("switching groups keeps the connection live and leaves draft and location behind", async ({ page, context }) => {
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: 53.9, longitude: 27.56 });
@@ -194,6 +278,39 @@ test("switching groups keeps the connection live and leaves draft and location b
   if (groups[first.tripId]) {
     await page.getByText(groups[first.tripId], { exact: true }).first().click();
     await expect(page.locator("textarea").last()).toHaveValue("черновик для первой");
+  }
+});
+
+test("the groups page stands beside the menu and names the open trip", async ({ page }) => {
+  const day = (shift) => new Date(Date.now() + shift * 86_400_000).toISOString().slice(0, 10);
+  const tripId = await createGroup("QA chat: поездка с длинным названием");
+  try {
+    await api(people.organizer, "PATCH", `/trips/${tripId}`, { startDate: day(6), endDate: day(15) });
+    await enter(page, people.organizer, `/ru/dashboard/groups?trip=${tripId}`);
+    const header = page.locator('[class*="GroupMessenger_header__"]');
+    await expect(header).toContainText(/остал(ось|ся) [567] (дней|день|дня)/, { timeout: 30_000 });
+    const item = page.locator('[class*="GroupTripList_item__"]').filter({ hasText: "QA chat: поездка" });
+    await expect(item).toContainText("2 участника");
+    await expect(chat(page).getByText("Система", { exact: true })).toBeVisible();
+    for (const width of [1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(400);
+      const box = (locator) => locator.first().boundingBox();
+      const menu = await box(page.locator("aside"));
+      const list = await box(page.locator('[class*="GroupTripList_sidebar__"]'));
+      const plan = await box(page.locator('[class*="GroupContextPanel_panel__"]'));
+      const title = await box(header.locator('[class*="GroupMessenger_headerInfo__"]'));
+      const search = await box(header.locator('[class*="GroupChat_searchBox__"]'));
+      const columns = await box(page.locator('[class*="GroupMessenger_messenger__"]'));
+      expect(list.x, `width ${width}`).toBeGreaterThanOrEqual(menu.x + menu.width - 1);
+      expect(plan.x + plan.width, `width ${width}`).toBeLessThanOrEqual(width);
+      const isOver = search.x < title.x + title.width && search.y < title.y + title.height;
+      expect(isOver, `width ${width}`).toBe(false);
+      expect(title.x + title.width, `width ${width}`).toBeLessThanOrEqual(columns.x + columns.width);
+      expect(title.width, `width ${width}`).toBeGreaterThan(150);
+    }
+  } finally {
+    await api(people.organizer, "DELETE", `/trips/${tripId}`);
   }
 });
 
@@ -358,4 +475,28 @@ test("a refusal from before the payment is not shown again while the access is c
   // The page may ask again by itself, and then the button is gone before the click.
   await retry.click({ timeout: 5_000 }).catch(() => undefined);
   await expect(page.locator("textarea").last()).toBeVisible({ timeout: 30_000 });
+});
+
+test("the summary shows the saved route and the budget of its reader, not the defaults of the form", async ({ page }) => {
+  const tripId = await createGroup("QA chat: summary");
+  try {
+    const summary = page.locator('[class*="TripSummarySystemCard_content__"]').first();
+    const row = (label) => summary.locator("li").filter({ hasText: label });
+    await enter(page, people.member, `/ru/dashboard/trip/${tripId}`);
+    for (const label of ["Откуда", "Транспорт", "Цель поездки"]) {
+      await expect(row(label)).toContainText("Пока не указано", { timeout: 30_000 });
+    }
+    await expect(row("Бюджет")).toHaveCount(0);
+
+    for (const catalogLocationId of ["qa-poi-mir-culture", "qa-poi-naliboki-nature"]) {
+      await api(people.organizer, "POST", `/trips/${tripId}/locations/selections`, { catalogLocationId });
+    }
+    await api(people.organizer, "PATCH", `/trips/${tripId}/budget`, { total_budget: 900, currency: "EUR", categories: [] });
+    await api(people.member, "PATCH", `/trips/${tripId}/budget/personal`, { total_budget: 250, categories: [] });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(row("Маршрут")).toContainText("Мирский замок → Налибокская пуща", { timeout: 30_000 });
+    await expect(row("Бюджет")).toContainText("~250 EUR");
+  } finally {
+    await api(people.organizer, "DELETE", `/trips/${tripId}`).catch(() => undefined);
+  }
 });

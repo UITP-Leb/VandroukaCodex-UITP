@@ -1,5 +1,7 @@
 import { query } from "../db.js";
 import { geocodeReverse } from "../lib/geocoder.js";
+import { getTripAccess } from "../trips/access.js";
+import { loadBudgetForRole } from "../trips/sectionLoaders.js";
 import { estimateLocalTransportBetweenCoordinates, type RouteTransportMode } from "../trips/transportEstimator.js";
 
 export interface AlesyaCurrentLocation {
@@ -10,9 +12,29 @@ export interface AlesyaCurrentLocation {
 export interface AlesyaTripContextSnapshot {
   context: string;
   currentCity: string | null;
+  /** What this person sees on the budget page; null without a limit. */
+  budget: { amount: number; currency: string } | null;
   /** Server-side route_stops, not AI/RAG guesses or browser-supplied places. */
   routeStops: Array<{ id: string; name: string; day: number; time: string | null }>;
   routeStopsComplete: boolean;
+}
+
+interface TripContextOptions {
+  currentUserId: string;
+  currentLocation?: AlesyaCurrentLocation;
+}
+
+/** The name of the city is worth a short wait, not the whole answer about the trip. */
+const CITY_WAIT_MS = 1_500;
+
+/** A route up to this long is described in full, a longer one by the day, time and name of every stop. */
+const DETAILED_STOPS = 30;
+const MAX_ROWS = 200;
+
+/** The model takes a list for complete unless it is told otherwise. */
+function notShown(rows: Array<{ total: number }>, what: string): string {
+  const missing = (rows[0]?.total ?? 0) - rows.length;
+  return missing > 0 ? `; ещё ${what} не показано: ${missing}. Список неполный, не делай выводов о том, чего в нём нет` : "";
 }
 
 function cityFromAddress(address?: Record<string, string>): string | null {
@@ -22,9 +44,37 @@ function cityFromAddress(address?: Record<string, string>): string | null {
 
 async function resolveCurrentCity(location?: AlesyaCurrentLocation): Promise<string | null> {
   if (!location || !Number.isFinite(location.lat) || !Number.isFinite(location.lng)) return null;
-  const reversed = await geocodeReverse(location.lat, location.lng);
-  if (!reversed.ok || !reversed.hit) return null;
-  return cityFromAddress(reversed.hit.address);
+  // A late answer still reaches the cache of the geocoder and serves the next question.
+  const city = geocodeReverse(location.lat, location.lng).then(
+    ({ ok, hit }) => (ok && hit ? cityFromAddress(hit.address) : null),
+    () => null
+  );
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(resolve, CITY_WAIT_MS, null); });
+  return Promise.race([city, late]).finally(() => clearTimeout(timer));
+}
+
+/** A group made without the wizard keeps the defaults of its form: nobody chose them. */
+function hasWizardAnswers(state: Record<string, unknown>): boolean {
+  const departure = state.departureLocation as { source?: unknown } | undefined;
+  const planning = state.routePlanning as
+    | { routeInitialized?: unknown; routeBasis?: unknown; selectedRouteStops?: unknown[] }
+    | undefined;
+  return departure?.source !== "default"
+    || planning?.routeInitialized === true
+    || planning?.routeBasis !== undefined
+    || Boolean(planning?.selectedRouteStops?.length);
+}
+
+/** The same amounts as on the budget page. Without them the rest of the trip is still worth an answer. */
+async function loadBudget(tripId: string, userId: string) {
+  try {
+    const access = await getTripAccess(tripId, userId);
+    return access && await loadBudgetForRole(tripId, userId, access.trip, access.role);
+  } catch (error) {
+    console.error("[rag] the budget of the trip could not be read:", error);
+    return null;
+  }
 }
 
 function routeModeForEstimate(value: string): RouteTransportMode {
@@ -42,21 +92,26 @@ function conciseDuration(minutes: number): string {
   return `${rest} мин`;
 }
 
-export async function fetchTripContext(
+export async function fetchTripContext(tripId: string, options: TripContextOptions): Promise<string | null> {
+  return (await buildTripContext(tripId, options))?.context ?? null;
+}
+
+async function buildTripContext(
   tripId: string,
-  options: { currentLocation?: AlesyaCurrentLocation; currentUserId?: string } = {}
-): Promise<string | null> {
+  options: TripContextOptions
+): Promise<Pick<AlesyaTripContextSnapshot, "context" | "currentCity" | "budget"> | null> {
+  const cityLookup = resolveCurrentCity(options.currentLocation);
   const trip = await query<{
     name: string;
     description: string;
     note: string;
     start_date: string | null;
     end_date: string | null;
-    route_json: unknown;
+    destination: string | null;
     creation_state_json: Record<string, unknown> | null;
   }>(
     `SELECT name, description, note,
-            start_date::text, end_date::text, route_json,
+            start_date::text, end_date::text, route_json->>'destination' AS destination,
             creation_state_json
      FROM trips WHERE id = $1`,
     [tripId]
@@ -66,9 +121,8 @@ export async function fetchTripContext(
 
   const t = trip[0];
   const cs = t.creation_state_json || {};
+  const answers = hasWizardAnswers(cs) ? cs : {};
   const parts: string[] = [`Поездка «${t.name}»`];
-  const currentCity = await resolveCurrentCity(options.currentLocation);
-  parts.push(`Текущий город пользователя: ${currentCity ?? "не определён"}`);
   if (options.currentUserId) {
     const currentMember = await query<{ user_id: string; name: string; role: string; membership_id: string }>(
       `SELECT tm.user_id::text, COALESCE(u.name, '') AS name, tm.role, tm.membership_id
@@ -90,7 +144,7 @@ export async function fetchTripContext(
   }
 
   // departure from creation_state_json
-  const departure = cs.departureLocation as Record<string, unknown> | undefined;
+  const departure = answers.departureLocation as Record<string, unknown> | undefined;
   if (departure?.label) {
     const lat = departure.lat;
     const lng = departure.lng;
@@ -109,39 +163,29 @@ export async function fetchTripContext(
     parts.push(`Даты (визард): ${dep}${ret ? ` — ${ret}` : ""}${flex}`);
   }
 
-  // trip goal
-  const goal = cs.selectedTripGoal as string | undefined;
-  const customGoal = cs.customTripGoal as string | undefined;
-  if (goal || customGoal) {
-    const goalParts: string[] = [];
-    if (goal) goalParts.push(goal);
-    if (customGoal) goalParts.push(customGoal);
-    parts.push(`Цель поездки: ${goalParts.join(": ")}`);
+  // trip goals; trips made before several could be chosen have only the single one
+  const chosenGoals = Array.isArray(answers.selectedTripGoals) ? answers.selectedTripGoals as string[] : [];
+  const goals = (chosenGoals.length ? chosenGoals : [answers.selectedTripGoal as string | undefined]).filter(Boolean).join(", ");
+  const customGoal = answers.customTripGoal as string | undefined;
+  if (goals || customGoal) {
+    parts.push(`Цель поездки: ${[goals, customGoal].filter(Boolean).join(": ")}`);
   }
 
   // transport
-  const transport = cs.transport as Record<string, unknown> | undefined;
+  const transport = answers.transport as Record<string, unknown> | undefined;
   if (transport?.preferredTransport) {
     parts.push(`Предпочитаемый транспорт: ${transport.preferredTransport}`);
   }
 
-  // budget
-  const budgetAmount = cs.budgetAmount as number | undefined;
-  const budgetCurrency = cs.budgetCurrency as string | undefined;
-  if (budgetAmount !== undefined && budgetAmount !== null) {
-    parts.push(`Плановый бюджет: ${budgetAmount} ${budgetCurrency || "BYN"}`);
+  // The wizard keeps the amount entered (or only suggested) there; the budget page has the current one.
+  const budget = await loadBudget(tripId, options.currentUserId);
+  const hasBudget = budget !== null
+    && (budget.total_budget > 0 || (cs.budgetMode === "use-budget" && cs.budgetAmount === 0));
+  if (budget) {
+    parts.push(`Плановый бюджет: ${hasBudget ? `${budget.total_budget} ${budget.currency}` : "лимит не задан"}`);
   }
 
-  const route = t.route_json as { destination?: string; points?: Array<{ name?: string; description?: string }> } | null;
-  if (route?.destination) parts.push(`Направление маршрута: ${route.destination}`);
-  if (route?.points?.length) {
-    const stops = route.points
-      .slice(0, 10)
-      .map((p) => (p.description ? `${p.name}: ${p.description}` : p.name))
-      .filter(Boolean)
-      .join("; ");
-    if (stops) parts.push(`Точки маршрута: ${stops}`);
-  }
+  if (t.destination) parts.push(`Направление маршрута: ${t.destination}`);
 
   // route_stops (day-by-day plan). Keep provenance explicit so the model does
   // not infer a city or known POI from the title of a user-created stop.
@@ -157,20 +201,29 @@ export async function fetchTripContext(
     lng: string | null;
     catalog_city: string | null;
     catalog_address: string | null;
+    total: number;
   }>(
     `SELECT rs.id, rs.name, rs.description, rs.day, rs.time, rs.stop_type, rs.place_id,
-            rs.lat::text, rs.lng::text, lc.city AS catalog_city, lc.address AS catalog_address
+            rs.lat::text, rs.lng::text, lc.city AS catalog_city, lc.address AS catalog_address,
+            COUNT(*) OVER ()::int AS total
      FROM route_stops rs
      LEFT JOIN location_catalog lc ON lc.id = rs.place_id
      WHERE rs.trip_id = $1
      ORDER BY rs.day, rs.position
-     LIMIT 30`,
+     LIMIT ${MAX_ROWS}`,
     [tripId]
   );
   if (stops.length) {
+    const isDetailed = stops.length <= DETAILED_STOPS;
     parts.push(
       `Остановки (по дням): ${stops.map((stop) => {
         const time = stop.time ? ` ${String(stop.time).slice(0, 5)}` : "";
+        if (!isDetailed) {
+          const origin = stop.place_id
+            ? `подтверждённая точка${stop.catalog_city ? `, ${stop.catalog_city}` : ""}`
+            : "пользовательская точка";
+          return `День ${stop.day}${time} — ${stop.name} [${origin}]`;
+        }
         const details: string[] = [];
         if (stop.place_id) {
           details.push("подтверждённая точка поездки");
@@ -182,8 +235,10 @@ export async function fetchTripContext(
         if (stop.lat && stop.lng) details.push(`координаты: ${stop.lat}, ${stop.lng}`);
         if (stop.stop_type) details.push(`тип маршрута: ${stop.stop_type}`);
         return `День ${stop.day}${time} — ${stop.name}${stop.description ? ` (${stop.description})` : ""} [${details.join("; ")}]`;
-      }).join("; ")}`
+      }).join("; ")}${notShown(stops, "остановок")}`
     );
+  } else {
+    parts.push("Остановки: маршрут пока пуст");
   }
 
   const stopByCalendarEventId = new Map<string, (typeof stops)[number]>(
@@ -198,12 +253,13 @@ export async function fetchTripContext(
     title: string;
     tag: string | null;
     type: string;
+    total: number;
   }>(
-    `SELECT id, date::text, start_time::text, title, tag, type
+    `SELECT id, date::text, start_time::text, title, tag, type, COUNT(*) OVER ()::int AS total
      FROM calendar_events
      WHERE trip_id = $1
      ORDER BY date, start_time NULLS LAST, position
-     LIMIT 80`,
+     LIMIT ${MAX_ROWS}`,
     [tripId]
   );
   if (calendarEvents.length) {
@@ -218,7 +274,7 @@ export async function fetchTripContext(
             : "связано с пользовательской точкой; географию не выводить только из названия"
           : "пользовательское/служебное событие; география не подтверждена названием";
         return `${event.date} ${time} — ${event.title}${tag} [${grounding}]`;
-      }).join("; ")}`
+      }).join("; ")}${notShown(calendarEvents, "событий")}`
     );
   } else {
     parts.push("Расписание активностей: пока пусто");
@@ -227,16 +283,17 @@ export async function fetchTripContext(
   // route_legs (transport between stops)
   const legs = await query<{
     from_stop: string; to_stop: string; mode: string; duration: string; distance: string;
-    from_lat: string; from_lng: string; to_lat: string; to_lng: string;
+    from_lat: string; from_lng: string; to_lat: string; to_lng: string; total: number;
   }>(
     `SELECT rs1.name AS from_stop, rs2.name AS to_stop, rl.mode, rl.duration, rl.distance,
-            rs1.lat::text AS from_lat, rs1.lng::text AS from_lng, rs2.lat::text AS to_lat, rs2.lng::text AS to_lng
+            rs1.lat::text AS from_lat, rs1.lng::text AS from_lng, rs2.lat::text AS to_lat, rs2.lng::text AS to_lng,
+            COUNT(*) OVER ()::int AS total
      FROM route_legs rl
      JOIN route_stops rs1 ON rs1.id = rl.from_stop_id
      JOIN route_stops rs2 ON rs2.id = rl.to_stop_id
      WHERE rl.trip_id = $1
      ORDER BY rl.position
-     LIMIT 15`,
+     LIMIT ${MAX_ROWS}`,
     [tripId]
   );
   if (legs.length) {
@@ -250,7 +307,7 @@ export async function fetchTripContext(
         if (!estimate) return `${l.from_stop} → ${l.to_stop}: ${l.mode}, ${l.duration}, ${l.distance}`;
         const via = estimate.via.length ? `, через ${estimate.via.join(" → ")}` : "";
         return `${l.from_stop} → ${l.to_stop}: ${l.mode}, ≈ ${conciseDuration(estimate.durationMinutes)}, ≈ ${Math.round(estimate.distanceKm)} км${via}, источник ${estimate.source}`;
-      }).join("; ")}`
+      }).join("; ")}${notShown(legs, "переездов")}`
     );
   }
 
@@ -318,12 +375,7 @@ export async function fetchTripContext(
   }
 
   // budget categories
-  const budget = await query<{ id: string; limit_amount: number; spent_amount: number }>(
-    `SELECT id, COALESCE(limit_amount, 0)::float AS limit_amount, COALESCE(spent_amount, 0)::float AS spent_amount
-     FROM budget_categories WHERE trip_id = $1 ORDER BY id`,
-    [tripId]
-  );
-  if (budget.length) {
+  if (budget?.categories.length) {
     const categoryNames: Record<string, string> = {
       transport: "Транспорт",
       accommodation: "Проживание",
@@ -336,7 +388,7 @@ export async function fetchTripContext(
       other: "Прочее",
     };
     parts.push(
-      `Бюджет по категориям: ${budget.map((b) => `${categoryNames[b.id] ?? b.id}: ${b.spent_amount}/${b.limit_amount} BYN`).join(", ")}`
+      `Бюджет по категориям: ${budget.categories.map((b) => `${categoryNames[b.id] ?? b.id}: ${b.spent}/${b.limit} ${budget.currency}`).join(", ")}`
     );
   }
 
@@ -380,28 +432,35 @@ export async function fetchTripContext(
   }
 
   // selected locations
-  const selections = await query<{ name: string; description: string }>(
-    `SELECT name, description FROM trip_location_selections WHERE trip_id = $1 LIMIT 10`,
+  const selections = await query<{ name: string; description: string; total: number }>(
+    `SELECT name, description, COUNT(*) OVER ()::int AS total
+     FROM trip_location_selections WHERE trip_id = $1
+     ORDER BY position ASC NULLS LAST, selection_id
+     LIMIT 10`,
     [tripId]
   );
   if (selections.length) {
     parts.push(
-      `Выбранные места: ${selections.map((s) => `${s.name}${s.description ? ` — ${s.description}` : ""}`).join("; ")}`
+      `Выбранные места: ${selections.map((s) => `${s.name}${s.description ? ` — ${s.description}` : ""}`).join("; ")}${notShown(selections, "мест")}`
     );
   }
 
-  return parts.join("\n");
+  const currentCity = await cityLookup;
+  parts.splice(1, 0, `Текущий город пользователя: ${currentCity ?? "не определён"}`);
+  return {
+    context: parts.join("\n"),
+    currentCity,
+    budget: budget && hasBudget ? { amount: budget.total_budget, currency: budget.currency } : null,
+  };
 }
 
 
 export async function fetchTripContextSnapshot(
   tripId: string,
-  options: { currentLocation?: AlesyaCurrentLocation; currentUserId?: string } = {}
+  options: TripContextOptions
 ): Promise<AlesyaTripContextSnapshot | null> {
-  const context = await fetchTripContext(tripId, options);
-  if (!context) return null;
-  const currentCityLine = context.split("\n").find((line) => line.startsWith("Текущий город пользователя:"));
-  const raw = currentCityLine?.slice("Текущий город пользователя:".length).trim() ?? "";
+  const trip = await buildTripContext(tripId, options);
+  if (!trip) return null;
   // Return an explicit, finite authoritative inventory for route reductions.
   // Request one extra row to detect truncation and fail closed if incomplete.
   const stopRows = await query<{
@@ -412,8 +471,7 @@ export async function fetchTripContextSnapshot(
     [tripId]
   );
   return {
-    context,
-    currentCity: raw && !raw.startsWith("не определён") ? raw : null,
+    ...trip,
     routeStops: stopRows.slice(0, 100).map((stop) => ({
       id: stop.id, name: stop.name, day: Number(stop.day), time: stop.time,
     })),
