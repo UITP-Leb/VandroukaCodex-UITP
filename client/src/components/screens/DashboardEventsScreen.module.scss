@@ -1,6 +1,8 @@
 @use '../../styles/tokens' as *;
 
 .screen {
+  width: 100%;
+  min-width: 0;
   max-width: 1380px;
   margin: 0 auto;
   padding: $space-10 $space-10 $space-16;

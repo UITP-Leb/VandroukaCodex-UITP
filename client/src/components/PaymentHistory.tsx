@@ -25,6 +25,7 @@ import { useAuthStore } from "../store/authStore";
 import { useTripsStore, TripBooking } from "../store/tripsStore";
 import { convertCurrency } from "../lib/currencyRates";
 import { cn, formatCurrency } from "../lib/utils";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { showToast } from "../lib/toast";
 import { Avatar, Badge } from "./ui";
 import styles from "./PaymentHistory.module.scss";
@@ -235,7 +236,7 @@ function PaymentItem({ booking, participants, currentUserId, onDelete, onStatusC
   const payerName = booking.paidBy === currentUserId ? t("estimates.you") : (payer?.name ?? t("groups.members"));
   const splitCount = booking.splitWith.length || 1;
   const perPerson = booking.amount / splitCount;
-  const date = new Date(booking.createdAt).toLocaleDateString(i18n.language, { day: "numeric", month: "short" });
+  const date = formatLocaleDate(new Date(booking.createdAt), i18n.language, { day: "numeric", month: "short" });
 
   return (
     <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }} className={cn(styles.item, booking.status === "cancelled" && styles.itemCancelled)}>

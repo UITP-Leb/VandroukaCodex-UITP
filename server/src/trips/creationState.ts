@@ -49,6 +49,8 @@ export const tripCreationStateSchema = z.object({
   onboardingCompleted: z.boolean().optional(),
   step: z.string(),
   tripType: z.string().nullable(),
+  /** How many people the trip is planned for, when it was stated before anybody joined. */
+  travelers: z.number().int().min(1).optional(),
   selectedFriends: z.array(z.unknown()),
   emailInvites: z.array(z.unknown()),
   budgetMode: z.string(),

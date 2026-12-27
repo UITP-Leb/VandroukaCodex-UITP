@@ -83,6 +83,7 @@ The append-only migrations are:
 
 - `20260824_090000_cms_site_content_calendar` — site settings/links/texts/media plus event calendar fields and localized pages.
 - `20260824_110000_cms_finish_admin_auth` — `page_blocks` and its Payload lock relation.
+- `20261226_002200_events_archive_categories` — reviewed categories for the untouched rows of the 2024 archive.
 - `20261226_002900_events_owned_photo` — the "owned" photo source of an event.
 
 Apply with:

@@ -1,5 +1,5 @@
 /** What a trip really has, apart from what the creation wizard only suggested. */
-import type { TripCreationState } from "@/types/tripCreationState";
+import { DEFAULT_TRIP_CREATION_STATE, type TripCreationState } from "@/types/tripCreationState";
 import type { Trip } from "@/types/trip";
 
 export interface TripBudget {
@@ -18,13 +18,18 @@ export function tripBudget(trip: Trip): TripBudget | null {
   return { amount: trip.totalBudget || 0, currency: trip.currency ?? wizard?.budgetCurrency ?? "BYN" };
 }
 
+const DEFAULT_GOAL = DEFAULT_TRIP_CREATION_STATE.selectedTripGoal;
+
 /** The answers of the wizard. A group made without it keeps the defaults of the form, which nobody chose. */
 export function wizardAnswers(trip: Trip): TripCreationState | undefined {
   const state = trip.creationState;
   const isUntouched = state?.departureLocation?.source === "default"
     && !state.routePlanning?.routeInitialized
     && state.routePlanning?.routeBasis === undefined
-    && !state.routePlanning?.selectedRouteStops?.length;
+    && !state.routePlanning?.selectedRouteStops?.length
+    && (state.selectedTripGoals?.length ?? 0) <= 1
+    && (state.selectedTripGoal || DEFAULT_GOAL) === DEFAULT_GOAL
+    && !state.customTripGoal?.trim();
   return isUntouched ? undefined : state;
 }
 

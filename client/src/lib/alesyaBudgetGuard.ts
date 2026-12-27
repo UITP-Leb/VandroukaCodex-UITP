@@ -25,7 +25,9 @@ export type AlesyaBudgetBreakdown = {
 };
 
 function travelerCount(trip: Trip): number {
-  return Math.max(trip.members?.length ?? 0, trip.participantIds?.length ?? 0, 1);
+  const joined = Math.max(trip.members?.length ?? 0, trip.participantIds?.length ?? 0, 1);
+  // Until the others join, a group trip is estimated for the number of people it is planned for.
+  return joined > 1 || trip.workspaceMode !== "group" ? joined : Math.max(joined, trip.creationState?.travelers ?? 1);
 }
 
 function stopCount(trip: Trip): number {
@@ -110,16 +112,18 @@ export function estimateAlesyaTripBudget(trip: Trip): AlesyaBudgetBreakdown {
 
 /** Currencies the way people write them. "Roubles" alone may be Belarusian or Russian. */
 const CURRENCY_NAMES: Array<[RegExp, string[]]> = [
-  [/^(?:byn|br|бел)/iu, ["BYN"]],
-  [/^(?:usd|\$|долл|долар|бакс|dollar)/iu, ["USD"]],
-  [/^(?:eur|€|евро|еўра)/iu, ["EUR"]],
-  [/^(?:rub(?!l)|₽|рос)/iu, ["RUB"]],
-  [/^(?:руб|roubl|rubl)/iu, ["BYN", "RUB"]],
+  [/^(?:byn|br|бел|白)/iu, ["BYN"]],
+  [/^(?:usd|\$|долл|долар|бакс|dollar|美)/iu, ["USD"]],
+  [/^(?:eur|€|евро|еўра|欧)/iu, ["EUR"]],
+  [/^(?:rub(?!l)|₽|рос|рас|俄)/iu, ["RUB"]],
+  [/^(?:руб|roubl|rubl|卢布)/iu, ["BYN", "RUB"]],
+  // No trip is kept in these.
+  [/^(?:pln|zł|злот|cny|¥|юан|元|gbp|£|фунт|pound)/iu, []],
 ];
 
 /** True when the message asks for the budget the trip has already, in the same currency. */
 export function asksForCurrentBudget(message: string, budget: TripBudget): boolean {
-  const match = message.match(/(?:бюджет|budget)[^0-9]{0,24}([0-9][0-9\s.,]*)/iu);
+  const match = message.match(/(?:бюдж[еэ]т|budget|预算)[^0-9]{0,24}([0-9][0-9\s.,]*)/iu);
   if (!match) return false;
   const amount = Number(match[1].replace(/\s+/g, "").replace(",", ".").replace(/\.$/, ""));
   if (!Number.isFinite(amount) || Math.abs(amount - budget.amount) >= 0.01) return false;

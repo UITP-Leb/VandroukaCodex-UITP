@@ -20,6 +20,7 @@ from typing import Iterable
 DOCX_SHA256 = "e3ecef7f3e09c9ffaf72d5fde5a535e5be4aa60bf87898ecd1ea1568c55c6ff0"
 SOURCE_DOCUMENT = "Календарь мероприятий 05.05.2024"
 SOURCE_YEAR = 2024
+REVIEWED_SNAPSHOT = Path(__file__).resolve().parent.parent / "client/src/landing/data/allEvents179.json"
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
 MONTHS = {
     "январь": 1,
@@ -73,6 +74,7 @@ CATEGORY_IMAGES = {
     "СОБЫТИЙНЫЙ": "/nochiskusstvnovember.webp",
     "РЕЛИГИОЗНЫЙ": "/budslavpolomnichestvojuly.webp",
     "АКТИВНЫЙ": "/braslavkoeozherelyavelo.webp",
+    "СПОРТИВНЫЙ": "/braslavkoeozherelyavelo.webp",
     "ОХОТНИЧИЙ": "/deeroxota.webp",
     "ОБРАЗОВАТЕЛЬНЫЙ": "/lectoriyfebruary.webp",
     "ИСТОРИКО-КУЛЬТУРНЫЙ": "/mirskicastle.webp",
@@ -173,13 +175,20 @@ def parse_date(raw: str, section_month: int) -> tuple[str | None, str | None]:
     return None, None
 
 
+def reviewed_categories() -> dict[int, str]:
+    """Categories that people checked for the calendar, by source row."""
+    snapshot = json.loads(REVIEWED_SNAPSHOT.read_text(encoding="utf-8"))
+    return {event["sourceIndex"]: event["category"] for event in snapshot["events"]}
+
+
 def classify(title: str, description: str, location: str) -> str:
+    """Guess for a row without a reviewed category: parts of words are often misleading."""
     text = f"{title} {description} {location}".lower()
     rules: list[tuple[str, Iterable[str]]] = [
         ("РЕЛИГИОЗНЫЙ", ("православ", "пасх", "рождеств", "икон", "храм", "церк", "монастыр", "паломнич", "духовн", "епарх", "свят", "богослуж", "юрье", "юрье", "коляд")),
         ("ГАСТРОНОМИЧЕСКИЙ", ("гастроном", "кухн", "сыр", "уха", "хлеб", "каравай", "квас", "помидор", "огурц", "клубниц", "ягод", "варень", "мёд", "мед", "вишн", "присмак", "блюд")),
         ("ЭКОЛОГИЧЕСКИЙ", ("эколог", "журав", "сенокос", "болот", "природный парк", "заказник", "национальный парк", "национальн парк", "заповед")),
-        ("АКТИВНЫЙ", ("марафон", "трофи", "вел", "спорт", "забег", "рыбал", "активн")),
+        ("АКТИВНЫЙ", ("марафон", "трофи", "велопро", "велосип", "спорт", "забег", "рыбал", " активн")),
         ("ОХОТНИЧИЙ", ("охот", "егер")),
         ("ПРОМЫШЛЕННЫЙ", ("белаз", "завод", "фабрик", "промышлен")),
         ("ОБРАЗОВАТЕЛЬНЫЙ", ("форум", "конкурс юных", "образователь", "школ", "колледж", "академ")),
@@ -213,6 +222,7 @@ def extract_contacts(raw: str) -> tuple[list[str], list[str], list[str]]:
 
 
 def build_events(rows: list[list[str]]) -> list[dict]:
+    reviewed = reviewed_categories()
     current_month: int | None = None
     source_row = 0
     result: list[dict] = []
@@ -240,7 +250,7 @@ def build_events(rows: list[list[str]]) -> list[dict]:
         if verified_override:
             start, verified_end, date_label = verified_override
             end = verified_end or start
-        category = classify(title, description, location)
+        category = reviewed.get(source_row) or classify(title, description, location)
         phones, emails, urls = extract_contacts(organizer)
         slug = f"event-2024-{source_row:03d}-{slugify(title)}"
         result.append({
