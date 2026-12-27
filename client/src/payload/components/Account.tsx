@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@payloadcms/ui";
+import { ADMIN_PASSWORD_MIN_LENGTH, ADMIN_PASSWORD_TOO_SHORT, adminPasswordTooShort } from "@/admin/passwordPolicy";
 import { AdminToast, useAdminToast } from "./AdminToast";
 
 const ROLE_LABELS: Record<string, string> = {
@@ -81,8 +82,8 @@ export default function Account() {
 
   async function changePassword(event: FormEvent) {
     event.preventDefault();
-    if (password.length < 8) {
-      setError("Новый пароль должен содержать минимум 8 символов.");
+    if (adminPasswordTooShort(password)) {
+      setError(ADMIN_PASSWORD_TOO_SHORT);
       return;
     }
     if (password !== passwordConfirm) {
@@ -144,8 +145,8 @@ export default function Account() {
         <section className="vandrouka-account-card">
           <div className="vandrouka-account-card-heading"><div><h2>Безопасность</h2><p>Смена пароля для входа в административную панель.</p></div></div>
           <form onSubmit={changePassword} className="vandrouka-account-form">
-            <label>Новый пароль<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" minLength={8} autoComplete="new-password" placeholder="Не менее 8 символов" /></label>
-            <label>Повторите новый пароль<input value={passwordConfirm} onChange={(event) => setPasswordConfirm(event.target.value)} type="password" minLength={8} autoComplete="new-password" placeholder="Повторите пароль" /></label>
+            <label>Новый пароль<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" minLength={ADMIN_PASSWORD_MIN_LENGTH} autoComplete="new-password" placeholder={`Не менее ${ADMIN_PASSWORD_MIN_LENGTH} символов`} /></label>
+            <label>Повторите новый пароль<input value={passwordConfirm} onChange={(event) => setPasswordConfirm(event.target.value)} type="password" minLength={ADMIN_PASSWORD_MIN_LENGTH} autoComplete="new-password" placeholder="Повторите пароль" /></label>
             <div className="vandrouka-account-actions"><button type="submit" disabled={passwordState === "saving" || !password}>{passwordState === "saving" ? "Меняем…" : passwordState === "saved" ? "Пароль изменён" : "Изменить пароль"}</button></div>
           </form>
         </section>

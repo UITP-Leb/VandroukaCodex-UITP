@@ -1,5 +1,9 @@
-import type { CollectionConfig } from "payload";
+import { APIError, type CollectionConfig } from "payload";
+import { ADMIN_PASSWORD_TOO_SHORT, adminPasswordTooShort } from "@/admin/passwordPolicy";
 import { writePayloadAudit } from "../audit";
+import { keepOneSuperadmin } from "../lib/superadminGuard";
+
+const PASSWORD_OPERATIONS = ["create", "update", "resetPassword"];
 
 export const AdminUsers: CollectionConfig = {
   slug: "admin-users",
@@ -37,6 +41,31 @@ export const AdminUsers: CollectionConfig = {
     delete: ({ req }) => (req.user as { role?: string } | undefined)?.role === "superadmin",
   },
   hooks: {
+    beforeOperation: [
+      ({ args, operation }) => {
+        const password = (args as { data?: { password?: unknown } }).data?.password;
+        if (!PASSWORD_OPERATIONS.includes(operation) || !password) return;
+        if (adminPasswordTooShort(password)) throw new APIError(ADMIN_PASSWORD_TOO_SHORT, 400, null, true);
+      },
+    ],
+    beforeChange: [
+      async ({ data, originalDoc, operation, req }) => {
+        const losesRole = operation === "update"
+          && originalDoc?.role === "superadmin"
+          && data.role !== undefined
+          && data.role !== "superadmin";
+        if (losesRole) await keepOneSuperadmin(req, originalDoc.id);
+        return data;
+      },
+    ],
+    beforeDelete: [
+      async ({ id, req }) => {
+        const account = await req.payload.findByID({
+          collection: "admin-users", id, depth: 0, disableErrors: true, overrideAccess: true, req,
+        });
+        if (account?.role === "superadmin") await keepOneSuperadmin(req, id);
+      },
+    ],
     afterChange: [
       async ({ doc, previousDoc, operation, req }) => {
         if (!req.user) return doc;
