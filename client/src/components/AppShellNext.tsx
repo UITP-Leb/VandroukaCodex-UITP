@@ -447,14 +447,8 @@ export function AppShellNext({ children }: { children: ReactNode }) {
                 type="button"
                 className={styles.tabFab}
                 aria-label={t("home.createRoute")}
-                onClick={async () => {
-                  const { createTrip, setActiveTrip } = useTripsStore.getState();
-                  const id = await createTrip(t("aiFallback.newTrip"));
-                  setActiveTrip(id);
-                  // Небольшая задержка чтобы store успел обновиться до рендера ChatScreen
-                  await new Promise((r) => setTimeout(r, 50));
-                  router.push(hrefFor("/dashboard/trips"));
-                }}
+                // An empty trip made here would stay out of every list: the wizard creates the trip.
+                onClick={() => router.push(hrefFor("/onboarding"))}
               >
                 <span className={styles.tabFabIcon}>+</span>
               </button>
