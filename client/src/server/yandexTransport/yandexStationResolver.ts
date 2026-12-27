@@ -63,8 +63,9 @@ const LATIN_TO_CYRILLIC: Record<string, string> = {
 };
 
 function tryCyrillicAlias(query: string): string | null {
-  const norm = normalizeText(query);
-  return LATIN_TO_CYRILLIC[norm] ?? null;
+  const alias = LATIN_TO_CYRILLIC[normalizeText(query)];
+  // Compared with normalized titles, where "ё" is "е".
+  return alias ? normalizeText(alias) : null;
 }
 
 function stationSearchRank(item: YandexStationSearchItem, needles: string[]): number {

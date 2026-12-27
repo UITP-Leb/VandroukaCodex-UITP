@@ -33,6 +33,7 @@ import {
   validatePublicRemoteUrl,
 } from "../../catalog/contracts.js";
 import { PUBLIC_TOURIST_CANONICAL_SQL } from "../../catalog/publicPolicy.js";
+import { wishScoreSql, wishWordPatterns } from "../../catalog/wishSearch.js";
 
 export const catalogRouter = Router();
 
@@ -447,6 +448,7 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
   const matchedCities = q && typeof req.query.matchedCities === "string"
     ? [...new Set(req.query.matchedCities.split(",").map((name) => name.trim().slice(0, 120)).filter(Boolean))].slice(0, 20)
     : [];
+  const wish = typeof req.query.wish === "string" ? req.query.wish.trim().slice(0, 500) : "";
   const rawTheme = typeof req.query.theme === "string" ? req.query.theme.slice(0, 240) : "";
   const requestedThemes = rawTheme.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 8);
   const themes = normalizeCatalogThemeTags(requestedThemes);
@@ -543,6 +545,13 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
     );
   }
 
+  let wishScore: string | null = null;
+  if (wish) {
+    params.push(wishWordPatterns(wish));
+    wishScore = wishScoreSql(`$${params.length}`);
+    conditions.push(`${wishScore} > 0`);
+  }
+
   const verifiedPrice = "(lc.entry_fee IS NOT NULL)";
   if (priceQuery.unknownPrice === "only") {
     conditions.push(`NOT ${verifiedPrice}`);
@@ -593,6 +602,7 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
          lc.id ASC`
       : `lc.category ASC, COALESCE(lc.city, '') ASC, COALESCE(lc.name_ru, lc.name) ASC, lc.id ASC`;
   params.push(limit, offset);
+  const wishOrder = wishScore ? `${wishScore} DESC, ` : "";
 
   const cacheKey = `catalog:query:${req.originalUrl}`;
   const payload = await cached(cacheKey, CATALOG_PUBLIC_CACHE_TTL_MS, async () => {
@@ -613,7 +623,7 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
        FROM location_catalog lc
        LEFT JOIN location_catalog_photos lcp ON lcp.catalog_id = lc.id
        WHERE ${where}
-       ORDER BY ${orderBy}
+       ORDER BY ${wishOrder}${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );
