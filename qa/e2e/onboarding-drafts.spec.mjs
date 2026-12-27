@@ -85,6 +85,7 @@ test("the wizard continues only an own draft and starts anew after the trip is l
     await page.getByRole("spinbutton").first().fill("400");
     await eventually(async () => (await me.newTrips())[0]?.total_budget).toBe(400);
     const mine = (await me.newTrips())[0];
+    expect(mine.name).toBe("Минск — Культура и история");
     const untouched = (await friend.call("GET", `/trips/${friendsTrip}/creation`)).body;
     expect([untouched.tripType, untouched.budgetAmount]).toEqual(["friends", 777]);
 
@@ -384,6 +385,13 @@ test("the route follows the answers until the person changes it", async ({ page,
     await expect(dialog.getByText("Расстояние", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+
+    // Adding a place in its window keeps it too. Only a place with a photo is recommended.
+    await answer({ routePlanning: { recommendedPlaceIds: ["qa-poi-grodno-culture"] } });
+    await page.getByRole("button", { name: /^Подробнее: / }).click();
+    await dialog.getByRole("button", { name: "Добавить в маршрут", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await eventually(stops).toEqual([...ofNature.slice(0, -1), "qa-poi-grodno-culture"]);
   } finally {
     await me.cleanUp();
   }
