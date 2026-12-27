@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { createRuntimeEnv, realProviderEnv } from "./runtime.mjs";
 import { assertArtifactPath, assertQaDatabaseUrl, assertQaPort, assertQaServiceUrl, redactDatabaseUrl } from "./safety.mjs";
 
 const safeDb = "postgresql://vandrouka_qa:local-only@127.0.0.1:55432/vandrouka_qa";
@@ -29,4 +30,15 @@ const artifactsRoot = path.resolve("qa", "artifacts");
 assert.equal(assertArtifactPath(artifactsRoot, path.join(artifactsRoot, "suite-run")), path.join(artifactsRoot, "suite-run"));
 assert.throws(() => assertArtifactPath(artifactsRoot, path.resolve("server")), /escapes/);
 
-console.log("[qa-env-safety] 14/14 checks passed");
+// The stack asks a real provider only when a QA_REAL_ variable says so; an ordinary key in the shell changes nothing.
+const recorded = createRuntimeEnv();
+assert.deepEqual(realProviderEnv({ OPENROUTER_API_KEY: "shell", YANDEX_RASP_API_KEY: "shell", QA_REAL_OPENROUTER_API_KEY: " " }), {});
+assert.match(recorded.OPENROUTER_BASE_URL, /^http:\/\/127\.0\.0\.1:/);
+assert.equal(recorded.YANDEX_RASP_API_KEY, "");
+const real = { ...recorded, ...realProviderEnv({ QA_REAL_OPENROUTER_API_KEY: "own", QA_REAL_SMTP_HOST: "mail.example.test" }) };
+assert.equal(real.OPENROUTER_API_KEY, "own");
+assert.equal(real.OPENROUTER_BASE_URL, "");
+assert.deepEqual([real.SMTP_HOST, real.SMTP_PORT, real.SMTP_AUTH_REQUIRED], ["mail.example.test", "587", "true"]);
+assert.equal(real.YANDEX_RASP_API_KEY, "", "one real provider does not switch on another");
+
+console.log("[qa-env-safety] all checks passed");
