@@ -62,7 +62,7 @@ export function ChatComposer({ room, composer }: { room: GroupChatRoom; composer
                 type="button"
                 className={styles.mentionItem}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => mentions.select(participant.name)}
+                onClick={() => mentions.select(participant.name, participant.id)}
               >
                 {participant.id === ALESYA_ID ? (
                   <div className={styles.aiAvatar}>{alesyaBranding ? <Sparkles size={16} /> : <Bot size={16} />}</div>

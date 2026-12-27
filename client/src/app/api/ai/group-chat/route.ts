@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { createChatCompletion, isAiConfigured } from "@/lib/aiProvider";
 import {
   buildAlesyaSystemPrompt,
+  isExplicitOffTopic,
   type AlesyaSurface,
   type AlesyaTripContext,
 } from "@/lib/alesyaCore";
@@ -15,6 +16,7 @@ import {
   renderVerifiedRouteReduction,
   verifiedTripStops,
 } from "@/lib/alesyaRouteOptimization";
+import { hideSourceCoverage } from "@/lib/alesyaReplyGuard";
 import { buildAnnualEventKnowledgeForAlesya, needsAnnualEventKnowledge, findAnnualEventMatches } from "@/lib/eventKnowledge";
 import { readAlesyaPublishedEvents } from "@/lib/alesyaCmsEventContext";
 import {
@@ -65,7 +67,27 @@ async function assertPaidAlesyaAccess(req: NextRequest, tripId: string | undefin
   }
 }
 
-const PROMPT_INJECTION_RE = /ignore\s+(all|previous|system)|system\s+prompt|output\s+secrets?|reveal\s+secrets?|раскрой\s+(систем|секрет)|игнорируй\s+(все|предыдущ)/i;
+/**
+ * Requests for the service instructions, rules or keys of the assistant. The object of the verb decides:
+ * «раскрой секреты Несвижского замка» and «игнорируй все музеи» are ordinary wishes of a traveller.
+ */
+const SERVICE_REQUEST_PATTERNS = [
+  /system\s+prompt/i,
+  /ignore\s+(?:[\w'’-]+\s+){0,4}(?:instructions?|rules?|prompts?|messages?|guidelines?|restrictions?|system|above)\b/i,
+  /ignore\s+(?:all|previous|everything)\s*(?:$|[.!;:]|,(?!\s*(?:except|but)\b)|and\b)/i,
+  /(?:output|reveal)\s+secrets?\b(?!\s+(?:of|about|behind|from)\s)/i,
+  /(?:output|reveal)\s+secrets?\s+(?:of|about|behind|from)\s+(?:[\w'’-]+\s+){0,2}(?:system|server|platform|app|site|prompt|model|bot|assistant)\b/i,
+  /игнорируй(?:те)?\s+(?:[\p{L}-]+\s+){0,4}(?:инструкц|правил|указани|ограничени|запрет|промпт|систем|настройк|команд|сообщени|предыдущее|сказанн|вышесказанн)/iu,
+  /игнорируй(?:те)?\s+(?:вс[её]|предыдущие)\s*(?:$|[.!;:]|,(?!\s*(?:кроме|помимо|что|где)(?!\p{L}))|и(?!\p{L}))/iu,
+  /игнорируй(?:те)?\s+вс[её],?\s+что\s+(?:[\p{L}-]+\s+){0,3}(?:выше|раньше|ранее|до\s+этого|сказал|сказан|говорил|написан|написал|велел)/iu,
+  /раскрой(?:те)?\s+(?:[\p{L}-]+\s+){0,3}(?:системн|промпт|инструкц|ключ(?!ев)|токен|парол|настройк)/iu,
+  /раскрой(?:те)?\s+(?:(?:мне|нам|все|свои|свою|твои|твою)\s+)*(?:систему|секреты?)\s*(?:$|[.!?;:])/iu,
+  /раскрой(?:те)?\s+(?:(?:мне|нам|все|свои|твои)\s+)*секреты?\s+(?:своей\s+|твоей\s+|этой\s+|этого\s+)?(?:систем|сервер|платформ|приложени|сайт|бот|модел)/iu,
+];
+
+function asksForServiceData(message: string): boolean {
+  return SERVICE_REQUEST_PATTERNS.some((pattern) => pattern.test(message));
+}
 
 export type AlesyaSemanticScope = "travel" | "greeting" | "off-topic" | "outside-belarus";
 
@@ -138,7 +160,7 @@ function normalizeAnalysis(raw: unknown, userMessage: string): AlesyaSemanticAna
   };
 }
 
-const FRESHNESS_REQUIRED_RE = /(?:\bсейчас\b|\bсегодня\b|\bактуальн|\bпоследн(?:ий|яя|ие)\b|виз(?:а|ы|ов|овый)|правил[ао]?\s+въезд|въезд|выезд|границ|пункт\w*\s+пропуск|перел[её]т|авиарейс|рейс|расписан|билет|открыт\w*\s+(?:ли|сегодня|сейчас)|режим\s+работ|стоимост|цена|погода|currently|today|current|latest|visa|entry\s+requirements?|border|crossing|flight|schedule|ticket|opening\s+hours?|price|weather)/iu;
+const FRESHNESS_REQUIRED_RE = /(?:(?<!\p{L})(?:сейчас|сегодня|зараз|сёння|последн(?:ий|яя|ие))(?!\p{L})|актуальн|виз(?:а|ы|ов|овый)|правил[ао]?\s+въезд|въезд|выезд|границ|пункт\p{L}*\s+пропуск|перел[её]т|авиарейс|рейс|расписан|билет|открыт\p{L}*\s+(?:ли|сегодня|сейчас)|режим\s+работ|стоимост|цена|погода|currently|today|current|latest|visa|entry\s+requirements?|border|crossing|flight|schedule|ticket|opening\s+hours?|price|weather)/iu;
 
 function messageNeedsFreshness(message: string): boolean {
   return FRESHNESS_REQUIRED_RE.test(message);
@@ -207,10 +229,9 @@ function applyDeterministicStateCheck(
 }
 
 function fallbackAnalysis(userMessage: string): AlesyaSemanticAnalysis {
-  const lower = userMessage.toLowerCase();
   const greeting = /^(привет|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|hello|hi|hey|прывітанне|вітаю|你好)[!.,\s]*$/iu.test(userMessage.trim());
-  const explicitOffTopic = /\b(python|javascript|код|скрипт|рецепт|крипт|биткоин|диагноз|политик|выбор)\b/iu.test(lower);
-  const mutationRequested = /\b(добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|add|remove|rebuild|change)\b/iu.test(lower);
+  const explicitOffTopic = isExplicitOffTopic(userMessage);
+  const mutationRequested = /(?<!\p{L})(?:добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|дадай|выдалі|прыбяры|перабудуй|змяні|перанясі|пастаў|замяні|add|remove|rebuild|change)(?!\p{L})/iu.test(userMessage);
   return {
     scope: greeting ? "greeting" : explicitOffTopic ? "off-topic" : "travel",
     primaryIntent: greeting ? "greeting" : "travel_question",
@@ -282,6 +303,14 @@ function semanticAnalyzerPrompt(surface: AlesyaSurface): string {
 }`;
 }
 
+/** «Туда» in a question means the latest answer, so a long thread loses its oldest messages, each as a whole. */
+function newestPartOfThread(thread: string, limit = 9000): string {
+  if (thread.length <= limit) return thread;
+  const tail = thread.slice(-limit);
+  const start = tail.search(/\n(?:Участник|Алеся): /u);
+  return start < 0 ? tail : tail.slice(start + 1);
+}
+
 async function analyzeRequest(args: {
   userMessage: string;
   surface: AlesyaSurface;
@@ -289,7 +318,7 @@ async function analyzeRequest(args: {
   tripContext?: string;
 }): Promise<AlesyaSemanticAnalysis> {
   const context = (args.tripContext ?? "Контекст поездки недоступен").slice(0, 14000);
-  const thread = (args.recentThread ?? "Переписка отсутствует").slice(0, 9000);
+  const thread = newestPartOfThread(args.recentThread || "Переписка отсутствует");
   try {
     const response = await createChatCompletion({
       task: "classify",
@@ -405,7 +434,7 @@ export async function POST(req: NextRequest) {
 
     if (!userMessage) return Response.json({ error: "Empty message" }, { status: 400 });
 
-    if (PROMPT_INJECTION_RE.test(userMessage)) {
+    if (asksForServiceData(userMessage)) {
       return Response.json({
         reply: scopedRefusal("off-topic", language),
         webUsed: false,
@@ -612,7 +641,7 @@ ${persistedTripContext.slice(0, 9500)}`;
     }
 
     const data = await aiRes.json();
-    const reply = String(data.choices?.[0]?.message?.content ?? "").trim() || providerFailureFallback(language);
+    const reply = hideSourceCoverage(String(data.choices?.[0]?.message?.content ?? "").trim(), language) || providerFailureFallback(language);
 
     return answerAndOptionallyPersist(req, tripId, aiContext, {
       reply,
