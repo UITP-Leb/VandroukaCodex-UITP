@@ -165,6 +165,29 @@ try {
     friend.close();
   });
 
+  await check("the people invited in the wizard are named to the organizer only", async () => {
+    const [organizer, friend] = [await connect(anna), await connect(boris)];
+    const emailInvites = [{ id: "one", email: "wizard-guest@example.test" }];
+    const saved = await call(anna, "PATCH", "/creation", { emailInvites });
+    assert.deepEqual(saved.body.emailInvites, emailInvites);
+    await waitFor("the organizer's update", () =>
+      organizer.has("creation_state_updated", (event) => event.creationState.emailInvites[0]?.email === emailInvites[0]!.email));
+    await waitFor("the member's update", () =>
+      friend.has("creation_state_updated", (event) => event.creationState.emailInvites.length === 1));
+    const dismissed = { routePlanning: { dismissedSuggestedPlaceIds: ["qa-place"] } };
+    const seen = [
+      (await call(boris, "GET", "")).body.creationState,
+      (await call(boris, "GET", "/creation")).body,
+      (await call(boris, "PATCH", "/creation", dismissed)).body,
+    ];
+    for (const state of seen) assert.deepEqual(state.emailInvites, [{}]);
+    assert.deepEqual((await call(anna, "GET", "")).body.creationState.emailInvites, emailInvites);
+    await settle(friend);
+    assert.ok(!JSON.stringify(friend.events).includes("wizard-guest"));
+    organizer.close();
+    friend.close();
+  });
+
   await check("the read mark only moves forward", async () => {
     const older = await say(boris, "older");
     const newer = await say(boris, "newer");
