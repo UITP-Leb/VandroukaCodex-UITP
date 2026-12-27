@@ -11,6 +11,8 @@ import { PageTransition } from "@/components/PageTransition";
 import { useTripsStore } from "@/store/tripsStore";
 import { useShallow } from "zustand/react/shallow";
 import { useAuthStore } from "@/store/authStore";
+import { useSubscriptionStore } from "@/store/subscriptionStore";
+import { showToast } from "@/lib/toast";
 import { Modal } from "@/components/ui/Modal";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import styles from "./GroupsScreen.module.scss";
@@ -77,11 +79,17 @@ export function GroupsScreenClient() {
   }, []);
 
   const handleAskAlisa = useCallback((prompt: string) => {
+    // The question goes through the chat, and a chat closed by the plan is not on the page.
+    const { tripAccess, canUseForTrip } = useSubscriptionStore.getState();
+    if (activeTripId && tripAccess[activeTripId] && !canUseForTrip(activeTripId, "canAccessGroupChat")) {
+      showToast.error(t("subscription.alesyaPaidOnly"));
+      return;
+    }
     alisaPromptRef.current?.(`@AI Гид, ${prompt}`);
     if (typeof window !== "undefined" && window.innerWidth <= 1024) {
       setContextSheetOpen(false);
     }
-  }, []);
+  }, [activeTripId, t]);
 
   const registerAlisaHandler = useCallback((handler: (prompt: string) => void) => {
     alisaPromptRef.current = handler;

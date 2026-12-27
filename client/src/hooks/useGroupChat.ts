@@ -138,6 +138,8 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
       // "WebSocket is closed before the connection is established" and causes
       // avoidable reconnect churn. Reuse the in-flight/open socket instead.
       if (ws.current.readyState === WebSocket.CONNECTING || ws.current.readyState === WebSocket.OPEN) return;
+      // It is ending and will not be asked for its last event any more.
+      interruptedRef.current = true;
     }
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -261,6 +263,9 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
               store.removeGroupMessage(tid, msg.messageId);
             }
             break;
+          case "message_restored":
+            if (tid) void store.fetchGroupMessages(tid);
+            break;
           case "message_updated":
             if (tid && msg.message) {
               store.updateGroupMessage(tid, msg.message.id, {
@@ -344,6 +349,8 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
       if (ws.current !== socket) return;
       ws.current = null;
       interruptedRef.current = true;
+      // Refused: the trip may have ended for this person while the connection was down.
+      if (refusedRef.current) void leaveEndedTrip(currentTripId);
       // 1000 = normal closure (we initiated), 4001 = auth, 4003 = forbidden — do not retry
       if (event.code === 1000 || event.code === 4001 || event.code === 4003) {
         setConnectionState("idle");

@@ -333,3 +333,28 @@ test("a failed access check offers to repeat it instead of asking to pay", async
   await retry.click();
   await expect(page.locator("textarea").last()).toBeVisible();
 });
+
+test("a refusal from before the payment is not shown again while the access is checked", async ({ page }) => {
+  let answer = "refused";
+  await page.route("**/billing/access/**", (route) => {
+    if (answer === "refused") return route.fulfill({ json: { tier: "FREE", billingMode: "individual", isOrganizer: true } });
+    if (answer === "down") return route.fulfill({ status: 503, json: { error: "down" } });
+    return route.continue();
+  });
+  await enter(page, people.organizer, `/ru/dashboard/trip/${talkTrip}/route`);
+  const open = (section) => page.locator(`nav a[href$="/dashboard/trip/${talkTrip}${section}"]`).first().click();
+  const wall = page.getByText("Требуется улучшение тарифа");
+  await open("");
+  await expect(wall).toBeVisible({ timeout: 30_000 });
+  await open("/route");
+  await expect(wall).toHaveCount(0);
+
+  answer = "down";
+  await open("");
+  const retry = page.getByRole("button", { name: "Повторить", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(wall).toHaveCount(0);
+  answer = "paid";
+  await retry.click();
+  await expect(page.locator("textarea").last()).toBeVisible();
+});

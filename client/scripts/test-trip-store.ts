@@ -18,11 +18,14 @@ const completed = { ...shell, onboardingCompleted: true, tripType: "solo" };
 
 let answers: Record<string, unknown> = {};
 let requests: string[] = [];
+let deletionStatus = 204;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), "http://qa.invalid").pathname.replace(/^.*?\/(trips|billing)/, "/$1");
   const request = `${init?.method ?? "GET"} ${path}`;
   requests.push(request);
-  if (request.startsWith("DELETE ")) return new Response(null, { status: 204 });
+  if (request.startsWith("DELETE ")) {
+    return deletionStatus === 204 ? new Response(null, { status: 204 }) : Response.json({ error: "refused" }, { status: deletionStatus });
+  }
   if (request in answers) return Response.json(answers[request]);
   return Response.json({ error: "Trip not found" }, { status: 404 });
 }) as typeof fetch;
@@ -47,6 +50,18 @@ requests = [];
 await store().deleteTrip("done");
 assert.deepEqual(requests, ["DELETE /trips/done"]);
 assert.deepEqual(ids(), ["other"]);
+
+// A failed deletion is reported and the trip stays. One that is already gone only leaves the list.
+useTripsStore.setState((state) => ({ trips: [...state.trips, { ...state.trips[0], id: "gone" }, { ...state.trips[0], id: "left", ownerId: "friend" }] }));
+deletionStatus = 500;
+await assert.rejects(store().deleteTrip("gone"));
+await assert.rejects(store().deleteTrip("left"));
+assert.deepEqual(ids(), ["gone", "left", "other"]);
+deletionStatus = 404;
+await store().deleteTrip("gone");
+await store().deleteTrip("left");
+assert.deepEqual(ids(), ["other"]);
+deletionStatus = 204;
 
 // A link to a trip the list has not brought yet loads the trip.
 answers = { "GET /trips/linked": apiTrip("linked", completed) };

@@ -251,6 +251,17 @@ export async function listActivitySelectionsInTx(
   return result.rows;
 }
 
+/** The stops PUT /route counts for the plan, without the new place: own points stay beside it and count too. */
+async function otherRoutePoints(client: DbClient, tripId: string, catalogLocationId: string): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM route_stops
+     WHERE trip_id = $1 AND stop_type IN ('attraction', 'custom') AND requires_user_choice = false
+       AND place_id IS DISTINCT FROM $2`,
+    [tripId, catalogLocationId]
+  );
+  return result.rows[0]?.count ?? 0;
+}
+
 export async function applyActivitySelectionDiffInTx(
   client: DbClient,
   input: {
@@ -360,16 +371,20 @@ export async function addActivitySelectionInTx(
 ): Promise<ActivitySelectionRow> {
   await lockTrip(client, input.tripId);
   const existing = await listActivitySelectionsInTx(client, input.tripId, true);
-  if (typeof input.maxSelections === "number" && existing.length >= input.maxSelections) {
+  if (existing.some((row) => row.catalog_location_id === input.catalogLocationId)) {
+    throw new ActivitySelectionError(409, "ACTIVITY_DUPLICATE", "Activity is already selected");
+  }
+  if (
+    typeof input.maxSelections === "number"
+    && Math.max(existing.length, await otherRoutePoints(client, input.tripId, input.catalogLocationId))
+      >= input.maxSelections
+  ) {
     throw new ActivitySelectionError(
       402,
       "ROUTE_POINT_LIMIT",
       `The free plan allows up to ${input.maxSelections} route points`,
       existing
     );
-  }
-  if (existing.some((row) => row.catalog_location_id === input.catalogLocationId)) {
-    throw new ActivitySelectionError(409, "ACTIVITY_DUPLICATE", "Activity is already selected");
   }
   const catalog = await loadCatalogRows(client, [input.catalogLocationId]);
   const place = catalog.get(input.catalogLocationId)!;

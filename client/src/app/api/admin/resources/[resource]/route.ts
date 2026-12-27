@@ -66,8 +66,10 @@ function catalogConditions(req: NextRequest, params: unknown[]) {
   }
 
   const rag = trimmedFilter(req, "rag", 64);
-  if (rag === "none") conditions.push(`(l.rag_status IS NULL OR l.rag_status = '')`);
-  else if (rag) conditions.push(`l.rag_status = ${add(rag)}`);
+  // Alesya's index takes only published, active places that are open to her.
+  const inIndexScope = "(l.is_active AND l.content_status = 'published' AND l.alesya_enabled)";
+  if (rag === "none") conditions.push(`NOT ${inIndexScope}`);
+  else if (rag) conditions.push(`${inIndexScope} AND l.rag_status = ${add(rag)}`);
 
   return conditions;
 }
@@ -113,7 +115,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ resourc
     const format = req.nextUrl.searchParams.get("format") === "csv" ? "csv" : "json";
     const rawLimit = Number.parseInt(req.nextUrl.searchParams.get("limit") ?? "50", 10);
     const requestedLimit = Number.isFinite(rawLimit) ? rawLimit : 50;
-    const limit = format === "csv" ? Math.min(Math.max(requestedLimit, 1), 5000) : Math.min(Math.max(requestedLimit, 1), 100);
+    const limit = Math.min(Math.max(requestedLimit, 1), 100);
     const rawPage = Number.parseInt(req.nextUrl.searchParams.get("page") ?? "1", 10);
     const page = Math.max(Number.isFinite(rawPage) ? rawPage : 1, 1);
     const offset = (page - 1) * limit;
@@ -128,15 +130,18 @@ export async function GET(req: NextRequest, context: { params: Promise<{ resourc
 
     const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
     const group = definition.group ? ` GROUP BY ${definition.group}` : "";
+    // An export is the whole selection, whatever page the table shows.
+    if (format === "csv") {
+      return await csvResponse(`${definition.select}${where}${group} ORDER BY ${definition.order}`, params, `vandrouka-${resource}.csv`);
+    }
     const listParams = [...params, limit, offset];
 
     const [data, total, catalogFilters] = await Promise.all([
       adminPool().query(`${definition.select}${where}${group} ORDER BY ${definition.order} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, listParams),
       adminPool().query(`SELECT count(*)::int AS total FROM (${definition.select}${where}${group}) admin_resource_rows`, params),
-      resource === "catalog" && format === "json" ? loadCatalogFilterOptions() : Promise.resolve(null),
+      resource === "catalog" ? loadCatalogFilterOptions() : Promise.resolve(null),
     ]);
 
-    if (format === "csv") return csvResponse(data.rows, `vandrouka-${resource}.csv`);
     return Response.json({
       resource,
       rows: data.rows,

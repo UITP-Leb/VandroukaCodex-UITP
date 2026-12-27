@@ -3,10 +3,12 @@ import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import express from "express";
 
+import { LEGACY_CATEGORY_GROUPS, normalizeCatalogCategory } from "../src/catalog/contracts.js";
 import { PUBLIC_TOURIST_CANONICAL_SQL } from "../src/catalog/publicPolicy.js";
 import { pool, query, queryOne } from "../src/db.js";
 import { newsRouter } from "../src/news/routes.js";
 import { seedNewsArticles } from "../src/news/seed.js";
+import { indexKnowledgeBase } from "../src/rag/indexer.js";
 import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js";
 import { seedLocationCatalog } from "../src/seeds/locationCatalog.js";
 import { TOP_BELARUS_ATTRACTIONS } from "../src/seeds/attractions.js";
@@ -22,6 +24,7 @@ if (
 
 const sentinelId = "qa-catalog-preservation-sentinel";
 const hiddenIds = ["qa-catalog-draft", "qa-catalog-rejected"];
+const detailedPrefix = "qa-catalog-detailed-";
 const canonicalId = TOP_BELARUS_ATTRACTIONS[0]!.id;
 const original = await queryOne<{
   content_status: string;
@@ -42,6 +45,10 @@ const original = await queryOne<{
    FROM location_catalog WHERE id=$1`,
   [canonicalId],
 );
+const ragBefore = await query<{ id: string; rag_status: string; rag_indexed_at: Date | null }>(
+  "SELECT id,rag_status,rag_indexed_at FROM location_catalog",
+);
+const chunksBefore = await query<{ id: string }>("SELECT id FROM knowledge_chunks");
 
 type Row = Record<string, unknown>;
 type RunQuery = (text: string, params?: unknown[]) => Promise<{ rows: Row[] }>;
@@ -316,14 +323,64 @@ try {
   );
   assert.deepEqual(leaked, [], "draft/rejected catalog rows entered the public set");
 
+  // The canonical place is hidden now and still carries the mark it had while it was public.
+  await query("UPDATE location_catalog SET rag_status='indexed',rag_indexed_at=now() WHERE id=$1", [hiddenIds[0]]);
+  // Without vectors: the status does not depend on them, and the test needs no provider.
+  delete process.env.OPENROUTER_API_KEY;
+  await indexKnowledgeBase();
+  const ragState = await query<{ id: string; rag_status: string; dated: boolean; chunks: number }>(
+    `SELECT l.id,l.rag_status,l.rag_indexed_at IS NOT NULL AS dated,
+            (SELECT count(*)::int FROM knowledge_chunks k WHERE k.source='location_catalog' AND k.source_id=l.id) AS chunks
+     FROM location_catalog l WHERE l.id = ANY($1::text[]) ORDER BY l.id`,
+    [[sentinelId, hiddenIds[0], canonicalId]],
+  );
+  assert.deepEqual(
+    Object.fromEntries(ragState.map((row) => [row.id, [row.rag_status, row.dated, row.chunks]])),
+    {
+      [sentinelId]: ["indexed", true, 1],
+      [hiddenIds[0]!]: ["pending", false, 0],
+      [canonicalId]: ["pending", false, 0],
+    },
+    "the index status must describe what the index really holds",
+  );
+
+  const detailed = [...new Set([...Object.values(LEGACY_CATEGORY_GROUPS).flat(), "church", "hotel", " Zoo "])];
+  for (const category of detailed) {
+    await query(
+      `INSERT INTO location_catalog(
+         id,name_key,name,description_key,description,category,source_category,rating,price,duration,image,lat,lng,is_active,content_status
+       ) VALUES($1,$1,$1,$1,'QA detailed category',$2,$3,0,'','','',53.9,27.56,false,'draft')`,
+      [`${detailedPrefix}${category}`, category, category === "church" ? "Костёл" : null],
+    );
+  }
+  const migration = readFileSync(new URL("../migrations/129_catalog_category_groups.sql", import.meta.url), "utf8");
+  await pool.query(migration);
+  await pool.query(migration);
+  for (const category of detailed) {
+    const row = await queryOne<{ category: string; source_category: string | null }>(
+      "SELECT category,source_category FROM location_catalog WHERE id=$1", [`${detailedPrefix}${category}`],
+    );
+    const known = Object.hasOwn(LEGACY_CATEGORY_GROUPS, category);
+    assert.deepEqual(row, {
+      category: normalizeCatalogCategory(category),
+      source_category: category === "church" ? "Костёл" : known ? null : category.trim(),
+    }, `category ${category} must move to its group and keep the detail`);
+  }
+
   await editedPlacesSurvive();
   await visibilityRules();
   await contentCorrections();
   await editedNewsSurvive();
 
-  console.log("Catalog database contracts: seed idempotency and preservation passed");
+  console.log("Catalog database contracts: seed idempotency, preservation, corrections, news, index status and category groups passed");
 } finally {
-  await query("DELETE FROM location_catalog WHERE id = ANY($1::text[])", [[sentinelId, ...hiddenIds]]);
+  await query("DELETE FROM location_catalog WHERE id = ANY($1::text[]) OR id LIKE $2", [[sentinelId, ...hiddenIds], `${detailedPrefix}%`]);
+  await query("DELETE FROM knowledge_chunks WHERE NOT (id = ANY($1::text[]))", [chunksBefore.map((row) => row.id)]);
+  await query(
+    `UPDATE location_catalog l SET rag_status=b.rag_status,rag_indexed_at=b.rag_indexed_at
+     FROM jsonb_to_recordset($1::jsonb) AS b(id text,rag_status text,rag_indexed_at timestamptz) WHERE l.id=b.id`,
+    [JSON.stringify(ragBefore)],
+  );
   if (original) {
     await query(
       `UPDATE location_catalog SET
