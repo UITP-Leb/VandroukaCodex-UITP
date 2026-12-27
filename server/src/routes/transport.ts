@@ -1,7 +1,20 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { clientIpBucket, resolveClientIp } from "../lib/clientIp.js";
 import { fetchTransportBetween } from "../rag/transportContext.js";
 
 export const transportRouter = Router();
+
+const MAX_PLACE_LENGTH = 120;
+const KNOWN_TYPES = ["train", "bus", "suburban", "plane", "water", "helicopter"];
+/** Every new pair of cities spends the daily quota of the provider, so one visitor gets a part of it. */
+const scheduleLimit = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  legacyHeaders: false,
+  message: { source: "yandex-rasp", error: "TOO_MANY_REQUESTS", message: "Too many transport requests", options: [] },
+  keyGenerator: (req) => clientIpBucket(resolveClientIp(req)),
+});
 
 type PublicTransportType = "train" | "bus" | "flight" | "suburban" | "unknown";
 
@@ -13,13 +26,17 @@ function normalizeType(value: string): PublicTransportType {
   return "unknown";
 }
 
-transportRouter.get("/yandex/route", async (req, res) => {
+transportRouter.get("/yandex/route", scheduleLimit, async (req, res) => {
   const from = String(req.query.from ?? req.query.fromPointId ?? "").trim();
   const to = String(req.query.to ?? req.query.toPointId ?? "").trim();
   const date = String(req.query.date ?? "").trim() || undefined;
-  const transportTypes = String(req.query.transportTypes ?? req.query.transportType ?? "train,bus,suburban").trim();
+  const transportTypes = String(req.query.transportTypes ?? req.query.transportType ?? "")
+    .split(",")
+    .map((type) => type.trim())
+    .filter((type) => KNOWN_TYPES.includes(type))
+    .join(",");
 
-  if (!from || !to) {
+  if (!from || !to || from.length > MAX_PLACE_LENGTH || to.length > MAX_PLACE_LENGTH) {
     return res.status(400).json({
       source: "yandex-rasp",
       error: "YANDEX_RASP_BAD_REQUEST",

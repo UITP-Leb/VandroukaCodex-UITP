@@ -19,9 +19,17 @@ export type TransportLeg = {
 
 const YANDEX_RASP_URL = "https://api.rasp.yandex.net/v3.0";
 const DEFAULT_TTL = 30 * 60 * 1000;
+const STATIONS_TTL = 24 * 60 * 60 * 1000;
+/** After a failed download everybody goes without the list for this long. */
+const STATIONS_RETRY_AFTER = 2 * 60 * 1000;
+/** The city names come from people, so only the latest answers stay in memory. */
+const MAX_CACHED_LEGS = 500;
 
-const stationCache = new Map<string, { expiresAt: number; code: string | null }>();
-const transportCache = new Map<string, { expiresAt: number; value: TransportLeg | null }>();
+/** Lower-case settlement title and the code to search with, in the order of the provider. */
+type StationDirectory = Array<{ title: string; code: string }>;
+
+let stations: { expiresAt: number; list: Promise<StationDirectory | null> } | null = null;
+const transportCache = new Map<string, { expiresAt: number; value: TransportLeg }>();
 
 function apiKey(): string | null {
   return process.env.YANDEX_RASP_API_KEY?.trim() || null;
@@ -47,67 +55,59 @@ async function yandexRequest<T>(path: string, params: Record<string, string>): P
   }
 }
 
-async function resolveStationCode(city: string): Promise<string | null> {
-  const cacheKey = city.toLowerCase().trim();
-  const cached = stationCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.code;
-  }
-
-  const key = apiKey();
-  if (!key) {
-    stationCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, code: null });
-    return null;
-  }
-
-  try {
-    const data = await yandexRequest<{
-      countries?: Array<{
-        regions?: Array<{
-          settlements?: Array<{
+async function downloadStations(): Promise<StationDirectory | null> {
+  const data = await yandexRequest<{
+    countries?: Array<{
+      regions?: Array<{
+        settlements?: Array<{
+          title?: string;
+          codes?: { yandex?: string; yandex_code?: string };
+          stations?: Array<{
             title?: string;
-            codes?: { yandex?: string; yandex_code?: string };
-            stations?: Array<{
-              title?: string;
-              transport_type?: string;
-              codes?: { yandex?: string };
-            }>;
+            transport_type?: string;
+            codes?: { yandex?: string };
           }>;
         }>;
       }>;
-    }>("/stations_list/", { lang: "ru_RU" });
+    }>;
+  }>("/stations_list/", { lang: "ru_RU" });
+  if (!data?.countries) return null;
 
-    if (!data?.countries) {
-      stationCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, code: null });
-      return null;
-    }
-
-    const needle = cacheKey;
-    for (const country of data.countries) {
-      for (const region of country.regions ?? []) {
-        for (const settlement of region.settlements ?? []) {
-          const settlementName = (settlement.title ?? "").toLowerCase();
-          if (!settlementName.includes(needle)) continue;
-          const settlementCode = settlement.codes?.yandex ?? settlement.codes?.yandex_code;
-          if (settlementCode) {
-            stationCache.set(cacheKey, { expiresAt: Date.now() + 24 * 60 * 60 * 1000, code: settlementCode });
-            return settlementCode;
-          }
-          for (const station of settlement.stations ?? []) {
-            const code = station.codes?.yandex;
-            if (!code) continue;
-            stationCache.set(cacheKey, { expiresAt: Date.now() + 24 * 60 * 60 * 1000, code });
-            return code;
-          }
-        }
+  const list: StationDirectory = [];
+  for (const country of data.countries) {
+    for (const region of country.regions ?? []) {
+      for (const settlement of region.settlements ?? []) {
+        const code = settlement.codes?.yandex
+          ?? settlement.codes?.yandex_code
+          ?? settlement.stations?.find((station) => station.codes?.yandex)?.codes?.yandex;
+        if (code) list.push({ title: (settlement.title ?? "").toLowerCase(), code });
       }
     }
-  } catch {
-    // ignore
   }
+  return list;
+}
 
-  stationCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, code: null });
-  return null;
+/** The provider has one list for all cities: everybody shares one download a day, also while it is running. */
+function stationDirectory(): Promise<StationDirectory | null> {
+  if (stations && stations.expiresAt > Date.now()) return stations.list;
+  const current = { expiresAt: Date.now() + STATIONS_TTL, list: downloadStations().catch(() => null) };
+  stations = current;
+  void current.list.then((list) => {
+    if (!list) current.expiresAt = Date.now() + STATIONS_RETRY_AFTER;
+  });
+  return current.list;
+}
+
+function findStationCode(directory: StationDirectory, city: string): string | undefined {
+  const needle = city.toLowerCase().trim();
+  return directory.find(({ title }) => title.includes(needle))?.code;
+}
+
+function remember(cacheKey: string, value: TransportLeg): TransportLeg {
+  transportCache.delete(cacheKey);
+  transportCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, value });
+  if (transportCache.size > MAX_CACHED_LEGS) transportCache.delete(transportCache.keys().next().value!);
+  return value;
 }
 
 export async function fetchTransportBetween(
@@ -125,13 +125,12 @@ export async function fetchTransportBetween(
   const cached = transportCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-  const fromCode = await resolveStationCode(from);
-  const toCode = await resolveStationCode(to);
-  if (!fromCode || !toCode) {
-    const result: TransportLeg = { from, to, mode: "unknown", durationMinutes: 0, options: [] };
-    transportCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, value: result });
-    return result;
-  }
+  const directory = await stationDirectory();
+  const unknown: TransportLeg = { from, to, mode: "unknown", durationMinutes: 0, options: [] };
+  if (!directory) return unknown;
+  const fromCode = findStationCode(directory, from);
+  const toCode = findStationCode(directory, to);
+  if (!fromCode || !toCode) return remember(cacheKey, unknown);
 
   const data = await yandexRequest<{
     search?: { from?: { title?: string }; to?: { title?: string }; date?: string };
@@ -160,9 +159,7 @@ export async function fetchTransportBetween(
   });
 
   if (!data?.segments?.length) {
-    const result: TransportLeg = { from, to, mode: "none", durationMinutes: 0, options: [] };
-    transportCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, value: result });
-    return result;
+    return remember(cacheKey, { from, to, mode: "none", durationMinutes: 0, options: [] });
   }
 
   const options = data.segments.slice(0, 4).map((seg) => {
@@ -185,9 +182,7 @@ export async function fetchTransportBetween(
     data.segments.reduce((sum, s) => sum + (s.duration ?? 0), 0) / data.segments.length / 60
   );
 
-  const result: TransportLeg = { from, to, mode, durationMinutes: avgDuration, options };
-  transportCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, value: result });
-  return result;
+  return remember(cacheKey, { from, to, mode, durationMinutes: avgDuration, options });
 }
 
 export function formatTransportContext(legs: TransportLeg[]): string {
