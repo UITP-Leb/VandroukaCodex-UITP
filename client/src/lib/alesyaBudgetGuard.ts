@@ -1,5 +1,6 @@
 import type { Trip } from "@/store/tripsStore";
 import { convertCurrency } from "@/lib/currencyRates";
+import { tripBudget, wizardAnswers, type TripBudget } from "@/lib/tripPlan";
 import { tripDurationDaysFromTrip } from "@/lib/tripTravelDates";
 
 export const ALESYA_BUDGET_MIN_BYN = 0;
@@ -7,7 +8,8 @@ export const ALESYA_BUDGET_MAX_BYN = 1_000_000;
 
 export type AlesyaBudgetBreakdown = {
   currency: "BYN";
-  totalBudgetByn: number;
+  /** `null` when the trip has no limit: that is not a budget of zero. */
+  totalBudgetByn: number | null;
   travelerCount: number;
   days: number;
   nights: number;
@@ -37,10 +39,10 @@ function stopCount(trip: Trip): number {
   );
 }
 
-function budgetByn(trip: Trip): number {
-  const raw = trip.creationState?.budgetAmount ?? trip.totalBudget ?? 0;
-  const currency = trip.creationState?.budgetCurrency ?? trip.currency ?? "BYN";
-  const converted = convertCurrency(Number(raw) || 0, currency, "BYN");
+function budgetByn(trip: Trip): number | null {
+  const budget = tripBudget(trip);
+  if (!budget) return null;
+  const converted = convertCurrency(budget.amount, budget.currency, "BYN");
   if (!Number.isFinite(converted)) return 0;
   return Math.min(ALESYA_BUDGET_MAX_BYN, Math.max(ALESYA_BUDGET_MIN_BYN, Math.round(converted)));
 }
@@ -51,7 +53,7 @@ export function estimateAlesyaTripBudget(trip: Trip): AlesyaBudgetBreakdown {
   const days = Math.max(1, tripDurationDaysFromTrip(trip));
   const nights = Math.max(0, days - 1);
   const points = stopCount(trip);
-  const preferredTransport = (trip.creationState?.transport?.preferredTransport ?? "").toLowerCase();
+  const preferredTransport = (wizardAnswers(trip)?.transport?.preferredTransport ?? "").toLowerCase();
 
   const walkingOnly = totalBudgetByn === 0;
   const transportByn = walkingOnly
@@ -68,12 +70,12 @@ export function estimateAlesyaTripBudget(trip: Trip): AlesyaBudgetBreakdown {
     : (trip.route?.points ?? []).reduce((sum, point) => sum + Number(point.estimatedCost ?? 0), 0);
   const reserveByn = walkingOnly ? 0 : Math.round((transportByn + accommodationByn + foodByn + activitiesByn) * 0.1);
   const totalEstimateByn = Math.round(transportByn + accommodationByn + foodByn + activitiesByn + reserveByn);
-  const overBudgetByn = Math.max(0, totalEstimateByn - totalBudgetByn);
+  const overBudgetByn = totalBudgetByn === null ? 0 : Math.max(0, totalEstimateByn - totalBudgetByn);
 
   const allowedTransport: AlesyaBudgetBreakdown["allowedTransport"] =
     totalBudgetByn === 0
       ? ["walk"]
-      : totalBudgetByn < transportByn && preferredTransport === "car"
+      : totalBudgetByn !== null && totalBudgetByn < transportByn && preferredTransport === "car"
         ? ["walk", "public", "train", "bus"]
         : ["walk", "public", "train", "bus", "car"];
 
@@ -86,7 +88,7 @@ export function estimateAlesyaTripBudget(trip: Trip): AlesyaBudgetBreakdown {
   if (preferredTransport === "car" && !allowedTransport.includes("car")) {
     warnings.push("На топливо бюджета не хватает: лучше поезд/автобус или маршрут короче.");
   }
-  if (nights > 0 && accommodationByn > totalBudgetByn * 0.45 && totalBudgetByn > 0) {
+  if (nights > 0 && totalBudgetByn && accommodationByn > totalBudgetByn * 0.45) {
     warnings.push("Проживание съедает большую часть бюджета: лучше хостел/агроусадьба/меньше ночей.");
   }
 
@@ -108,12 +110,36 @@ export function estimateAlesyaTripBudget(trip: Trip): AlesyaBudgetBreakdown {
   };
 }
 
+/** Currencies the way people write them. "Roubles" alone may be Belarusian or Russian. */
+const CURRENCY_NAMES: Array<[RegExp, string[]]> = [
+  [/^(?:byn|br|бел)/iu, ["BYN"]],
+  [/^(?:usd|\$|долл|долар|бакс|dollar)/iu, ["USD"]],
+  [/^(?:eur|€|евро|еўра)/iu, ["EUR"]],
+  [/^(?:rub(?!l)|₽|рос)/iu, ["RUB"]],
+  [/^(?:руб|roubl|rubl)/iu, ["BYN", "RUB"]],
+];
+
+/** True when the message asks for the budget the trip has already, in the same currency. */
+export function asksForCurrentBudget(message: string, budget: TripBudget): boolean {
+  const match = message.match(/(?:бюджет|budget)[^0-9]{0,24}([0-9][0-9\s.,]*)/iu);
+  if (!match) return false;
+  const amount = Number(match[1].replace(/\s+/g, "").replace(",", ".").replace(/\.$/, ""));
+  if (!Number.isFinite(amount) || Math.abs(amount - budget.amount) >= 0.01) return false;
+
+  const after = message.slice(match.index! + match[0].length);
+  const sign = match[0].slice(0, -match[1].length).trimEnd().slice(-1);
+  const named = CURRENCY_NAMES.find(([name]) => name.test(after) || name.test(sign));
+  return !named || named[1].includes(budget.currency);
+}
+
 export function buildAlesyaBudgetPromptBlock(trip: Trip): string {
   const b = estimateAlesyaTripBudget(trip);
-  const alloc = trip.creationState?.budgetAllocation;
+  const alloc = b.totalBudgetByn === null ? undefined : trip.creationState?.budgetAllocation;
   const lines = [
     "Budget guard:",
-    `- Total user budget: ${b.totalBudgetByn} BYN (hard context, max UI cap ${ALESYA_BUDGET_MAX_BYN} BYN).`,
+    b.totalBudgetByn === null
+      ? "- Total user budget: no limit is set."
+      : `- Total user budget: ${b.totalBudgetByn} BYN (hard context, max UI cap ${ALESYA_BUDGET_MAX_BYN} BYN).`,
     `- Travelers/days/nights: ${b.travelerCount}/${b.days}/${b.nights}.`,
     `- Estimate: transport ${b.transportByn}, accommodation ${b.accommodationByn}, food ${b.foodByn}, activities ${b.activitiesByn}, reserve ${b.reserveByn}, total ${b.totalEstimateByn} BYN.`,
     `- Allowed transport: ${b.allowedTransport.join(", ")}.`,

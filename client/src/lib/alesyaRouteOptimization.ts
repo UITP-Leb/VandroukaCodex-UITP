@@ -15,10 +15,16 @@ const REASONS: ReadonlySet<string> = new Set<Reason>([
   "busy_day", "lower_priority", "time_check", "detour_check",
 ]);
 
-/** Deliberately recognize route simplification, not general place discovery. */
+/**
+ * Whole words that ask to take something out. "Оптимальный", "лишний" or "удалён" say nothing about
+ * that, and \w and \b do not know Cyrillic letters.
+ */
+const REDUCE_WORDS = /(?<!\p{L})(?:сократи(?:ть|те)?|разгрузи(?:ть|те)?|упрости(?:ть|те)?|убери(?:те)?|убрать|выкин(?:ь|ьте|уть)|исключи(?:ть|те)?|удали(?:ть|те)?|скараці(?:ць|це)?|разгрузі(?:ць|це)?|спрасці(?:ць|це)?|прыбяры(?:це)?|прыбраць|выключы(?:ць|це)?|выдалі(?:ць|це)?|simplify|shorten|remove|cut\s+(?:down|(?:some\s+)?stops?)|drop\s+(?:a\s+|some\s+)?stops?)(?!\p{L})|删减|删除|删掉|精简/iu;
+const ROUTE_WORDS = /маршрут|поездк|паездк|точк|кропк|останов|прыпын|мест|месц|день|дзень|дней|дня|расписан|план|route|trip|itinerar|stops?|schedule|路线|行程|站点/iu;
+
+/** Stands in for the request analyzer when that gave no answer: only a plain request to take stops out. */
 export function isRouteReductionRequest(message: string): boolean {
-  return /(?:оптимиз\w*|оптимальн\w*|улучш\w*|сократ\w*|разгруз\w*|упрост\w*|лишн\w*|убрат\w*|убер\w*|удал\w*|исключ\w*|выкин\w*|перегруж\w*|оптыміз\w*|скарац\w*|прыбра\w*|выдал\w*|simplif\w*|optimiz\w*|optimis\w*|shorten\w*|cut\s+(?:down|stops)|remove\w*|drop\s+(?:a\s+)?stop|删减|删除|优化|精简)/iu.test(message)
-    && /(?:маршрут|поездк|точк|останов|мест|день|дней|дня|расписан|план|пут\w*|route|trip|itinerar\w*|stops?|schedule|路线|行程|站点)/iu.test(message);
+  return REDUCE_WORDS.test(message) && ROUTE_WORDS.test(message);
 }
 
 export function verifiedTripStops(value: unknown): VerifiedTripStop[] {

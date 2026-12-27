@@ -625,7 +625,8 @@ export async function resendGroupInvite(
     }
     const noticeId = invite.email ? await reserveInviteLetter(client, actorId, invite.email) : undefined;
     if (noticeId === null) throw inviteLimitError();
-    const token = generateInviteToken();
+    // An unused link stays the one link of the trip; a new token would leave the shared copies dead.
+    const token = !invite.email && invite.status === "pending" ? inviteLinkToken(inviteId) : generateInviteToken();
     const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS).toISOString();
     await client.query(
       `UPDATE trip_group_invites

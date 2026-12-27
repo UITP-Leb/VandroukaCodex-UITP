@@ -151,7 +151,14 @@ async function catalogPlaceHits(query: string): Promise<RagHit[]> {
 
 export async function retrieveRagContext(
   query: string,
-  options?: { tripId?: string; allowLiveTransport?: boolean; forceWebSearch?: boolean; currentUserId?: string }
+  options?: {
+    tripId?: string;
+    allowLiveTransport?: boolean;
+    forceWebSearch?: boolean;
+    currentUserId?: string;
+    /** `false` when the caller has the trip already: a second copy would not know the current city. */
+    includeTripContext?: boolean;
+  }
 ): Promise<RagContextResult> {
   const [hits, catalogHits] = await Promise.all([
     searchKnowledge(query),
@@ -200,7 +207,9 @@ export async function retrieveRagContext(
     }
   }
 
-  const tripBlock = options?.tripId ? await fetchTripContext(options.tripId, { currentUserId: options.currentUserId }) : null;
+  const tripBlock = options?.tripId && options.currentUserId && options.includeTripContext !== false
+    ? await fetchTripContext(options.tripId, { currentUserId: options.currentUserId })
+    : null;
 
   let transportBlock = "";
   if (
