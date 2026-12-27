@@ -33,7 +33,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch;
 
 async function main() {
-  const { enrichRouteLegsWithRouting, formatRouteDistance, routeStopNumbers, ORIGIN_STOP_ID } = await import("../src/lib/routeLegRouting");
+  const { enrichRouteLegsWithRouting, formatRouteDistance, formatRouteDuration, routeStopNumbers, ORIGIN_STOP_ID } = await import("../src/lib/routeLegRouting");
   const { rebuildLegsForStops } = await import("../src/components/trip-workspace/route/routeEditing");
   const { estimateTransportMetrics } = await import("../src/lib/transportEstimator");
   const { buildRoutePlanFromPlaces } = await import("../src/lib/tripLocationRouteSync");
@@ -69,6 +69,17 @@ async function main() {
     assert.equal(formatRouteDistance(850, "ru"), "850 м");
     assert.equal(formatRouteDistance(2560, "ru"), "2.6 км");
     assert.equal(formatRouteDistance(12_600, "en"), "13 km");
+  });
+
+  await test("distances and times have the units of the page language", () => {
+    const shown = (locale: string) => [
+      formatRouteDistance(850, locale), formatRouteDistance(55_000, locale),
+      formatRouteDuration(8100, locale), formatRouteDuration(7200, locale), formatRouteDuration(1500, locale),
+    ];
+    assert.deepEqual(shown("ru"), ["850 м", "55 км", "2 ч 15 мин", "2 ч", "25 мин"]);
+    assert.deepEqual(shown("be"), ["850 м", "55 км", "2 г 15 хв", "2 г", "25 хв"]);
+    assert.deepEqual(shown("en"), ["850 m", "55 km", "2 h 15 min", "2 h", "25 min"]);
+    assert.deepEqual(shown("zh"), ["850 米", "55 公里", "2 小时 15 分钟", "2 小时", "25 分钟"]);
   });
 
   await test("a train between neighbouring places does not go around through two stations", () => {
