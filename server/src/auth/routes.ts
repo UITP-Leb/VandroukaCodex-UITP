@@ -11,7 +11,7 @@ import type { ProfileRow } from "../profile/types.js";
 import { MAX_DISPLAY_NAME_LENGTH, shortDisplayName } from "./displayName.js";
 import { signAccess, signRefresh, verifyRefresh, refreshExpiryDate } from "./jwt.js";
 import { optionalAuth, requireAuth, type AuthedRequest } from "./middleware.js";
-import { authAttemptLimit } from "./rateLimit.js";
+import { authAttemptLimit, resetLetterLimit } from "./rateLimit.js";
 import { storedTokenHash } from "./tokenHash.js";
 import {
   EMAIL_VERIFICATION_CODE_TTL_MS,
@@ -402,7 +402,7 @@ authRouter.patch("/profile", requireAuth, async (req: AuthedRequest, res) => {
   res.json(publicUser(user));
 });
 
-authRouter.post("/forgot-password", async (req, res) => {
+authRouter.post("/forgot-password", authAttemptLimit, resetLetterLimit, async (req, res) => {
   if (!isEmailDeliveryConfigured()) return emailDeliveryError(res);
   const email = z.string().email().safeParse(req.body?.email);
   if (!email.success) return res.status(400).json({ error: "Invalid email" });
@@ -421,7 +421,8 @@ authRouter.post("/forgot-password", async (req, res) => {
     ]);
     const appUrl = publicFrontendUrl();
     const resetCopy = passwordResetEmailCopy(userMessageLocale((user as UserRow & { profile_json?: unknown }).profile_json, req.get("accept-language")), `${appUrl}/reset-password?token=${token}`);
-    await sendMail({ to: user.email, ...resetCopy }).catch((err) => console.warn("[auth] forgot-password email failed:", err));
+    // The answer does not depend on the letter, so it does not wait for the mail server.
+    void sendMail({ to: user.email, ...resetCopy }).catch((err) => console.warn("[auth] forgot-password email failed:", err));
     if (process.env.NODE_ENV !== "production") {
       console.log("[auth] reset token (dev):", token);
     }
