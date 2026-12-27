@@ -326,6 +326,17 @@ try {
     assert.equal((await budgetOf(owner, trip)).total_spent, 40);
   });
 
+  await check("a repeated request records one payment", async () => {
+    const trip = await newTrip();
+    const payment = { id: randomUUID(), type: "hotel", category: "accommodation", title: "Room", amount: 50, currency: "BYN", status: "confirmed" };
+    const replies = await Promise.all([1, 2, 3].map(() => call(owner, "POST", `/${trip}/bookings`, payment)));
+    assert.deepEqual(replies.map((reply) => [reply.status, reply.body.id]), replies.map(() => [201, payment.id]));
+    assert.equal((await budgetOf(owner, trip)).total_spent, 50);
+    // An id of another trip is not an answer about its booking.
+    const foreign = await call(owner, "POST", `/${await newTrip()}/bookings`, payment);
+    assert.deepEqual([foreign.status, foreign.body.code], [409, "BOOKING_ID_TAKEN"]);
+  });
+
   await check("a booking is deleted by its payer or by the organizer", async () => {
     const trip = await newTrip();
     const book = async (user: string) =>
@@ -340,6 +351,18 @@ try {
     assert.equal((await call(owner, "DELETE", `/${trip}/bookings/${anotherByMember}`)).status, 204);
     assert.equal((await call(owner, "DELETE", `/${trip}/bookings/${byOwner}`)).status, 204);
     assert.equal((await budgetOf(curator, trip)).total_spent, 0);
+  });
+
+  await check("a payment shared with somebody who left can still be cancelled", async () => {
+    const trip = await newTrip();
+    const shared = { type: "hotel", category: "accommodation", title: "Room", amount: 50, currency: "BYN", splitWith: [owner, member] };
+    const booking = await ok(owner, "POST", `/${trip}/bookings`, { ...shared, status: "confirmed" });
+    await query("DELETE FROM trip_members WHERE trip_id = $1 AND user_id = $2", [trip, member]);
+    await ok(owner, "PATCH", `/${trip}/bookings/${booking.id}`, { status: "cancelled" });
+    assert.equal((await budgetOf(curator, trip)).total_spent, 0);
+    // Nobody from outside the trip can be added, also not the one who left.
+    const refused = await call(owner, "POST", `/${trip}/bookings`, shared);
+    assert.deepEqual([refused.status, refused.body.code], [400, "BOOKING_PARTICIPANT_NOT_FOUND"]);
   });
 
   await check("a new trip starts in BYN", async () => {

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Calendar, CheckCircle2, LayoutGrid, MapPin, Plus, Receipt, Route, Users, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GroupChat } from "@/components/GroupChat";
-import { TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
+import { TripChatAccessCheck, TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
 import { Avatar, AvatarGroup } from "@/components/ui";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useTripsStore } from "@/store/tripsStore";
@@ -64,11 +64,16 @@ function MessengerConnected({
   const activeTrip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId)!);
   const { user, isGuest } = useAuthStore();
   const loadTripAccess = useSubscriptionStore((s) => s.loadTripAccess);
-  // Undefined until the server answers: the chat is closed only by its refusal.
+  // Undefined until the server answers for the first time: the chat is closed only by its refusal.
   const chatIsClosed = useSubscriptionStore((s) => Boolean(s.tripAccess[tripId]) && !s.canUseForTrip(tripId, "canAccessGroupChat"));
+  const [accessCheck, setAccessCheck] = useState<"running" | "failed" | "done">("running");
+  const checkAccess = useCallback(() => {
+    setAccessCheck("running");
+    void loadTripAccess(tripId).then(() => setAccessCheck("done"), () => setAccessCheck("failed"));
+  }, [loadTripAccess, tripId]);
   useEffect(() => {
-    if (!isGuest) void loadTripAccess(tripId).catch(() => undefined);
-  }, [isGuest, loadTripAccess, tripId]);
+    if (!isGuest) checkAccess();
+  }, [checkAccess, isGuest]);
   const { ensureAuth } = useAuthGate(
     t("authGate.descGroup")
   );
@@ -227,7 +232,9 @@ function MessengerConnected({
       </div>
 
       <div className={styles.chatArea}>
-        {chatIsClosed ? (
+        {chatIsClosed && accessCheck !== "done" ? (
+          <TripChatAccessCheck hasFailed={accessCheck === "failed"} onRetry={checkAccess} />
+        ) : chatIsClosed ? (
           <TripChatPaywall tripId={tripId} />
         ) : (
           <GroupChat
