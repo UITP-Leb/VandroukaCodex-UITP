@@ -1,6 +1,7 @@
 import { query } from "../db.js";
 import { uuid } from "../lib/ids.js";
 import { sendMail } from "../lib/email.js";
+import { publicFrontendUrl } from "../lib/publicUrl.js";
 
 const DEFAULT_TIMEZONE = "Europe/Minsk";
 const POLL_INTERVAL_MS = 60_000;
@@ -283,7 +284,7 @@ async function claimDueLetters(now: Date, timeZone: string): Promise<DueLetterRo
 /** Sends the letters of reminders that are due, also the ones that did not leave before. */
 async function sendDueLetters(options: ReminderOptions): Promise<{ emailsSent: number; emailFailures: number }> {
   const { now, graceMinutes, timeZone } = reminderSettings(options);
-  const publicOrigin = (process.env.PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  const publicOrigin = publicFrontendUrl();
   const result = { emailsSent: 0, emailFailures: 0 };
 
   const deliver = async (row: DueLetterRow) => {

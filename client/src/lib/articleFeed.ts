@@ -6,9 +6,9 @@ export function postAddress(post: Pick<BlogPost, "id" | "slug">): string {
   return post.slug || post.id;
 }
 
-/** The lines of a list as the blog and the journal show them. */
+/** The points of a list as the blog and the journal show them. A line without a dash goes on with the point above it. */
 export function articleListItems(block: string): string[] {
-  return block.split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2));
+  return block.slice(2).split(/\n- /).map((item) => item.replace(/\s*\n\s*/g, " "));
 }
 
 /** A CMS post as an article of the journal. `tag` is the visible name of its category. */

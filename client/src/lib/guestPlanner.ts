@@ -230,6 +230,9 @@ export async function fetchGuestPlannerCatalog(options: {
   freeOnly: boolean;
   page: number;
   locale: GuestPlannerLocale;
+  /** Cities and regions are stored in Russian: these are the ones whose translated name holds the search text. */
+  matchedCities: string[];
+  matchedRegions: string[];
 }): Promise<GuestPlannerCatalogPage> {
   const params = new URLSearchParams({
     destination: options.destination,
@@ -241,6 +244,8 @@ export async function fetchGuestPlannerCatalog(options: {
     limit: "24",
     locale: options.locale,
   });
+  if (options.matchedCities.length) params.set("matchedCities", options.matchedCities.join(","));
+  if (options.matchedRegions.length) params.set("matchedRegions", options.matchedRegions.join(","));
   return api.get<GuestPlannerCatalogPage>(`/guest-planner/catalog?${params.toString()}`, { skipAuth: true });
 }
 

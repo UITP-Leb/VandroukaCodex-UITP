@@ -144,6 +144,8 @@ test("notifications are closable with Escape and focus restoration",async({page}
  await trigger.click();
  const modal=page.getByRole("dialog",{name:/уведомлени/i});
  await expect(modal).toBeVisible();
+ // The tariff is called by its name on the site.
+ await expect(modal).toContainText(/Тариф «(Бесплатный|Платный|Сопровождение)» активен/);
  await page.keyboard.press("Escape");
  await expect(modal).toHaveCount(0);
  await expect(trigger).toBeFocused();

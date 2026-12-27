@@ -20,7 +20,12 @@ import {
   Wallet,
 } from "lucide-react";
 import { ApiError } from "@/lib/apiClient";
-import { catalogLocalizedCityLabel, catalogLocalizedMeta } from "@/lib/catalogLocalization";
+import {
+  catalogLocalizedCityLabel,
+  catalogLocalizedMeta,
+  citiesMatchingTranslation,
+  regionsMatchingTranslation,
+} from "@/lib/catalogLocalization";
 import { catalogPhotoApiUrl } from "@/lib/catalogPhoto";
 import {
   createGuestPlannerPreview,
@@ -254,6 +259,8 @@ export function GuestPlannerClient() {
         freeOnly: form.budget === 0,
         page,
         locale,
+        matchedCities: citiesMatchingTranslation(catalogQuery, locale),
+        matchedRegions: regionsMatchingTranslation(catalogQuery, locale),
       });
       if (request !== catalogRequestRef.current) return;
       setCatalog((current) => dedupePlaces(page === 1 ? result.items : [...current, ...result.items]));
@@ -329,6 +336,8 @@ export function GuestPlannerClient() {
     setPreviewError("");
     try {
       const result = await createGuestPlannerPreview({ ...form, locale });
+      // The visitor may have changed the choice, the step or the page while the route was on its way.
+      if (formRef.current !== form || history.state?.guestPlannerStep !== step) return;
       setPreview(result);
       previewFormRef.current = form;
       saveGuestImportDraft(result);

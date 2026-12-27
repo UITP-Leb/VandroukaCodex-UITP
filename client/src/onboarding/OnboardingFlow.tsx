@@ -48,8 +48,9 @@ import {
 } from "@/lib/onboardingDraft";
 import { categoryLimitsFromAllocation } from "@/lib/budgetAllocation";
 import { departureCity } from "@/lib/departureLabel";
-import { saveOnboardingRoute } from "@/lib/materializeOnboardingRoute";
-import { saveLocationSelections, saveTripBudget } from "@/hooks/useTripWorkspaceSections";
+import { saveOnboardingRoute, saveWizardPlaces } from "@/lib/materializeOnboardingRoute";
+import { saveTripBudget } from "@/hooks/useTripWorkspaceSections";
+import { saveRouteEdit } from "@/lib/routeEdits";
 import { routePointLimitFromError } from "@/lib/routePointLimit";
 import { tripDurationDays } from "@/lib/tripTravelDates";
 import { RoutePlanningStep } from "./RoutePlanningStep";
@@ -486,8 +487,12 @@ export function OnboardingFlow() {
       await updateTrip(tripId, updates);
     } catch (error) {
       if (errorCode(error) !== "TRIP_DATES_ROUTE_CONFLICT") throw error;
-      // The route of an unsuccessful finish does not fit the new dates; the last step builds it again.
-      await api.put(`/trips/${tripId}/route`, { stops: [], legs: [] });
+      // Stops of an unsuccessful finish or of a friend who has joined do not fit the new dates.
+      const lastDay = tripDurationDays(updates.startDate?.slice(0, 10) ?? "", updates.endDate?.slice(0, 10) ?? "");
+      await saveRouteEdit(tripId, null, ({ stops, legs }) => ({
+        stops: stops.map((stop) => ({ ...stop, day: Math.min(Math.max(stop.day, 1), lastDay) })),
+        legs,
+      }));
       await updateTrip(tripId, updates);
     }
   }, [updateTrip]);
@@ -787,9 +792,12 @@ export function OnboardingFlow() {
 
       if (snapshot.routePlanning.selectedRouteStops.length === 0) {
         // An unsuccessful attempt may have saved places that were taken out of the route since.
-        await saveLocationSelections(tripId, [], "onboarding");
+        await saveWizardPlaces(tripId, []);
       }
       const route = await saveOnboardingRoute(tripId, toCreationState(snapshot), i18n.language);
+      if (route?.maxPoints) {
+        showToast.error(t("tripWorkspace.locations.freeRoutePointLimit", { max: route.maxPoints }));
+      }
       if (snapshot.budgetMode === "use-budget" && snapshot.budgetAmount > 0) {
         await saveTripBudget(tripId, {
           total_budget: snapshot.budgetAmount,
@@ -847,6 +855,8 @@ export function OnboardingFlow() {
         setCompletionError(t("tripWorkspace.settings.soloModeMembersBlocked"));
       } else if (errorCode(error) === "TRIP_TOO_LONG") {
         setCompletionError(t("tripWorkspace.settings.tripTooLong"));
+      } else if (errorCode(error) === "TRIP_DATES_CALENDAR_CONFLICT") {
+        setCompletionError(t("tripWorkspace.settings.calendarDateConflict"));
       } else {
         setCompletionError(t("onboarding.summaryCompleteFailed"));
       }
@@ -883,7 +893,7 @@ export function OnboardingFlow() {
         .then(async () => {
           const tripId = await saveSnapshot(nextState);
           if (!tripId) return;
-          await api.put(`/trips/${tripId}/route`, { stops: [], legs: [] });
+          await saveWizardPlaces(tripId, []);
           const { setRoute, setRoutePoints } = useTripsStore.getState();
           setRoute(tripId, null);
           setRoutePoints(tripId, []);

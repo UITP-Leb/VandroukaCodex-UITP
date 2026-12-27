@@ -262,6 +262,16 @@ async function otherRoutePoints(client: DbClient, tripId: string, catalogLocatio
   return result.rows[0]?.count ?? 0;
 }
 
+/** Points the travellers have put on the map themselves. No list of catalog places changes them. */
+async function ownRoutePoints(client: DbClient, tripId: string): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM route_stops
+     WHERE trip_id = $1 AND stop_type = 'custom' AND requires_user_choice = false`,
+    [tripId]
+  );
+  return result.rows[0]?.count ?? 0;
+}
+
 export async function applyActivitySelectionDiffInTx(
   client: DbClient,
   input: {
@@ -276,16 +286,20 @@ export async function applyActivitySelectionDiffInTx(
   if (ids.length > 80) {
     throw new ActivitySelectionError(400, "ACTIVITY_SELECTION_LIMIT", "At most 80 activities are allowed");
   }
-  if (typeof input.maxSelections === "number" && ids.length > input.maxSelections) {
-    throw new ActivitySelectionError(
-      402,
-      "ROUTE_POINT_LIMIT",
-      `The free plan allows up to ${input.maxSelections} route points`
-    );
-  }
   await lockTrip(client, input.tripId);
   const existing = await listActivitySelectionsInTx(client, input.tripId, true);
   const existingByCatalog = new Map(existing.map((row) => [row.catalog_location_id, row]));
+  if (typeof input.maxSelections === "number") {
+    const isExtended = ids.some((id) => !existingByCatalog.has(id));
+    const ownPoints = isExtended ? await ownRoutePoints(client, input.tripId) : 0;
+    if (ids.length + ownPoints > input.maxSelections) {
+      throw new ActivitySelectionError(
+        402,
+        "ROUTE_POINT_LIMIT",
+        `The free plan allows up to ${input.maxSelections} route points`
+      );
+    }
+  }
   // Only new places have to be published: a place chosen earlier may have left the catalog since.
   const catalog = await loadCatalogRows(client, ids.filter((id) => !existingByCatalog.has(id)));
   const desired = new Set(ids);

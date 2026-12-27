@@ -74,13 +74,22 @@ export function catalogLocalizedCityLabel(city: string, locale: string): string 
   return termLabel("city", city, locale);
 }
 
-/** Russian names of the cities whose translated name contains the search text. */
-export function citiesMatchingTranslation(query: string, locale: string): string[] {
+function termsMatchingTranslation(field: "city" | "region", query: string, locale: string): string[] {
   const lang = catalogLanguage(locale);
   const needle = normalize(query);
   if (lang === "ru" || needle.length < 2) return [];
-  return Object.entries(terms.city as Record<string, Partial<Record<CatalogLanguage, string>>>)
+  return Object.entries(terms[field] as Record<string, Partial<Record<CatalogLanguage, string>>>)
     .filter(([, translated]) => normalize(translated[lang]).includes(needle))
-    .map(([city]) => city)
+    .map(([russian]) => russian)
     .slice(0, 20);
+}
+
+/** Russian names of the cities whose translated name contains the search text. */
+export function citiesMatchingTranslation(query: string, locale: string): string[] {
+  return termsMatchingTranslation("city", query, locale);
+}
+
+/** The same for the regions. */
+export function regionsMatchingTranslation(query: string, locale: string): string[] {
+  return termsMatchingTranslation("region", query, locale);
 }

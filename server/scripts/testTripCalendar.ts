@@ -253,6 +253,24 @@ try {
     await query("UPDATE trips SET end_date = '2027-05-14' WHERE id = $1", [tripId]);
   });
 
+  await check("only stops people can see keep a trip from becoming shorter", async () => {
+    const shorten = () => call("PATCH", "", { startDate: "2027-05-10", endDate: "2027-05-12" });
+    assert.equal((await saveRoute([stop(museum, 1, "09:30"), stop(theatre, 4, "12:00")])).status, 200);
+    const refused = await shorten();
+    assert.deepEqual([refused.status, refused.body.code], [409, "TRIP_DATES_ROUTE_CONFLICT"]);
+    // Trips of earlier versions hold placeholders of this kind on their other days.
+    const placeholders = [
+      { ...stop(theatre, 4, "12:00"), type: "free-day", placeId: null },
+      { ...stop(market, 5, "21:00"), type: "accommodation", placeId: null, requiresUserChoice: true },
+    ];
+    const saved = await saveRoute([stop(museum, 1, "09:30"), ...placeholders]);
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(await routeOrder(), ["1 09:30 Museum"]);
+    const shorter = await shorten();
+    assert.equal(shorter.status, 200, JSON.stringify(shorter.body));
+    assert.deepEqual(await calendarOrder(), ["10 09:30 Museum"]);
+  });
+
   console.log(`${passed} passed`);
 } finally {
   await pool.query("DELETE FROM trips WHERE id = $1", [tripId]);

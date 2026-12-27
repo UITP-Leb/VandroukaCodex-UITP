@@ -113,6 +113,8 @@ export function ProfileRegistrationFlow() {
     typed.current = { ...typed.current, ...change };
     setIdentity((current) => ({ ...current, ...change }));
   };
+  // From here on the server counts the profile as complete, but the last steps are still ahead.
+  const identitySaved = useRef(false);
   const [notify, setNotify] = useState<NotificationSettings>(notifications);
   const [privacyDraft, setPrivacyDraft] = useState<PrivacySettings>(privacy);
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -121,6 +123,7 @@ export function ProfileRegistrationFlow() {
   useEffect(() => {
     if (!isAuthenticated || isGuest) return;
     void loadRemoteProfile().then(() => {
+      if (identitySaved.current) return;
       const state = useProfileStore.getState();
       setIdentity((current) => ({
         ...current,
@@ -143,7 +146,7 @@ export function ProfileRegistrationFlow() {
   }, [isAuthenticated, isGuest, user?.profileComplete]);
 
   useEffect(() => {
-    if (!isHydratedRedirect()) return;
+    if (!isHydratedRedirect() || identitySaved.current) return;
     if (isAuthenticated && !isGuest && user?.profileComplete) {
       router.replace(redirect ?? "/dashboard/trips");
     }
@@ -187,6 +190,7 @@ export function ProfileRegistrationFlow() {
       deletedAt: null,
     }));
     typed.current = {};
+    identitySaved.current = true;
     setIdentity(saved);
     if (isSupportedLocale(saved.language)) {
       persistLocale(saved.language);
