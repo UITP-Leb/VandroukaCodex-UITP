@@ -12,7 +12,7 @@ import { TripCalendarSkeleton } from "@/components/trip-workspace/TripPageSkelet
 import { Button, EmptyState } from "@/components/ui";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
-import { normalizeAppLocale } from "@/lib/dateUtils";
+import { datePattern, normalizeAppLocale } from "@/lib/dateUtils";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
@@ -56,7 +56,7 @@ export function TripCalendarView({ tripId }: TripCalendarViewProps) {
   const { activeEvent, activeId, handleDragCancel, handleDragEnd, handleDragOver, handleDragStart, sensors } =
     useCalendarDrag({ tripId, isGuest, calendar });
 
-  const monthLabel = format(weekStart, "LLLL yyyy", { locale: dateLocale });
+  const monthLabel = format(weekStart, datePattern("LLLL yyyy", i18n.language), { locale: dateLocale });
 
   const href = useCallback(
     (section: string, query?: string) =>
