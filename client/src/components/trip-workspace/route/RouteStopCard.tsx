@@ -29,7 +29,7 @@ export function RouteOriginCard({ stop }: { stop: RouteStop }) {
 
 interface RouteStopCardProps {
   stop: RouteStop;
-  /** Position in the route, counted from 1. */
+  /** Number of the stop in the route, the same as on the map. */
   index: number;
   time: string;
   isActive: boolean;

@@ -78,6 +78,8 @@ const CJK_FONT_URL = "/fonts/beltrip-cjk-regular.ttf";
 const CJK_FONT_FAMILY = "BeltripCJK";
 const CJK_FONT_ERROR = "BELTRIP_CJK_FONT_REQUIRED";
 const PDF_TIMEOUT_MS = 60_000;
+// html2canvas waits for every picture of the page, also for a map tile that never arrives.
+const MAP_TIMEOUT_MS = 20_000;
 let pdfMakePromise: Promise<PdfMakeInstance> | null = null;
 let cjkFontPromise: Promise<void> | null = null;
 
@@ -252,16 +254,21 @@ async function getPdfMake(locale?: PdfExportLocale) {
   return pdfMake;
 }
 
-async function pdfDocumentToBlob(doc: PdfDocument): Promise<Blob> {
+/** Work that never ends must not keep the button waiting. */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("PDF generation timed out")), PDF_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error("Export timed out")), ms);
   });
   try {
-    return await Promise.race([doc.getBlob(), timeout]);
+    return await Promise.race([work, timeout]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+function pdfDocumentToBlob(doc: PdfDocument): Promise<Blob> {
+  return withTimeout(doc.getBlob(), PDF_TIMEOUT_MS);
 }
 
 async function downloadPdfDocument(doc: PdfDocument, filename: string): Promise<void> {
@@ -364,7 +371,7 @@ async function captureMapImage(mapEl?: HTMLElement | null): Promise<MapImage | u
 
   try {
     const { default: html2canvas } = await import("html2canvas");
-    const canvas = await html2canvas(target, {
+    const canvas = await withTimeout(html2canvas(target, {
       useCORS: true,
       allowTaint: true,
       scale: 1.5,
@@ -375,7 +382,7 @@ async function captureMapImage(mapEl?: HTMLElement | null): Promise<MapImage | u
         el.hasAttribute("data-export-ignore") ||
         el.classList?.contains("leaflet-control-container") ||
         Boolean(el.closest?.("[data-export-ignore]")),
-    });
+    }), MAP_TIMEOUT_MS);
     const dataUrl = canvas.toDataURL("image/png");
     return dataUrl.startsWith("data:image/png;base64,")
       ? { dataUrl, width: canvas.width, height: canvas.height }

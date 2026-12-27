@@ -145,7 +145,7 @@ function routeDays(context: unknown): number {
   if (!start || !end) return 3;
   const ms = new Date(`${end.slice(0, 10)}T00:00:00`).getTime() - new Date(`${start.slice(0, 10)}T00:00:00`).getTime();
   if (!Number.isFinite(ms) || ms < 0) return 3;
-  return Math.max(1, Math.min(14, Math.round(ms / 86_400_000) + 1));
+  return Math.max(1, Math.round(ms / 86_400_000) + 1);
 }
 
 function routeBudgetEstimate(selectedPlaces: RoutePlace[], context: unknown) {

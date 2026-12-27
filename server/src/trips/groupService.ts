@@ -3,6 +3,7 @@ import type { DbClient } from "../db.js";
 import { query, queryOne, withTransaction } from "../db.js";
 import { uuid } from "../lib/ids.js";
 import { reserveNotice } from "../notifications/outgoingNotices.js";
+import { revokeShareLinksOfTripInTx } from "./shareService.js";
 
 export const GROUP_MEMBER_LIMIT = 8;
 export const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -673,6 +674,7 @@ export async function setGroupStatus(
         [tripId]
       );
       revokedInvites = revoked.rowCount ?? 0;
+      await revokeShareLinksOfTripInTx(client, tripId);
     }
     await auditGroupMutation(client, {
       tripId,

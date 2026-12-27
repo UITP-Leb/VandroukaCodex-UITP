@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, AnimatePresence } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import { Bell, X, Clock, MapPin, Users, CreditCard, Check, Trash2, MessageSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -202,6 +202,9 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
   const [centerStateLoaded, setCenterStateLoaded] = useState(false);
 
+  /** Marks that the server has not confirmed yet: they go out again with the next request. */
+  const unsavedMarks = useRef({ readIds: new Set<string>(), deletedIds: new Set<string>() });
+
   function addMarks(state: Partial<NotificationCenterState>) {
     setReadIds((prev) => new Set([...prev, ...(state.readIds ?? [])]));
     setDeletedIds((prev) => new Set([...prev, ...(state.deletedIds ?? [])]));
@@ -212,7 +215,19 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
     setReadIds(new Set());
     setDeletedIds(new Set());
     setCenterStateLoaded(false);
+    unsavedMarks.current = { readIds: new Set(), deletedIds: new Set() };
   }, [user?.id]);
+
+  /** Only new marks are sent: the server adds them to those of the other devices. */
+  const saveMarks = useCallback(() => {
+    const { readIds: unsavedRead, deletedIds: unsavedDeleted } = unsavedMarks.current;
+    if (isGuest || unsavedRead.size + unsavedDeleted.size === 0) return;
+    const sent = { readIds: [...unsavedRead].slice(-500), deletedIds: [...unsavedDeleted].slice(-500) };
+    void api.put<NotificationCenterState>("/notifications/state", sent).then(() => {
+      sent.readIds.forEach((id) => unsavedRead.delete(id));
+      sent.deletedIds.forEach((id) => unsavedDeleted.delete(id));
+    }).catch(() => undefined);
+  }, [isGuest]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -247,22 +262,23 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
       }
     };
 
-    const refresh = () => void Promise.all([refreshRemote(), loadState()]);
+    const refresh = () => {
+      saveMarks();
+      void Promise.all([refreshRemote(), loadState()]);
+    };
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [i18n.language, isGuest, onUnreadCountChange, user?.id]);
+  }, [i18n.language, isGuest, onUnreadCountChange, saveMarks, user?.id]);
 
-  /** Only the new marks are sent: the server adds them to those of the other devices. */
   function mark(change: Partial<NotificationCenterState>) {
     addMarks(change);
-    void api.put<NotificationCenterState>("/notifications/state", {
-      readIds: (change.readIds ?? []).slice(-500),
-      deletedIds: (change.deletedIds ?? []).slice(-500),
-    }).catch(() => undefined);
+    change.readIds?.forEach((id) => unsavedMarks.current.readIds.add(id));
+    change.deletedIds?.forEach((id) => unsavedMarks.current.deletedIds.add(id));
+    saveMarks();
   }
 
   const remoteIds = useMemo(() => new Set(remoteNotifications.map((item) => item.id)), [remoteNotifications]);

@@ -5,6 +5,9 @@ export function strictIsoDate(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/** Every day of a trip becomes rows of the calendar. */
+export const MAX_TRIP_DAYS = 366;
+
 export function inclusiveTripDays(start: string, end: string): number {
   return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1;
 }

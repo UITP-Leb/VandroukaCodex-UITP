@@ -16,6 +16,18 @@ const MESSAGES: Readonly<Record<string, Record<PublicMessageLocale, string>>> = 
     "en": "Invalid query",
     "zh": "查询参数无效"
   },
+  "The data has changed in the meantime": {
+    "ru": "Данные тем временем изменились. Обновите страницу и повторите",
+    "be": "Даныя тым часам змяніліся. Абнавіце старонку і паўтарыце",
+    "en": "The data has changed in the meantime. Refresh the page and try again",
+    "zh": "数据已发生变化，请刷新页面后重试"
+  },
+  "Internal server error": {
+    "ru": "Ошибка сервера. Попробуйте позже",
+    "be": "Памылка сервера. Паспрабуйце пазней",
+    "en": "Server error. Please try again later",
+    "zh": "服务器错误，请稍后重试"
+  },
   "Trip not found": {
     "ru": "Поездка не найдена",
     "be": "Паездка не знойдзена",
@@ -489,6 +501,18 @@ const MESSAGES: Readonly<Record<string, Record<PublicMessageLocale, string>>> = 
     "be": "Дазволены толькі JPG, PNG і WebP",
     "en": "Only JPG, PNG and WebP are allowed",
     "zh": "仅支持 JPG、PNG 和 WebP"
+  },
+  "Фотография повреждена. Выберите другой файл.": {
+    "ru": "Фотография повреждена. Выберите другой файл.",
+    "be": "Фатаграфія пашкоджана. Выберыце іншы файл.",
+    "en": "The photo is damaged. Choose another file.",
+    "zh": "照片已损坏，请选择其他文件。"
+  },
+  "Проверьте обязательные поля заявки": {
+    "ru": "Проверьте обязательные поля заявки",
+    "be": "Праверце абавязковыя палі заяўкі",
+    "en": "Check the required fields of the request",
+    "zh": "请检查申请的必填项"
   },
   "Проверьте обязательные поля заявки на добавление объекта": {
     "ru": "Проверьте обязательные поля заявки на добавление объекта",
