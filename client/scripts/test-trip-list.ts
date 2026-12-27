@@ -54,8 +54,13 @@ const invites = [{ id: "i" }] as Trip["pendingInvites"];
 assert.equal(isTripListedInDashboard(trip("group", emptyShell, { members: people })), true);
 assert.equal(isTripListedInDashboard(trip("invited", emptyShell, { members: people.slice(1), pendingInvites: invites })), true);
 assert.equal(isTripListedInDashboard(trip("alone", emptyShell, { members: people.slice(1), pendingInvites: [] })), false);
-// An unfinished draft stays out of the list also when friends are already invited.
+// An unfinished draft stays out of the list of its organizer also when friends are already invited.
+// The friends who joined see it: they have no wizard to continue.
+const sharedDraft = (role: string) =>
+  trip("shared-draft", draft, { members: people, permissions: { role } as Trip["permissions"] });
 assert.equal(isTripListedInDashboard(trip("shared-draft", draft, { members: people })), false);
+assert.equal(isTripListedInDashboard(sharedDraft("organizer")), false);
+assert.equal(isTripListedInDashboard(sharedDraft("member")), true);
 
 // The groups page: nobody invites themselves.
 const chat = (...messages: Partial<GroupMessage>[]) =>

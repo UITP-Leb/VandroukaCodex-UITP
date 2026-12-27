@@ -74,6 +74,15 @@ export function normalizeAppLocale(value: string | null | undefined): AppLocale 
   return isSupportedLocale(short) ? short : DEFAULT_LOCALE;
 }
 
+/**
+ * Chromium has no Belarusian numbers and silently writes them in the language of the
+ * browser ("1,250.25"). They look like the Russian ones.
+ */
+export function numberLocale(locale: string | null | undefined): string {
+  const appLocale = normalizeAppLocale(locale);
+  return BROWSER_LOCALE_TAGS[appLocale === "be" ? "ru" : appLocale];
+}
+
 export function localizedValue<T>(values: Localized<T>, locale: string | null | undefined): T {
   return values[normalizeAppLocale(locale)];
 }

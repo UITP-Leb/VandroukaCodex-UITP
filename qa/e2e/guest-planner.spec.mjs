@@ -81,6 +81,23 @@ test("guest planner shows provider degradation without invented route metrics", 
   await expect(page.getByTestId("guest-preview")).not.toContainText(/\d км/);
 });
 
+test("guest planner may be left while the map of the route is still opening", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openPlaces(page);
+  await buildPreview(page, 2);
+  for (let visit = 0; visit < 4; visit += 1) {
+    await page.goBack();
+    await expect(page.getByTestId("guest-build")).toBeVisible();
+    await page.goForward();
+    await page.locator(".leaflet-container").waitFor();
+  }
+  await page.goBack();
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});
+
 test("guest planner restores draft, supports history, and redirects save safely", async ({ page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
   await openPlaces(page);
@@ -90,6 +107,15 @@ test("guest planner restores draft, supports history, and redirects save safely"
   await expect(page.locator('[data-testid^="guest-place-"]').first()).toBeVisible();
   await page.goForward();
   await expect(page.getByTestId("guest-preview")).toBeVisible();
+
+  // A route built for another choice of places is not offered again.
+  await page.goBack();
+  await page.locator('[data-testid^="guest-place-"]').nth(1).click();
+  await page.goForward();
+  await expect(page).toHaveURL(/#places$/);
+  await expect(page.getByTestId("guest-build")).toBeVisible();
+  await page.getByTestId("guest-build").click();
+  await expect(page.getByTestId("guest-preview").locator("ol li")).toHaveCount(3);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator('[data-testid^="guest-place-"]').first()).toBeVisible();
@@ -199,6 +225,7 @@ test("guest planner takes a signed-in visitor straight to the import", async ({ 
   await page.getByTestId("guest-save").click();
   await expect(page).toHaveURL(/\/ru\/planner\/import$/);
   await expect(page.getByRole("button", { name: "Подтвердить импорт", exact: true })).toBeVisible();
+  await expect(page.locator("dl dd").first()).toHaveText(/^\d{1,2} [а-я]+ \d{4} г\. — \d{1,2} [а-я]+ \d{4} г\.$/);
 
   // The session outlives what the page remembers about it, so the sign-in page lets such a visitor through.
   await page.evaluate(() => localStorage.removeItem("auth-storage"));

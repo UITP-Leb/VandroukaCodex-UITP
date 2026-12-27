@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import { be, enUS, ru, zhCN } from "date-fns/locale";
 import type { TFunction } from "i18next";
+import { numberLocale } from "@/i18n/locales";
 import { catalogCleanName } from "@/lib/catalogLocations";
 import { datePattern, normalizeAppLocale } from "@/lib/dateUtils";
 import { departureLabel } from "@/lib/departureLabel";
@@ -172,9 +173,9 @@ function formatGoal(trip: Trip, tRoot: TFunction): string {
     || tRoot("tripWorkspace.chat.tripSummary.notSpecified", "Not set yet");
 }
 
-function formatBudget(budget: TripBudget | null, t: TripSummaryT): string | null {
+function formatBudget(budget: TripBudget | null, t: TripSummaryT, language: string): string | null {
   if (!budget?.amount) return null;
-  return t("budgetValue", { amount: budget.amount.toLocaleString(), currency: budget.currency });
+  return t("budgetValue", { amount: budget.amount.toLocaleString(numberLocale(language)), currency: budget.currency });
 }
 
 function formatRouteStops(stops: string[], t: TripSummaryT): string {
@@ -215,7 +216,7 @@ export function buildTripSummaryCardModel(
 ): TripSummaryCardModel {
   const stops = routeStopNames(trip, current.stops ?? knownTripStops(trip), language);
   const dates = formatTravelDates(trip, t, language);
-  const budget = formatBudget(current.budget === undefined ? tripBudget(trip) : current.budget, t);
+  const budget = formatBudget(current.budget === undefined ? tripBudget(trip) : current.budget, t, language);
 
   const rows: TripSummaryRow[] = [
     {

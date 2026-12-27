@@ -74,6 +74,13 @@ test("an event goes from its public page to the trip of these days", async ({ pa
   expect(signedIn.status()).toBe(200);
   await mockCms(page, [confirmedEdition(`${year}-08-12`)]);
   await page.goto(`/ru/event/${EVENT_ID}`, { waitUntil: "networkidle" });
+  // The limit of the plan is named, not reported as a failure.
+  await page.route(`**/trips/${trip.id}/route`, (route) => route.request().method() === "GET" ? route.continue() : route.fulfill({
+    status: 402, contentType: "application/json", body: JSON.stringify({ error: "limit", code: "ROUTE_POINT_LIMIT", maxRoutePoints: 5 }),
+  }));
+  await page.getByRole("button", { name: "Добавить в маршрут" }).click();
+  await expect(page.getByText("На бесплатном тарифе можно добавить не более 5 локаций в маршрут.")).toBeVisible();
+  await page.unroute(`**/trips/${trip.id}/route`);
   await page.getByRole("button", { name: "Добавить в маршрут" }).click();
   await expect(page.getByText(/QA event trip/)).toBeVisible();
   const { stops } = await call("GET", `/trips/${trip.id}/route`, undefined, accessToken);

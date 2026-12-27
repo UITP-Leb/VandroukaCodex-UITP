@@ -107,6 +107,24 @@ for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
   });
 }
 
+test("leaving the page while its map still zooms writes no error", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openRoute(page, 1440, 900);
+  await expect(mapCard(page)).toBeVisible();
+  await page.waitForTimeout(700); // the first look at the route has ended
+  await page.evaluate(async () => {
+    const calendar = document.querySelector('a[href$="/calendar"]');
+    document.querySelector(".leaflet-control-zoom-in").click();
+    while (!document.querySelector(".leaflet-zoom-anim")) await new Promise(requestAnimationFrame);
+    calendar.click();
+  });
+  await expect(page).toHaveURL(/\/calendar$/);
+  await expect(page.locator(".leaflet-container")).toHaveCount(0);
+  await page.waitForTimeout(500); // a zoom lasts a quarter of a second
+  expect(errors).toEqual([]);
+});
+
 test("a marker that was not selected can be dragged to another place", async ({ page }) => {
   await openRoute(page, 1440, 900);
   await mapCard(page).getByRole("button", { name: "Закрыть" }).click();

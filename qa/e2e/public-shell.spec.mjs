@@ -131,3 +131,25 @@ test("main buttons of the public pages can be read in the dark theme", async ({ 
     expect(await contrast(page.locator("main form button[type=submit]", { hasText: name }).first()), path).toBeGreaterThan(4.5);
   }
 });
+
+test("the comparison of the tariffs keeps its words whole on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "/ru/tariffs");
+  const names = page.locator("table tbody td:first-child");
+  await expect(names.first()).toBeVisible();
+  const broken = await names.evaluateAll((cells) => cells.flatMap((cell) => {
+    const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    const split = [];
+    while (texts.nextNode()) {
+      for (const word of texts.currentNode.data.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(texts.currentNode, word.index);
+        range.setEnd(texts.currentNode, word.index + word[0].length);
+        if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) split.push(word[0]);
+      }
+    }
+    return split;
+  }));
+  expect(broken).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});

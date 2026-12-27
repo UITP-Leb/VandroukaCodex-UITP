@@ -1,4 +1,4 @@
-import { eventYear, type AppEvent } from "@/landing/data/eventsData";
+import { eventYear, isListedEvent, type AppEvent } from "@/landing/data/eventsData";
 import { researchedEvents } from "@/landing/data/researchedEvents";
 import { ANNUAL_EVENT_GUIDELINES } from "@/lib/eventGuidelines";
 
@@ -126,7 +126,7 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
   const requestedMonths = queryMonths(question);
   const monthsOfTrip = tripMonths(options);
   const seasonalMonths = requestedMonths.size ? requestedMonths : monthsOfTrip;
-  const events = options.events ?? researchedEvents;
+  const events = (options.events ?? researchedEvents).filter(isListedEvent);
 
   // "What is on during our trip" or "in July": the dates choose the events, the words only order them.
   const isPeriodQuestion = EVENT_INTENT.test(question)
@@ -135,8 +135,9 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
   const otherMonths = [...requestedMonths].filter((month) => !monthsOfTrip.has(month));
   const asksAboutTrip = requestedMonths.size === 0
     || (TRIP_WORDS.test(question) && otherMonths.length < requestedMonths.size);
-  const duringTrip = new Set(EVENT_INTENT.test(question) && monthsOfTrip.size ? events.filter((event) => isDuringTrip(event, options)) : []);
+  const duringTrip = new Set(EVENT_INTENT.test(question) && monthsOfTrip.size ? events.filter((event) => !hasNoSeason(event) && isDuringTrip(event, options)) : []);
   const isInPeriod = (event: AppEvent) => {
+    if (hasNoSeason(event)) return false;
     const months = eventMonths(event);
     if (otherMonths.some((month) => months.has(month))) return true;
     if (asksAboutTrip && duringTrip.size) return duringTrip.has(event);
@@ -193,16 +194,27 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
     .map(({ event, score }) => ({ event, score }));
 }
 
+/** An event that an editor has published and that is not over yet. */
+function isUpcoming(event: AppEvent): boolean {
+  const lastDay = (event.eventEndDate || event.eventDate)?.slice(0, 10);
+  return event.status === "published" && Boolean(lastDay && lastDay >= new Date().toISOString().slice(0, 10));
+}
+
+/** A ceremony of one past year is history: asked for by name it is told, but it answers no question about dates. */
+function hasNoSeason(event: AppEvent): boolean {
+  return Boolean(event.oneOff) && !isUpcoming(event);
+}
+
 function renderEvent(event: AppEvent): string {
   // The day decides which edition it is: an editor changes the day and never sees the source year.
   const refYear = eventYear(event);
-  const lastDay = (event.eventEndDate || event.eventDate)?.slice(0, 10);
-  const upcoming = event.status === "published" && Boolean(lastDay && lastDay >= new Date().toISOString().slice(0, 10));
+  const upcoming = isUpcoming(event);
+  const kind = event.oneOff ? "разовое мероприятие, не повторяется" : "периодически проводимое мероприятие";
   const contacts = [event.phone, event.email].filter(Boolean).join(", ");
   const sources = (event.sources ?? []).slice(0, 5).join("; ");
   return [
     `• [событие №${event.sourceIndex ?? event.sourceRow ?? "?"}] ${event.title}`,
-    upcoming ? "мероприятие с подтверждённой датой" : `периодически проводимое мероприятие${refYear ? `; справка по выпуску ${refYear} года` : ""}`,
+    upcoming ? "мероприятие с подтверждённой датой" : `${kind}${refYear ? `; справка по выпуску ${refYear} года` : ""}`,
     event.edition ? `выпуск: ${event.edition}` : null,
     event.eventDate ? `подтверждённая дата${upcoming || !refYear ? "" : ` выпуска ${refYear}`}: ${event.eventDate}${event.eventEndDate ? ` — ${event.eventEndDate}` : ""}` : null,
     event.eventTime ? `время в справочных данных: ${event.eventTime}` : null,
