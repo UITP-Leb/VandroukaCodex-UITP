@@ -34,8 +34,8 @@ Trip Workspace owns the organizer/member permission matrix, eight-person capacit
 
 - An invitation without an address (`POST /trips/:tripId/invite-link`, the QR code) lets one person in. A trip has one unused link at a time: asking again returns the same link with seven more days, so repeated clicks take one place only. Its token is an HMAC of the invitation id with `JWT_SECRET`; the tokens of addressed invitations are random. Changing `JWT_SECRET` keeps the links that were handed out valid, but the next request creates a new one.
 - Somebody who is already in the trip opens it through the link and does not use it up; an accepted invitation keeps leading its member into the trip. Joining also closes the other pending invitations to the same address.
-- Lists show an overdue invitation as `expired` even before the row is updated. Invitation dates are calendar days (`YYYY-MM-DD`).
-- `selectedFriends` and `emailInvites` of the creation state name the people the organizer picked in the wizard. Only the organizer receives them, over HTTP and in `creation:updated`; everyone else gets the number of people without their details.
+- Lists show an overdue invitation as `expired` even before the row is updated. The trip dates of an invitation and of a read-only link are calendar days (`YYYY-MM-DD`).
+- `selectedFriends` and `emailInvites` of the creation state name the people the organizer picked in the wizard. Only the organizer receives them, over HTTP and in `creation_state_updated`; everyone else gets the number of people without their details.
 
 Members keep their preferences per trip (`trip_members.preferences_json`, an empty object until they are filled in). `PATCH /trips/:tripId/members/:memberId/preferences` takes the whole form from the member or from the organizer; everybody in the trip reads it with the members. Removing a member is confirmed in `RemoveMemberDialog` in every place that offers it.
 

@@ -28,14 +28,15 @@ type InvitePreview = {
   };
 };
 
-/** Refusals after which only a new invitation helps. The text of the server is in English for every visitor. */
-const CLOSED_INVITE = new Set([
-  "INVITE_NOT_FOUND",
-  "INVITE_ALREADY_USED",
-  "INVITE_DECLINED",
-  "INVITE_REVOKED",
-  "INVITE_EXPIRED",
-]);
+/** Why the invitation does not let the visitor in. The text of the server is in English for everybody. */
+const REFUSALS: Record<string, string> = {
+  INVITE_NOT_FOUND: "join.inviteInvalidOrExpired",
+  INVITE_ALREADY_USED: "join.inviteInvalidOrExpired",
+  INVITE_DECLINED: "join.inviteInvalidOrExpired",
+  INVITE_REVOKED: "join.inviteInvalidOrExpired",
+  INVITE_EXPIRED: "join.inviteInvalidOrExpired",
+  INVITE_EMAIL_MISMATCH: "join.otherRecipient",
+};
 
 function JoinTripInner() {
   const { t } = useTranslation();
@@ -56,10 +57,8 @@ function JoinTripInner() {
   const [errorMsg, setErrorMsg] = useState("");
 
   const showError = useCallback((error: unknown) => {
-    const isClosed = error instanceof ApiError && CLOSED_INVITE.has(error.body?.code);
-    setErrorMsg(
-      isClosed ? t("join.inviteInvalidOrExpired") : error instanceof ApiError ? error.message : t("join.joinError"),
-    );
+    const reason = error instanceof ApiError ? REFUSALS[error.body?.code] : "join.joinError";
+    setErrorMsg(reason ? t(reason) : (error as ApiError).message);
     setState("error");
   }, [t]);
 

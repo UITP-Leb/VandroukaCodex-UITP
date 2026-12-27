@@ -1146,6 +1146,7 @@
     "joinError": "Error accepting invitation",
     "inviteInvalidOrExpired": "This invitation is no longer valid: it was used, cancelled or has expired. Ask the organizer for a new one.",
     "alreadyAccepted": "This invitation has already been accepted. If you accepted it, sign in to open the trip.",
+    "otherRecipient": "This invitation was sent to another email. Sign in with the address that received it.",
     "backHome": "Back to home",
     "groupTripsTag": "Group trips",
     "visualTitle": "Plan together with friends.",

@@ -1146,6 +1146,7 @@
     "joinError": "接受邀请时出错",
     "inviteInvalidOrExpired": "邀请已失效：已被使用、取消或过期。请向组织者索取新的邀请。",
     "alreadyAccepted": "该邀请已被接受。如果是你接受的，请登录以打开行程。",
+    "otherRecipient": "该邀请发送到了另一个邮箱。请使用收到邀请的邮箱登录。",
     "backHome": "返回首页",
     "groupTripsTag": "团队旅行",
     "visualTitle": "和朋友一起规划。",
