@@ -107,3 +107,15 @@ export function isOutdatedBundledCopy(row: Record<string, unknown>, bundled: Rec
   if (row.updated_by) return false;
   return Object.entries(bundled).some(([field, text]) => String(row[field] ?? "") !== text);
 }
+
+/** The note that `admin:sync-site-content` leaves on the rows it creates. */
+export const BUNDLED_TEXT_DESCRIPTION = "Синхронизировано из встроенных переводов BELTRIP.";
+
+/**
+ * A copy of a text that the release no longer has. The site lays every published row
+ * over the bundled texts, so a removed list item would come back from its old copy.
+ */
+export function isRetiredBundledCopy(row: Record<string, unknown>, bundledKeys: ReadonlySet<string>): boolean {
+  if (row.updated_by || row.description !== BUNDLED_TEXT_DESCRIPTION) return false;
+  return !bundledKeys.has(String(row.key));
+}

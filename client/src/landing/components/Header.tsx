@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, isSupportedLocale, withLocale, type AppLocale } from "@/i18n/locales";
 import { useLocaleController } from "@/i18n/useLocaleController";
+import { useAuthStore } from "@/store/authStore";
 import { platformAuthUrl, platformPageUrl, platformPlannerUrl } from "../lib/platformUrl";
 
 export default function Header() {
@@ -44,7 +45,8 @@ export default function Header() {
       ? i18n.language
       : DEFAULT_LOCALE;
   const isHomePage = pathname === "/" || SUPPORTED_LOCALES.some((code) => pathname === `/${code}` || pathname === `/${code}/`);
-  const authUrl = platformAuthUrl(currentLocale);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const accountUrl = isAuthenticated ? platformPageUrl("/dashboard", currentLocale) : platformAuthUrl(currentLocale);
   const plannerUrl = platformPlannerUrl(currentLocale);
   const homeUrl = platformPageUrl("/", currentLocale);
   const navLinks = [
@@ -87,8 +89,8 @@ export default function Header() {
           </select>
           <ChevronDown className="beltrip-language-chevron" size={18} aria-hidden />
         </div>
-        <a href={authUrl} className="beltrip-header-login shrink-0 rounded-full bg-black px-3 py-2 text-xs font-bold text-white transition-all hover:bg-neutral-800 sm:px-5 sm:text-sm">
-          {t("header.login")}
+        <a href={accountUrl} className="beltrip-header-login shrink-0 rounded-full bg-black px-3 py-2 text-xs font-bold text-white transition-all hover:bg-neutral-800 sm:px-5 sm:text-sm">
+          {isAuthenticated ? t("publicLayout.account") : t("header.login")}
         </a>
         <button ref={menuButtonRef} type="button" className="beltrip-landing-menu-toggle" aria-expanded={menuOpen} aria-controls="beltrip-landing-menu" aria-label={menuOpen ? t("publicLayout.closeMenu") : t("publicLayout.openMenu")} onClick={() => setMenuOpen(value => !value)}>
           {menuOpen ? <X size={22} aria-hidden /> : <Menu size={22} aria-hidden />}

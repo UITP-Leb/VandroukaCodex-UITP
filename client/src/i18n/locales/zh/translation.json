@@ -245,15 +245,13 @@
         "最多 5 个路线点",
         "预算计算",
         "导出 PDF",
-        "基础地图"
+        "基础地图",
+        "邀请参与者",
+        "旅行历史"
       ],
       "paid": [
         "无限路线点",
-        "组织者控制台",
         "与 AI 向导的群聊",
-        "推送通知",
-        "邀请参与者",
-        "旅行历史",
         "包含免费版全部功能"
       ],
       "escort": [
@@ -726,7 +724,6 @@
       "organizer": "组织者仪表板",
       "groupChat": "群聊",
       "invites": "参与者邀请",
-      "push": "推送通知",
       "history": "旅行历史",
       "support": "24/7 支持"
     },
@@ -1540,7 +1537,7 @@
       "addedToRoute": "已将 {{name}} 加入路线",
       "alesyaAddedToRoute": "好的，**{{name}}** 已加入路线。",
       "alesyaBudgetApplied": "已更新预算分配。",
-      "alesyaOpenSection": "请打开「{{section}}」完成预订。",
+      "alesyaOpenSection": "请打开「{{section}}」查看选项。",
       "alesyaActionAck": "好的，已记录：{{label}}",
       "hotelOptionFallback": "酒店",
       "hotelStopNote": "住宿 — 团队选择",
@@ -3850,7 +3847,7 @@
       },
       {
         "title": "旅行陪同",
-        "text": "付费套餐可由行程协调员协助处理票务、住宿、接送和游览。"
+        "text": "“护航”套餐可由行程协调员协助处理票务、住宿、接送和游览。"
       },
       {
         "title": "快速开始",
@@ -4040,12 +4037,12 @@
         "description": "我们将自动构建完美的路线，仔细考虑您团队每个成员的喜好、节奏和偏好。"
       },
       {
-        "title": "门票与预算",
-        "description": "所有已购门票、必要文件以及可能产生的费用明细都触手可及。"
+        "title": "交通与预算",
+        "description": "交通方案和可能产生的费用明细都触手可及。"
       },
       {
-        "title": "预订与导游",
-        "description": "寻找专业导游，并预订您梦想中的优质酒店、浴场和其他休闲场所。"
+        "title": "地点与休闲",
+        "description": "寻找您梦想中的餐厅、农庄、公园酒店和其他休闲场所。"
       }
     ]
   },
@@ -4399,6 +4396,7 @@
     "error": "提交失败。请检查填写内容后重试。"
   },
   "sharedTrip": {
+    "pageTitle": "共享行程",
     "loading": "正在加载路线…",
     "notFoundTitle": "路线不可用",
     "notFoundText": "链接已过期、已停用，或该行程已不可用。",

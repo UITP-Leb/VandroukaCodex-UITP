@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 
+// Stays outside the route groups: inside one Next.js adds a hash to the address that pages and the CMS refer to.
 export const runtime = "edge";
 export const alt = "BELTRIP - Belarus Travel Planner";
 export const size = {
