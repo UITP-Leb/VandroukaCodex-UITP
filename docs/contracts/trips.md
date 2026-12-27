@@ -91,7 +91,7 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 
 ## Trip list and opening a trip
 
-- The browser never deletes a trip on its own. `client/src/lib/tripList.ts` only leaves unfinished drafts out of the lists; a trip with other people or pending invitations is always listed. "My trips" shows every listed trip.
+- The browser never deletes a trip on its own. `client/src/lib/tripList.ts` only leaves drafts of the wizard and empty unfinished trips out of the lists; a trip made without the wizard is listed as soon as it has other people or pending invitations. "My trips" shows every listed trip.
 - Opening `/dashboard/trip/:tripId` never creates a trip for a signed-in person. The workspace shows the trip once `GET /trips/:tripId` or the list has brought it; 403/404 shows "trip not found", any other failure offers a retry.
 - `POST /trips` with an id that belongs to another owner answers 409 `TRIP_ID_TAKEN`; repeating it with one's own id returns the existing trip.
 - Regression: `npm --prefix client run test:trips`, `npm run qa:db`, `qa/e2e/groups-invites-onboarding.spec.mjs`.

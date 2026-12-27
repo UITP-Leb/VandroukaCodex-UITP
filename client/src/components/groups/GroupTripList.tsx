@@ -106,6 +106,8 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
       setActiveTrip(id);
       onSelectTrip?.(id);
       showToast.success(t("groupsMessenger.groupCreated"));
+    } catch {
+      showToast.error(t("tripWorkspace.chat.actionFailed"));
     } finally {
       setCreating(false);
     }
