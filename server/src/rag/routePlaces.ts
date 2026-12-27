@@ -152,21 +152,22 @@ const GOAL_TOP_CATEGORIES: Record<string, string[]> = {
   family: ["culture", "nature", "entertainment"],
 };
 
+/** Short stems start at a word: «эконом» is not «эко», «победа» is not «еда». */
 const THEME_QUERY_PATTERNS: Array<{ pattern: RegExp; tags: string[] }> = [
   { pattern: /\bunesco\b|юнеско/i, tags: ["unesco-world-heritage", "unesco-tentative", "unesco-intangible"] },
-  { pattern: /эко(?:туризм)?|ecotour|природ|заповед|заказник/i, tags: ["eco-tourism", "nature-reserve", "zakaznik", "national-park"] },
+  { pattern: /(?<!\p{L})(?:эко(?!н)|ecotour|природ|заповед|заказник)/iu, tags: ["eco-tourism", "nature-reserve", "zakaznik", "national-park"] },
   { pattern: /национальн(?:ый|ого) парк|national park/i, tags: ["national-park"] },
   { pattern: /религи|паломнич|храм|церк|кост[её]л|монастыр|religious/i, tags: ["religious-tourism"] },
   { pattern: /этно|народн(?:ая|ой) архитектур|традиц|ethno/i, tags: ["ethno-tourism"] },
   { pattern: /военн|мемориал|крепост|military/i, tags: ["military-history"] },
-  { pattern: /гастр|еда|кухн|дегуста|gastr/i, tags: ["gastronomic-tourism"] },
-  { pattern: /актив|вело|сплав|трек|active/i, tags: ["active-tourism"] },
+  { pattern: /(?<!\p{L})(?:гастр|ед[аые](?!\p{L})|кухн|дегуста|gastr)/iu, tags: ["gastronomic-tourism"] },
+  { pattern: /(?<!\p{L})(?:актив|вело|сплав|трек|active)/iu, tags: ["active-tourism"] },
   { pattern: /агро(?:туризм)?|агроусад|сельск(?:ий|ого) туризм|agritour/i, tags: ["agritourism"] },
   { pattern: /событийн|фестивал|праздник|мероприят|event tourism/i, tags: ["event-tourism"] },
   { pattern: /образоват|учебн|познавательн|educational tourism/i, tags: ["educational-tourism"] },
   { pattern: /делов(?:ой|ого) туризм|business tourism/i, tags: ["business-tourism"] },
   { pattern: /промышленн|производственн(?:ая|ые) экскурс|завод|фабрик|industrial tourism/i, tags: ["industrial-tourism"] },
-  { pattern: /охотнич|охота|hunting/i, tags: ["hunting-tourism"] },
+  { pattern: /(?<!\p{L})(?:охотнич|охота|hunting)/iu, tags: ["hunting-tourism"] },
   { pattern: /ramsar|рамсар/i, tags: ["ramsar"] },
 ];
 

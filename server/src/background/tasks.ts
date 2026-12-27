@@ -51,7 +51,21 @@ async function syncCatalogPhotos(): Promise<void> {
   }
 }
 
-/** Reminders and currency rates run for the lifetime of the worker; indexing and photo sync run once. */
+const INDEX_RETRY_MS = 5 * 60_000;
+const INDEX_RETRY_MAX_MS = 6 * 60 * 60_000;
+
+/** A failure of the provider leaves texts without vectors: the index is finished later, without a restart. */
+export async function completeKnowledgeIndex(retryMs = INDEX_RETRY_MS): Promise<void> {
+  let complete = false;
+  await runTask("knowledge index", async () => {
+    complete = (await indexKnowledgeBase()).missing === 0;
+  });
+  if (complete) return;
+  console.warn(`[worker] knowledge index is not complete, next attempt in ${Math.round(retryMs / 60_000)} min`);
+  setTimeout(() => void completeKnowledgeIndex(Math.min(retryMs * 2, INDEX_RETRY_MAX_MS)), retryMs).unref();
+}
+
+/** Reminders and currency rates run for the lifetime of the worker; indexing runs until it is complete, photo sync once. */
 export function startBackgroundJobs(): void {
   startTripReminderScheduler();
   if (externalTasksDisabled) {
@@ -59,6 +73,6 @@ export function startBackgroundJobs(): void {
     return;
   }
   startCurrencyRateDownloads();
-  void runTask("knowledge index", async () => void (await indexKnowledgeBase()));
+  void completeKnowledgeIndex();
   void runTask("catalog photo sync", syncCatalogPhotos);
 }

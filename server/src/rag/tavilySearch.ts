@@ -1,4 +1,4 @@
-import type { WebSnippet } from "./webSearch.js";
+import { stepSignal, type WebSnippet } from "./webSearch.js";
 
 const TAVILY_URL = "https://api.tavily.com/search";
 
@@ -23,7 +23,7 @@ export function isTavilyConfigured(): boolean {
  * Tavily search — returns Belarus-scoped results suitable for POI enrichment.
  * Falls back gracefully on missing key or API error.
  */
-export async function tavilySearch(query: string): Promise<WebSnippet[]> {
+export async function tavilySearch(query: string, signal?: AbortSignal): Promise<WebSnippet[]> {
   const apiKey = process.env.TAVILY_API_KEY?.trim();
   if (!apiKey) return [];
 
@@ -46,7 +46,7 @@ export async function tavilySearch(query: string): Promise<WebSnippet[]> {
         include_answer: false,
         include_raw_content: false,
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: stepSignal(10000, signal),
     });
 
     if (!res.ok) {

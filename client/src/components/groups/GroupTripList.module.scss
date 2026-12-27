@@ -169,7 +169,12 @@
   opacity: 0;
   transition: opacity $dur-fast $ease-out, color $dur-fast $ease-out;
 
-  li:hover & {
+  li:hover &,
+  &:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
     opacity: 1;
   }
 

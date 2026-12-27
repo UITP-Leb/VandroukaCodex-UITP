@@ -4,17 +4,11 @@
   display: flex;
   height: calc(100dvh - var(--app-topbar-height, 56px) - var(--app-content-pad-y, 0px));
   min-height: 0;
-  margin: 0 -2rem;
   border-top: 1px solid var(--c-border);
   background: var(--c-bg);
 
   @media (max-width: $breakpoint-md) {
-    margin: 0 -1rem;
     height: calc(100dvh - var(--app-topbar-height, 56px));
-  }
-
-  @media (max-width: $breakpoint-sm) {
-    margin: 0 -0.75rem;
   }
 }
 
@@ -30,7 +24,7 @@
 
 @media (max-width: 1024px) {
   .messengerLayout {
-    min-width: 0; width: 100%; margin: 0;
+    min-width: 0; width: 100%;
     height: calc(100dvh - var(--app-topbar-height, 56px) - 84px - env(safe-area-inset-bottom, 0px));
     overflow: hidden;
   }

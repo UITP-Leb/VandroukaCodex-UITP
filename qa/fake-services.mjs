@@ -75,9 +75,9 @@ const httpServer = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/v1/embeddings") {
       const body = await parseJson(req);
       state.openrouter.push({ model: body.model || null, kind: "embeddings" }); persist();
-      return sendJson(res, 200, {
-        data: [{ index: 0, embedding: Array.from({ length: 1536 }, (_, index) => (index % 4) / 4) }],
-      });
+      const inputs = Array.isArray(body.input) ? body.input : [body.input];
+      const embedding = Array.from({ length: 1536 }, (_, index) => (index % 4) / 4);
+      return sendJson(res, 200, { data: inputs.map((_input, index) => ({ index, embedding })) });
     }
     if (req.method === "GET" && url.pathname === "/search") {
       const query = url.searchParams.get("q") || "";

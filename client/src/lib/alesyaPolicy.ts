@@ -126,7 +126,7 @@ export function validateAlesyaAction(action: unknown): AlesyaActionValidation {
 
 export function isBulkRouteMutation(message: string): boolean {
   const explicit = message.match(/\b(\d{1,3})\b/);
-  return Boolean((explicit && Number(explicit[1]) > ALESYA_MAX_AUTOMATIC_STOPS) || /\b(много|кучу|побольше|many|all)\b/i.test(message));
+  return Boolean((explicit && Number(explicit[1]) > ALESYA_MAX_AUTOMATIC_STOPS) || /(?<!\p{L})(?:много|кучу|побольше|шмат|болей|many|all)(?!\p{L})/iu.test(message));
 }
 
 export function isDynamicTravelRequest(message: string): boolean {
