@@ -120,15 +120,15 @@ test("the chart and the bar show what is spent, the cards fit every width", asyn
       await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
       await expect(dialog).toHaveCount(0);
     };
-    const chart = page.getByRole("img", { name: "График категорий бюджета" });
+    const chart = page.getByRole("img", { name: "Диаграмма категорий бюджета" });
     const legend = chart.locator("xpath=following-sibling::div");
     const barColour = () => total.locator("[aria-hidden] > span").evaluate((bar) => getComputedStyle(bar).backgroundImage);
 
-    // One percent is spent and food has no limit: no warning, and the limit of transport is not an expense.
-    await add("food", "Lunch", "51");
+    // One percent is spent and souvenirs have no limit: no warning, and the limit of transport is not an expense.
+    await add("souvenirs", "Magnet", "51");
     await expect(chart).toContainText("51 BYN");
     expect(await barColour()).toContain("rgb(99, 102, 241)");
-    await expect(legend.getByRole("button")).toHaveText([/Еда и напитки\s*51 BYN/]);
+    await expect(legend.getByRole("button")).toHaveText([/Сувениры\s*51 BYN/]);
     await expect(page.getByText("manual")).toHaveCount(0);
     await page.getByRole("button", { name: "Подробный журнал" }).click();
     await expect(dialog.getByText(/^\d{2}\.\d{2}\.\d{4}$/)).toBeVisible();

@@ -121,7 +121,7 @@ test("a phone in list mode saves the files and says that the map is not in them"
   await ready(page);
   expect(Object.keys(await sheetsOf(await save(page, "Скачать Excel")))).toEqual(["Маршрут", "Бюджет"]);
 
-  await page.getByRole("button", { name: "Карта", exact: true }).click();
+  await page.getByRole("tab", { name: "Карта", exact: true }).click();
   await expect(page.locator(".leaflet-container")).toBeVisible();
   await expect.poll(async () => hasPicture(await save(page, "PDF")), { timeout: 60_000 }).toBe(true);
 });
