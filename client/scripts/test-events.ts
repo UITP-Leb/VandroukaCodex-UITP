@@ -63,7 +63,7 @@ test("a festival that the source lists twice is shown once", () => {
   assert.ok(isListedEvent(edited.find((event) => event.sourceIndex === 79)!));
 });
 test("texts of the cards hold no working notes and no year of another edition", () => {
-  const note = /надежн(ых|о)|источник(ах|и|ов) |подтвержд[её]н|уточнен[ао]|постфактум|BelTripPlanner|reliabl|sources|confirmed for|not confirmed|unconfirmed|крыніцах|пацверджан|可靠|尚未|证实/i;
+  const note = /надежн(ых|о)|источник(ах|и|ов) |подтвержд[её]н|уточнен[ао]|постфактум|BelTripPlanner|reliabl|sources|confirmed for|not confirmed|unconfirmed|крыніцах|пацверджан|可靠|尚未|证实|официальный перечень|национальном каталоге|календарь событий|программе анонса|итоговым материалам|official list|national catalogue|events calendar|афіцыйны спіс|нацыянальным каталогу|каляндар падзей|у анонсе|国家目录|活动日历|官方预告|品牌名录/i;
   for (const event of allEvents) {
     assert.doesNotMatch(event.title, /»»|[:.]$/, event.id);
     if (!event.oneOff) assert.doesNotMatch(event.title, /20\d\d/, event.id);
