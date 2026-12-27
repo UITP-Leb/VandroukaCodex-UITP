@@ -76,8 +76,9 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 - `PATCH /trips/:tripId/creation` merges against the latest state inside a row-locked transaction, protecting independent simultaneous partial edits. Lazy initial-state creation uses compare-and-set to avoid overwriting state saved by another request. Existing full `PUT` still needs revision-precondition design for stale snapshots.
 - Creation state belongs to the organizer. Other members may only add `routePlanning.dismissedSuggestedPlaceIds` and `dismissedSuggestedEventIds`; anything else is 403 `ORGANIZER_REQUIRED`. A completed trip never becomes a draft again: a write with `onboardingCompleted: false` returns 409 `ONBOARDING_ALREADY_COMPLETED`.
 - The creation wizard continues only an own unfinished draft: the copy in the browser belongs to one user id and is removed at sign-out, otherwise the newest saved draft is used. A trip that My Trips already lists is never continued or deleted by the wizard. `onboardingCompleted: true` is the last request, after the route; a failure before it keeps the wizard open for another attempt. When the organizer opens a listed trip whose wizard was left on the summary, `useFinishListedDraft` saves the chosen places as the route and completes it.
+- `GET /transport/yandex/route` gives every run its own `transportType`, `durationMinutes`, `carrier` and `price: { amount, currency, estimated } | null`; without a known currency there is no price. Towns are matched by their full name in Russian, Belarusian or English, first in Belarus, or by `fromStationCode`/`toStationCode`. A failure of the provider is 502 and is never remembered as "no runs".
 - Authenticated `/trips/:tripId/workspace` hides SQL/internal exceptions behind sanitized section errors; details remain server-side. Responses use `private, no-store`.
-- Regression: `npm --prefix server run test:route`, `npm run qa:db`, `npm run qa:api`.
+- Regression: `npm --prefix server run test:route`, `npm --prefix server run test:transport-schedule`, `npm run qa:db`, `npm run qa:api`.
 
 ## One route for all members
 

@@ -18,8 +18,7 @@ export type NormalizedYandexTransportOption = {
   departureTime: string | null;
   arrivalTime: string | null;
   durationMinutes: number;
-  price: number | null;
-  currency: "BYN";
+  price: { amount: number; currency: string; estimated: boolean } | null;
   carrier: string | null;
   number: string | null;
   sourceUrl: string | null;
