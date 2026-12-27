@@ -1498,7 +1498,7 @@
       "addedToRoute": "{{name}} added to route",
       "alesyaAddedToRoute": "Got it — **{{name}}** is on the route now.",
       "alesyaBudgetApplied": "Done — I updated the budget split for your choice.",
-      "alesyaOpenSection": "Noted. Open **{{section}}** to finish the booking.",
+      "alesyaOpenSection": "Noted. Open **{{section}}** to see the options.",
       "alesyaActionAck": "OK, noted: {{label}}",
       "hotelOptionFallback": "hotel",
       "hotelStopNote": "Accommodation — group choice",
@@ -3790,7 +3790,7 @@
       },
       {
         "title": "Trip escort",
-        "text": "On the paid plan, a curator can help with tickets, stays, transfers and excursions."
+        "text": "On the Escort plan, a curator can help with tickets, stays, transfers and excursions."
       },
       {
         "title": "Quick start",
@@ -3977,12 +3977,12 @@
         "description": "We will automatically build the perfect path, carefully taking into account the tastes, rhythm, and preferences of each member of your team."
       },
       {
-        "title": "TICKETS AND BUDGET",
-        "description": "All purchased tickets, necessary documents, and a detailed summary of probable costs are always at your fingertips."
+        "title": "TRANSPORT AND BUDGET",
+        "description": "Transport options and a detailed summary of probable costs are always at your fingertips."
       },
       {
-        "title": "BOOKINGS AND GUIDES",
-        "description": "Find a professional guide and book the best hotels, baths, and other leisure places you dream of visiting."
+        "title": "PLACES AND LEISURE",
+        "description": "Find restaurants, farmsteads, park hotels, and other leisure places you dream of visiting."
       }
     ]
   },
