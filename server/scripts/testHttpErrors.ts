@@ -8,6 +8,7 @@ import net from "node:net";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { ZodError } from "zod";
+import type { DbClient } from "../src/db.js";
 
 process.env.JWT_SECRET ??= "http-errors-test-secret-0123456789abcdef";
 process.env.SERVICE_TOKEN ??= "http-errors-test-token-0123456789abcdef";
@@ -16,7 +17,7 @@ const { createApp } = await import("../src/app.js");
 const { attachWebSocketServer } = await import("../src/ws/upgrade.js");
 const { errorHandler, jsonBody } = await import("../src/lib/httpErrors.js");
 const { signAccess } = await import("../src/auth/jwt.js");
-const { pool, withTransaction } = await import("../src/db.js");
+const { pool, runMigrations, withTransaction } = await import("../src/db.js");
 
 const strayRejections: unknown[] = [];
 process.on("unhandledRejection", (reason) => strayRejections.push(reason));
@@ -116,17 +117,54 @@ await check("WebSocket handshake survives bad addresses and dropped sockets", as
   await alive();
 });
 
-await check("a transaction reports its own error even if ROLLBACK fails", async () => {
+await check("a connection lost during a transaction fails that transaction only", async () => {
+  const pidOf = async (client: DbClient) => (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+  const terminate = (pid: number) => pool.query("SELECT pg_terminate_backend($1)", [pid]);
+  const others = pool.totalCount - pool.idleCount;
+  // Between two statements, with an error of its own.
   await assert.rejects(
     withTransaction(async (client) => {
-      const backend = await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
-      client.on("error", () => undefined);
-      await pool.query("SELECT pg_terminate_backend($1)", [backend.rows[0]!.pid]);
+      await terminate(await pidOf(client));
       await new Promise((resolve) => setTimeout(resolve, 100));
       throw new Error("original failure");
     }),
     /original failure/
   );
+  // Between two statements and in the middle of one.
+  await assert.rejects(withTransaction(async (client) => {
+    await terminate(await pidOf(client));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await client.query("SELECT 1");
+  }));
+  await assert.rejects(withTransaction(async (client) => {
+    const pid = await pidOf(client);
+    setTimeout(() => void terminate(pid), 50);
+    await client.query("SELECT pg_sleep(5)");
+  }), /terminat/);
+  assert.equal(pool.totalCount - pool.idleCount, others, "the lost connections left the pool");
+  assert.equal(await withTransaction(async (client) => (await client.query<{ one: number }>("SELECT 1 AS one")).rows[0]!.one), 1);
+  await alive();
+});
+
+await check("migrations report a lost connection instead of ending the process", async () => {
+  const blocker = await pool.connect();
+  try {
+    await blocker.query("SELECT pg_advisory_lock(hashtext('vandrouka_schema_migrations'))");
+    const migrating = assert.rejects(runMigrations(), /terminat/);
+    let waiting: { pid: number }[] = [];
+    for (let attempt = 0; attempt < 100 && waiting.length === 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      waiting = (await pool.query<{ pid: number }>(
+        "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'SELECT pg_advisory_lock(hashtext(%' AND datname = current_database()"
+      )).rows;
+    }
+    assert.equal(waiting.length, 1);
+    await pool.query("SELECT pg_terminate_backend($1)", [waiting[0]!.pid]);
+    await migrating;
+  } finally {
+    await blocker.query("SELECT pg_advisory_unlock_all()");
+    blocker.release();
+  }
   await alive();
 });
 
