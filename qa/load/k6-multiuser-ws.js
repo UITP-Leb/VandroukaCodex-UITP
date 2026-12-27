@@ -1,9 +1,11 @@
+import http from 'k6/http';
 import ws from 'k6/ws';
 import { check } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
+import { assertTestServer, socketUrl, targetUrl } from './target.js';
 
-const BACKEND = (__ENV.BACKEND_URL || 'http://127.0.0.1:4000').replace(/\/$/, '');
-const WS_URL = (__ENV.WS_URL || BACKEND.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:') + '/ws').replace(/\/$/, '');
+const BACKEND = targetUrl('BACKEND_URL', __ENV.BACKEND_URL);
+const WS_URL = socketUrl(__ENV.WS_URL, BACKEND);
 const USERS = Math.max(1, Number(__ENV.USERS || 100));
 
 const raw = open(__ENV.AUTH_USERS_FILE || './auth-users.multi.local.json')
@@ -34,6 +36,12 @@ export const options = {
     multi_ws_connect_ms: ['p(95)<2000'],
   },
 };
+
+/** Runs once before the load. */
+export function setup() {
+  const url = `${BACKEND}/api/health`;
+  assertTestServer(url, http.get(url, { timeout: '10s', tags: { phase: 'preflight' } }), __ENV.QA_LOAD_ALLOW_PROD);
+}
 
 export function multiWs() {
   const user = users[(__VU - 1) % users.length];
