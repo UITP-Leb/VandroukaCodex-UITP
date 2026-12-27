@@ -1,3 +1,4 @@
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -14,15 +15,6 @@ import { V10_LODGING_REGISTRY } from "../src/catalog/lodgingRegistry.js";
 import { stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
 import { pool, query, queryOne } from "../src/db.js";
 import { PRICE_TEXTS } from "./samplePriceTexts.js";
-
-const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
-if (
-  !["127.0.0.1", "localhost"].includes(databaseUrl.hostname) ||
-  databaseUrl.port !== "55432" ||
-  !databaseUrl.pathname.endsWith("_qa")
-) {
-  throw new Error("Catalog import test requires the isolated loopback QA database");
-}
 
 type Row = Record<string, unknown>;
 const EDITOR = "editor@qa.test";

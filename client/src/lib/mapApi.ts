@@ -113,7 +113,7 @@ function toRouteAlternative(route: RouteResult, index: number, mode: TransportMo
   return {
     ...route,
     id: `route-${letter.toLowerCase()}`,
-    label: `Route ${letter}`,
+    label: letter,
     color: ROUTE_ALTERNATIVE_COLORS[index % ROUTE_ALTERNATIVE_COLORS.length],
     mode,
     estimatedCost: calculateTransportCost(route.distance),

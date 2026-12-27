@@ -6,6 +6,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import L from "leaflet";
 import { useMap } from "react-leaflet";
 import { useTranslation } from "react-i18next";
+import { numberLocale } from "@/i18n/locales";
 import { formatEventDate } from "@/landing/lib/calendar";
 import { publicImageSrc } from "@/lib/catalogPhoto";
 import type { RouteNearbySuggestion } from "@/lib/routeNearbySuggestions";
@@ -149,7 +150,7 @@ export function RouteSuggestionCard({
           {t("tripWorkspace.route.nearbySuggestion.kicker")}
           <span aria-hidden>•</span>
           {t("tripWorkspace.route.nearbySuggestion.distance", {
-            distance: new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(suggestion.distanceKm),
+            distance: new Intl.NumberFormat(numberLocale(i18n.language), { maximumFractionDigits: 1 }).format(suggestion.distanceKm),
           })}
         </div>
         <strong className={styles.title}>{suggestion.name}</strong>

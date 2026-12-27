@@ -2,6 +2,7 @@
  * Behaviour of the HTTP layer when a request or a handler fails.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";

@@ -1136,6 +1136,11 @@
   .vandrouka-catalog-photo-upload-preview img { height: 210px; }
   .vandrouka-catalog-photo-upload-preview > div { padding: 0 14px 14px; }
 }
+@media (min-width: 681px) {
+  /* A card beside the menu is narrow: the statuses move below a name that would get a few letters per line. */
+  .vandrouka-catalog-card-title-row { flex-wrap: wrap; }
+  .vandrouka-catalog-card-title-row h2 { flex: 1 1 110px; }
+}
 
 /* ── BELTRIP brand V7: readable logo contained inside Payload header ─────── */
 /* Keep the full wordmark visible without letting it spill below the app header. */

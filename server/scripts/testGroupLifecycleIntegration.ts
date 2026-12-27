@@ -1,13 +1,6 @@
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("DATABASE_URL is required");
-const parsedUrl = new URL(databaseUrl);
-const databaseName = parsedUrl.pathname.replace(/^\//, "").toLowerCase();
-if (!new Set(["localhost", "127.0.0.1", "::1"]).has(parsedUrl.hostname) || !/(qa|test)/.test(databaseName)) {
-  throw new Error("Refusing group lifecycle integration test outside a local QA/test database");
-}
 
 const { pool } = await import("../src/db/pool.js");
 const {

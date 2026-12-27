@@ -2,6 +2,7 @@
  * What Alesya is told about a trip: the saved route, the budget of the person who asks, every goal
  * and the current city, which never delays the rest. Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import http from "node:http";

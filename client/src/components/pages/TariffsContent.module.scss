@@ -433,6 +433,9 @@
     &:first-child {
       color: var(--c-text);
       font-weight: $fw-medium;
+
+      // On phones every span may break anywhere, which squeezes the column to single syllables.
+      span { overflow-wrap: break-word; }
     }
   }
 

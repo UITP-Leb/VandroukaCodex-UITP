@@ -7,8 +7,9 @@ import type { GuestPlannerPlace } from "@/lib/guestPlanner";
 function FitRoute({ points }: { points: [number, number][] }) {
   const map = useMap();
   useEffect(() => {
-    if (points.length === 1) map.setView(points[0], 9);
-    else if (points.length > 1) map.fitBounds(points, { padding: [28, 28], maxZoom: 10 });
+    // Leaflet finishes an animated zoom also on a map that is already removed, which is an error.
+    if (points.length === 1) map.setView(points[0], 9, { animate: false });
+    else if (points.length > 1) map.fitBounds(points, { padding: [28, 28], maxZoom: 10, animate: false });
   }, [map, points]);
   return null;
 }

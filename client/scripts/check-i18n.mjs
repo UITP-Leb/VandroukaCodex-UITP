@@ -175,19 +175,36 @@ for (const language of LANGUAGES) {
 // A key that is asked for but not written, or a value without its parameter, shows a code to the visitor.
 const PLURAL_FORMS = ["one", "few", "many", "other"];
 const isWritten = (key) => baseKeySet.has(key) || baseKeys.some((item) => item.startsWith(`${key}.`));
+const SECTIONS = new Set(Object.keys(parsed.get(BASE_LANGUAGE)));
+// Literals that look like keys of a section and are none: names of CMS pictures.
+const OTHER_NAMES = new Set(["auth.hero.background"]);
+// Keys built from parts start with one of these inside a part of the dictionary that the caller has chosen.
+const RELATIVE_PREFIXES = ["transportModes."];
 
 function checkUsedKeys(file) {
+  // The CMS and its API name their actions the same way ("catalog.update") and have texts of their own.
+  const isCms = /src[\\/](payload|app[\\/]api)[\\/]/.test(file);
   const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const reported = new Set();
   const report = (node, message) => {
     failed = true;
     const { line } = source.getLineAndCharacterOfPosition(node.getStart());
-    console.error(`[i18n] ${path.relative(process.cwd(), file)}:${line + 1}: ${message}`);
+    reported.add(`[i18n] ${path.relative(process.cwd(), file)}:${line + 1}: ${message}`);
   };
   const literals = (node) => ts.isStringLiteralLike(node) ? [node.text]
     : ts.isConditionalExpression(node) ? [...literals(node.whenTrue), ...literals(node.whenFalse)] : [];
   const visit = (node) => {
     ts.forEachChild(node, visit);
-    if (!ts.isCallExpression(node) || !/^(t|tRoot|i18n\.t)$/.test(node.expression.getText())) return;
+    // Keys reach t() through page titles, tables and properties too.
+    if (!isCms && ts.isStringLiteralLike(node) && /^\w+(\.\w+)+$/.test(node.text) && !OTHER_NAMES.has(node.text)
+      && SECTIONS.has(node.text.split(".")[0]) && !isWritten(node.text) && !isWritten(`${node.text}_other`)) {
+      report(node, `no text for "${node.text}"`);
+    }
+    if (!ts.isCallExpression(node) || !/^(t|tRoot|i18n(ext)?\.t)$/.test(node.expression.getText())) return;
+    const start = node.arguments[0] && ts.isTemplateExpression(node.arguments[0]) ? node.arguments[0].head.text : "";
+    if (/^\w+\./.test(start) && !RELATIVE_PREFIXES.includes(start) && !baseKeys.some((key) => key.startsWith(start))) {
+      report(node, `no text starts with "${start}"`);
+    }
     const given = node.arguments.find((argument) => ts.isObjectLiteralExpression(argument))?.properties ?? [];
     const names = given.map((property) => ts.isSpreadAssignment(property) ? "..." : property.name.getText());
     for (const key of node.arguments[0] ? literals(node.arguments[0]) : []) {
@@ -205,6 +222,7 @@ function checkUsedKeys(file) {
     }
   };
   visit(source);
+  for (const problem of reported) console.error(problem);
 }
 
 // "Â·" and "Ð²": UTF-8 that an editor has opened in a one-byte encoding and saved again.

@@ -17,6 +17,31 @@ const randomPassword = () => `Qa!${randomSecret(18)}`;
 // Trip A of the fixtures: the responsive suites open it.
 const responsiveTripId = "20000000-0000-4000-8000-000000000002";
 
+// Accounts of real providers that the code reads. QA works with recorded answers and never spends their limits.
+const providerSettings = [
+  "RESEND_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "GOOGLE_REDIRECT_URI", "GMAIL_SENDER_EMAIL",
+  "AUTH_GOOGLE_ID", "AUTH_GOOGLE_SECRET",
+  "YANDEX_RASP_API_KEY", "NEXT_PUBLIC_YANDEX_MAPS_API_KEY", "TAVILY_API_KEY", "GEOAPIFY_API_KEY", "PEXELS_API_KEY", "UNSPLASH_ACCESS_KEY",
+  "WEBPAY_SHOP_ID", "WEBPAY_SECRET", "WEBPAY_CHECKOUT_URL",
+  "NEXT_PUBLIC_POSTHOG_KEY", "POSTHOG_PROJECT_ID", "POSTHOG_PERSONAL_API_KEY",
+];
+
+/**
+ * Keys that the shell or a developer's .env file holds and QA does not set itself.
+ * Next.js and the server read those files too, but never replace a value that is already set, even an empty one.
+ */
+export function foreignKeys(runtime, root = repoRoot) {
+  const names = Object.keys(process.env);
+  for (const project of ["client", "server"]) {
+    for (const name of fs.readdirSync(path.join(root, project))) {
+      if (!name.startsWith(".env") || name.endsWith(".example")) continue;
+      const text = fs.readFileSync(path.join(root, project, name), "utf8");
+      names.push(...[...text.matchAll(/^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*[=:]/gm)].map((match) => match[1]));
+    }
+  }
+  return [...new Set(names)].filter((name) => /^(?!QA_)[A-Z0-9_]+_(?:API_KEY|ACCESS_KEY|SECRET|TOKEN)$/.test(name) && !(name in runtime));
+}
+
 const realProviderSettings = [
   "OPENROUTER_API_KEY", "YANDEX_RASP_API_KEY", "AUTH_GOOGLE_ID", "AUTH_GOOGLE_SECRET",
   "SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "EMAIL_FROM",
@@ -62,6 +87,7 @@ export function createRuntimeEnv() {
     FRONTEND_URL: "http://127.0.0.1:3100",
     PUBLIC_APP_URL: "http://127.0.0.1:3100",
     NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3100",
+    AUTH_URL: "http://127.0.0.1:3100",
     NEXTAUTH_URL: "http://127.0.0.1:3100",
     BACKEND_URL: "http://127.0.0.1:4100",
     NEXT_PUBLIC_API_URL: "http://127.0.0.1:4100/api",
@@ -84,23 +110,11 @@ export function createRuntimeEnv() {
     EMAIL_FROM: "qa-sender@example.test",
     NOMINATIM_BASE: "http://127.0.0.1:4200",
     OSRM_BASE: "http://127.0.0.1:4200",
+    OSRM_BASE_URL: "http://127.0.0.1:4200",
     GEOCODER_MIN_INTERVAL_MS: "0",
     OPENROUTER_API_KEY: "qa-local-openrouter-fixture",
     OPENROUTER_BASE_URL: "http://127.0.0.1:4200/api/v1",
-    RESEND_API_KEY: "",
-    GOOGLE_CLIENT_ID: "",
-    GOOGLE_CLIENT_SECRET: "",
-    GOOGLE_REFRESH_TOKEN: "",
-    GOOGLE_REDIRECT_URI: "",
-    GMAIL_SENDER_EMAIL: "",
-    AUTH_GOOGLE_ID: "",
-    AUTH_GOOGLE_SECRET: "",
-    YANDEX_API_KEY: "",
-    YANDEX_RASP_API_KEY: "",
-    YANDEX_MAPS_API_KEY: "",
-    NEXT_PUBLIC_YANDEX_MAPS_API_KEY: "",
-    POSTHOG_PROJECT_ID: "",
-    POSTHOG_PERSONAL_API_KEY: "",
+    ...Object.fromEntries(providerSettings.map((name) => [name, ""])),
     QA_DISABLE_EXTERNAL_STARTUP_TASKS: "true",
     // A production build closes /admin until the allowlist is set.
     ADMIN_ALLOWED_IPS: "127.0.0.1,::1,::ffff:127.0.0.1",
@@ -141,8 +155,7 @@ export function ensureRuntimeEnv() {
     const generated = createRuntimeEnv();
     const merged = { ...generated, ...current };
     // Deterministic QA must never inherit or retain a real provider credential.
-    merged.OPENROUTER_API_KEY = generated.OPENROUTER_API_KEY;
-    merged.OPENROUTER_BASE_URL = generated.OPENROUTER_BASE_URL;
+    for (const name of [...providerSettings, "OPENROUTER_API_KEY", "OPENROUTER_BASE_URL"]) merged[name] = generated[name];
     if (process.env.QA_DB_PORT !== undefined) {
       const dbPort = assertQaPort(process.env.QA_DB_PORT);
       const databaseUrl = new URL(String(current.QA_DATABASE_URL || merged.QA_DATABASE_URL));
@@ -172,6 +185,7 @@ export function loadRuntimeEnv(required = false) {
   // The browser suites sign in to /admin with the account that the fixtures create.
   runtime.QA_ADMIN_EMAIL = runtime.ADMIN_EMAIL;
   runtime.QA_ADMIN_PASSWORD = runtime.ADMIN_PASSWORD;
+  for (const name of foreignKeys(runtime)) runtime[name] = "";
   for (const [key, value] of Object.entries(runtime)) process.env[key] = String(value);
   const databaseUrl = runtime.QA_DATABASE_URL;
   assertQaDatabaseUrl(databaseUrl);

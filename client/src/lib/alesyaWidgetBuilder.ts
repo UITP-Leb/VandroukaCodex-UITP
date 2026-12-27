@@ -11,6 +11,7 @@ import { apiRoutePlaceToCatalog, catalogDisplayName } from "@/lib/catalogLocatio
 import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import i18n from "@/i18n/config";
+import { numberLocale } from "@/i18n/locales";
 import { estimateAlesyaTripBudget } from "@/lib/alesyaBudgetGuard";
 import { detectAlesyaLanguage, localizeAlesyaLabel } from "@/lib/alesyaLocalization";
 import { collectAlesyaRouteStops, fetchLiveServices, yandexServiceSearchUrl } from "@/lib/alesyaLiveServices";
@@ -417,17 +418,17 @@ export async function buildDynamicWidgetAttachment(
       return {
         type: "budget-split",
         currency,
-        total: `${effectiveTotal.toLocaleString(locale)} ${currency}`,
+        total: `${effectiveTotal.toLocaleString(numberLocale(locale))} ${currency}`,
         lines: shares.map((s) => {
           const amount = Math.round((effectiveTotal * s.share) / 100);
           return {
             id: s.id,
             label: s.label,
-            amount: `${amount.toLocaleString(locale)} ${currency}`,
+            amount: `${amount.toLocaleString(numberLocale(locale))} ${currency}`,
             share: `${s.share}%`,
           };
         }),
-        perPerson: t("aiCards.perPerson", { amount: `${Math.round(effectiveTotal / people).toLocaleString(locale)} ${currency}` }),
+        perPerson: t("aiCards.perPerson", { amount: `${Math.round(effectiveTotal / people).toLocaleString(numberLocale(locale))} ${currency}` }),
       };
     }
 

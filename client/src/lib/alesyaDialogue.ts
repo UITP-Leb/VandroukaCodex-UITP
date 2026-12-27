@@ -186,7 +186,7 @@ export function buildWidgetAttachment(kind: AlesyaWidgetKind, trip: Trip): ChatA
     case "route-update":
       return buildRouteUpdateCard(trip.name, {
         destination: trip.route?.destination ?? trip.name,
-        description: `Маршрут «${trip.name}»`,
+        description: trip.name,
         totalDuration: "",
         points: (trip.route?.points ?? []).map((p) => ({
           name: p.name,
@@ -205,7 +205,7 @@ export function buildWidgetAttachment(kind: AlesyaWidgetKind, trip: Trip): ChatA
         items: (trip.route?.points ?? []).slice(0, 4).map((point, index) => ({
           id: `route-${index}`,
           title: point.name,
-          duration: point.estimatedTime ?? "время уточнить",
+          duration: point.estimatedTime ?? "",
           price: point.estimatedCost != null ? `${point.estimatedCost} BYN` : "стоимость уточнить",
           tag: point.category,
         })),
