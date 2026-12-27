@@ -57,21 +57,25 @@ test("an article opens from its beginning, leads to a similar one and returns to
 });
 
 test("the cover, the category and a long title of an article do not cover each other", async ({ page }) => {
-  const title = "Большое путешествие по замкам, усадьбам и паркам Беларуси на выходные вместе с детьми и друзьями";
+  const title = "Большое путешествие по замкам, усадьбам и паркам Беларуси на выходные вместе с детьми, друзьями и всеми, кто любит дорогу";
   await servePosts(page, [post(1, { title })]);
   await page.goto("/ru/blog");
   await page.getByRole("article", { name: title }).getByRole("heading").click();
   const heading = page.getByRole("heading", { level: 1, name: title });
   await expect(heading).toBeVisible();
-  const boxes = await heading.evaluate((node) => {
-    const content = node.parentElement;
-    const hero = content.parentElement;
-    const rect = (element) => element.getBoundingClientRect().toJSON();
-    return { hero: rect(hero), content: rect(content), image: rect(hero.querySelector("img")) };
-  });
-  expect(boxes.content.top).toBeGreaterThanOrEqual(boxes.hero.top);
-  expect(boxes.content.bottom).toBeLessThanOrEqual(boxes.hero.bottom + 1);
-  expect(boxes.content.top - boxes.image.top, "visible part of the cover").toBeGreaterThanOrEqual(100);
+  const { width, height } = page.viewportSize();
+  for (const [screen, cover] of [[width, 100], [768, 70]]) {
+    await page.setViewportSize({ width: screen, height });
+    const boxes = await heading.evaluate((node) => {
+      const content = node.parentElement;
+      const hero = content.parentElement;
+      const rect = (element) => element.getBoundingClientRect().toJSON();
+      return { hero: rect(hero), content: rect(content), image: rect(hero.querySelector("img")) };
+    });
+    expect(boxes.content.top).toBeGreaterThanOrEqual(boxes.hero.top);
+    expect(boxes.content.bottom).toBeLessThanOrEqual(boxes.hero.bottom + 1);
+    expect(boxes.content.top - boxes.image.top, `visible part of the cover at ${screen}px`).toBeGreaterThanOrEqual(cover);
+  }
 });
 
 test("the saved list holds the saved articles only, in the language of the page and with their text", async ({ page }) => {
@@ -153,6 +157,14 @@ test("an article with a Belarusian address opens from the journal; an unknown ad
     expect(direct.status()).toBe(200);
     expect(await direct.text(), "the server sends the article itself").toContain("Канец артыкула");
 
+    const typed = await create("blog-posts", {
+      title: `Скідка ${title}`, slug: `скідка-50%-${Date.now()}`, excerpt: "Кароткае апісанне", content: "Тэкст артыкула",
+      status: "approved", source_locale: "be", category: "tips", cover_image: "/dipriz.webp",
+    });
+    await page.goto("/be/journal");
+    await page.getByRole("link", { name: typed.title }).click();
+    await expect(page.getByRole("heading", { level: 1 }), "an address that an editor typed").toHaveText(typed.title);
+
     const event = await create("events", {
       title: `Фэст ў вёсцы ${Date.now()}`, category: "Фестивали", description: "Апісанне падзеі", status: "published",
       verification_status: "verified", event_date: "2027-06-05", image: "/dipriz.webp", location: "Мінск",
@@ -192,6 +204,11 @@ test("a page shows the formatting that the editor offers", async ({ page }) => {
       block("listitem", [textNode("Паспорт")], { checked: true }),
       block("listitem", [textNode("Билеты")], { checked: false }),
     ], { listType: "check", tag: "ul" }),
+    block("list", [
+      block("listitem", [textNode("Третий шаг")], { value: 3 }),
+      block("listitem", [block("list", [block("listitem", [textNode("Подробность")], { value: 1 })], { listType: "bullet", tag: "ul" })], { value: 4 }),
+      block("listitem", [textNode("Четвёртый шаг")], { value: 4 }),
+    ], { listType: "number", tag: "ol", start: 3 }),
   ]) };
   await page.route("**/api/cms/pages/about*", (route) => route.fulfill({ json: { page: { id: 1, slug: "about", locale: "ru", status: "published", title: "О платформе", body, blocks: [] } } }));
   await page.goto("/ru/about");
@@ -204,4 +221,6 @@ test("a page shows the formatting that the editor offers", async ({ page }) => {
   expect(rule.width).toBeGreaterThan(200);
   await expect(page.getByRole("listitem").filter({ hasText: "Паспорт" }).getByRole("checkbox")).toBeChecked();
   await expect(page.getByRole("listitem").filter({ hasText: "Билеты" }).getByRole("checkbox")).not.toBeChecked();
+  await expect(page.getByRole("listitem").filter({ hasText: "Третий шаг" })).toHaveJSProperty("value", 3);
+  await expect(page.getByRole("listitem").filter({ hasText: "Четвёртый шаг" })).toHaveJSProperty("value", 4);
 });

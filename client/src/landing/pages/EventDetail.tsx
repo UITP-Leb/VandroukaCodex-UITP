@@ -77,7 +77,7 @@ function EventDetail({ id, known }: { id: string; known: AppEvent | null }) {
       await useAuthStore.getState().initializeAuth();
       const { isAuthenticated, isGuest } = useAuthStore.getState();
       if (!isAuthenticated || isGuest) {
-        router.push(`${withLocale("/auth", locale)}?redirect=${encodeURIComponent(withLocale(`/event/${sourceEvent.id}`, locale))}`);
+        router.push(`${withLocale("/auth", locale)}?redirect=${encodeURIComponent(withLocale(`/event/${encodeURIComponent(sourceEvent.id)}`, locale))}`);
         return;
       }
       // Without an answer of the server nothing is known about the trips, so this is a failure, not a missing trip.

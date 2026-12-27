@@ -12,6 +12,7 @@ export type CmsRichTextNode = {
   indent?: number;
   listType?: string;
   checked?: boolean;
+  value?: number;
   url?: string;
   fields?: {
     url?: string;
