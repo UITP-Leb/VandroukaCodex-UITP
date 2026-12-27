@@ -427,6 +427,31 @@ async function repeatedRunsKeepEditorsCards(): Promise<void> {
   assert.deepEqual((await state("official-polotsk-transfiguration")).slice(1), ["published", true]);
 }
 
+/** The content audit looks for the card of a place itself, not for any card of its city, and fails when one is missing. */
+async function contentAuditFindsMissingCards(): Promise<void> {
+  await importNow();
+  const nesvizh = "nesvizh-palace-nesvizh-minskaya-oblast";
+  await query(
+    `INSERT INTO location_catalog_photos(catalog_id,webp,width,height,byte_size,content_hash,source_url,attribution,license_code,source_page_url,verified_at,is_approved)
+     SELECT id,'\\x00',1600,900,1,id,'https://example.org/a.webp','QA','CC-BY-4.0','https://example.org/a',now(),true FROM location_catalog
+     WHERE is_active AND id<>$1 ON CONFLICT (catalog_id) DO NOTHING`,
+    [nesvizh],
+  );
+  const audit = async () => {
+    const { code, output } = await script("qa-audit-client-content-v8.mjs", `--out-dir=${folder}`, "--backend=http://127.0.0.1:9");
+    const summary = JSON.parse(await readFile(path.join(folder, "qa-content-audit-v8.json"), "utf8")) as {
+      clientCriticalPlaces: Array<{ id: string; publicCardPresent: boolean; found: Array<{ id: string }> }>;
+    };
+    return { code, output, place: (id: string) => summary.clientCriticalPlaces.find((item) => item.id === id)! };
+  };
+  const { code, output, place: found } = await audit();
+  assert.deepEqual(found("unesco-nesvizh"), { ...found("unesco-nesvizh"), publicCardPresent: false });
+  assert.deepEqual(found("unesco-nesvizh").found.map((row) => row.id), [nesvizh]);
+  assert.equal(found("unesco-mir").publicCardPresent, true);
+  assert.equal(code, 1, output);
+  assert.match(output, /FAIL: \d+ critical attractions have no public card/);
+}
+
 /** Leaves the catalog as it was found. */
 async function restore(): Promise<void> {
   await query("DELETE FROM admin_audit_log WHERE admin_email=$1", [EDITOR]);
@@ -444,7 +469,7 @@ try {
   for (const scenario of [
     rollbackReturnsTheCatalog, rollbackKeepsOlderSources, reviewStopsTheImport, editorsWorkStays, hiddenCardsStayHidden,
     storedFeesAreCountedAgain, directImportWritesCards, sameNamesStayApart, incompleteSnapshotIsRefused,
-    repeatedRunsKeepEditorsCards,
+    repeatedRunsKeepEditorsCards, contentAuditFindsMissingCards,
   ].filter((scenario) => !process.argv[2] || scenario.name === process.argv[2])) {
     await scenario();
     await restore();
