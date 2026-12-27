@@ -22,11 +22,17 @@ const IGNORED_QUERY_WORDS = new Set([
   "будут", "есть", "подскажи", "расскажи", "расскажите", "пожалуйста", "какие",
   "какой", "какая", "хочу", "хотим", "список", "найди", "узнай", "событий",
   "события", "событие", "мероприятий", "мероприятия", "мероприятие", "года",
-  "год", "году", "этот", "следующий", "поездка", "поездке", "Беларуси",
+  "год", "году", "этот", "следующий", "поездка", "поездке", "беларуси",
   "все", "интересные", "всех", "нас", "вот", "для", "the", "and", "with",
   "what", "when", "where", "about", "please", "event", "events", "festival", "festivals",
   "2024", "2025", "2026", "2027", "2028", "2029", "2030",
 ]);
+
+/** Words of any question about events: they say that an event is meant, not which one. */
+const GENERIC_STEMS = /^(?:беларус|белорус|фестивал|фестывал|мероприят|мерапрыемств|событи|падзе[іяй]|культурн|проход|происход|состо[ия]|адбыва|поездк|паездк|путешеств|падарож|врем[яе]|час(?:у|ом)?$|наш|ваш|групп|ежегодн|belarus|trip|travel|during|take|place|happen|our)/iu;
+
+const EVENT_INTENT = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов|ь|і)?(?!\p{L})|выставк|календар|афиш|event|festival|concert|фестывал|фэст|мерапрыемств|падзе[іяй]|кірмаш|节日|节庆|活动)/iu;
+const TRIP_WORDS = /поездк|путешеств|паездк|падарож|наш\p{L}*\s+дат|в\s+эти\s+(?:дни|дат)|trip|travel|journey|our\s+dates|旅行|旅程|行程/iu;
 
 function normalized(value: string): string {
   return value.normalize("NFKC").toLocaleLowerCase("ru").replace(/ё/g, "е")
@@ -34,7 +40,7 @@ function normalized(value: string): string {
 }
 
 function isIgnorable(token: string): boolean {
-  return token.length < 3 || IGNORED_QUERY_WORDS.has(token);
+  return token.length < 3 || IGNORED_QUERY_WORDS.has(token) || GENERIC_STEMS.test(token);
 }
 
 function significantTokens(value: string, max = 26): string[] {
@@ -93,6 +99,18 @@ function tripMonths(options: AnnualEventSearchOptions): Set<number> {
   return months;
 }
 
+/** Compares days of the year: the known edition is of another year, and a trip may run over New Year. */
+function isDuringTrip(event: AppEvent, options: AnnualEventSearchOptions): boolean {
+  const monthDays = (from?: string | null, to?: string | null): Array<[string, string]> => {
+    const [start, end] = [from, to || from].map((date) => date?.match(/^\d{4}-(\d{2}-\d{2})/)?.[1]);
+    if (!start || !end) return [];
+    return start <= end ? [[start, end]] : [[start, "12-31"], ["01-01", end]];
+  };
+  const trip = monthDays(options.startDate, options.endDate);
+  return monthDays(event.eventDate, event.eventEndDate)
+    .some(([start, end]) => trip.some(([first, last]) => start <= last && first <= end));
+}
+
 export interface AnnualEventMatch {
   event: AppEvent;
   score: number;
@@ -102,11 +120,35 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
   const query = normalized(question);
   const words = significantTokens(question);
   const requestedMonths = queryMonths(question);
-  const seasonalMonths = requestedMonths.size ? requestedMonths : tripMonths(options);
-  const explicitEventIntent = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов)?(?!\p{L})|выставк|календар|афиш|event|festival|concert)/iu.test(question);
-  const hasMonthIntent = requestedMonths.size > 0 && explicitEventIntent;
-  const genericEventRequest = explicitEventIntent && words.length === 0;
-  const ranked = (options.events ?? researchedEvents).map((event) => {
+  const monthsOfTrip = tripMonths(options);
+  const seasonalMonths = requestedMonths.size ? requestedMonths : monthsOfTrip;
+  const events = options.events ?? researchedEvents;
+
+  // "What is on during our trip" or "in July": the dates choose the events, the words only order them.
+  const isPeriodQuestion = EVENT_INTENT.test(question)
+    && seasonalMonths.size > 0
+    && (requestedMonths.size > 0 || words.length === 0 || TRIP_WORDS.test(question));
+  const otherMonths = [...requestedMonths].filter((month) => !monthsOfTrip.has(month));
+  const asksAboutTrip = requestedMonths.size === 0
+    || (TRIP_WORDS.test(question) && otherMonths.length < requestedMonths.size);
+  const duringTrip = new Set(isPeriodQuestion && monthsOfTrip.size ? events.filter((event) => isDuringTrip(event, options)) : []);
+  const isInPeriod = (event: AppEvent) => {
+    const months = eventMonths(event);
+    if (otherMonths.some((month) => months.has(month))) return true;
+    if (asksAboutTrip && duringTrip.size) return duringTrip.has(event);
+    return [...seasonalMonths].some((month) => months.has(month));
+  };
+  const titleTokensOf = (event: AppEvent) => significantTokens(`${event.title} ${(event.aliases ?? []).join(" ")}`);
+  // A word of one or two titles, and of no popular place, names an event: "Купалье", not "Минск".
+  const isRare = (word: string, tokensOf: (event: AppEvent) => string[]) =>
+    events.filter((event) => tokenMatches(tokensOf(event), word)).length <= 2;
+  const names = isPeriodQuestion
+    ? words.filter((word) => !EVENT_INTENT.test(word) && !queryMonths(word).size
+      && isRare(word, titleTokensOf) && isRare(word, (event) => significantTokens(event.location ?? "")))
+    : [];
+  const isNamed = (event: AppEvent) => names.some((word) => tokenMatches(titleTokensOf(event), word));
+
+  const ranked = events.map((event) => {
     const title = normalized(`${event.title} ${(event.aliases ?? []).join(" ")}`);
     const titleTokens = significantTokens(title);
     const ownLocationTokens = significantTokens(event.location ?? "");
@@ -128,17 +170,21 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
     if (nameMatches && titleHits >= Math.min(2, words.length)) score += 12;
     const monthMatch = [...seasonalMonths].some((month) => eventMonths(event).has(month));
     if (monthMatch) score += requestedMonths.size ? 12 : 2;
+    if (duringTrip.has(event)) score += asksAboutTrip ? 12 : 4;
     // A city in the trip context can help rank actual festival recommendations.
     // Never treat the raw trip destination as if it were an event location.
     const destinationWords = significantTokens(options.currentCity || options.destination || "");
     if (destinationWords.some((word) => tokenMatches(ownLocationTokens, word))) score += 3;
     const hasDirectMatch = Boolean(nameMatches || locationHits || categoryHits || detailsHits);
-    const include = hasDirectMatch || (genericEventRequest && monthMatch) || (hasMonthIntent && monthMatch);
+    const include = isPeriodQuestion ? isInPeriod(event) || isNamed(event) : hasDirectMatch;
     return { event, score, include };
   });
 
-  return ranked.filter((item) => item.include && item.score > 0)
-    .sort((a, b) => b.score - a.score || (a.event.sourceIndex ?? 999) - (b.event.sourceIndex ?? 999))
+  const found = ranked.filter((item) => item.include && item.score > 0)
+    .sort((a, b) => b.score - a.score || (a.event.sourceIndex ?? 999) - (b.event.sourceIndex ?? 999));
+  // An event asked for by name belongs to the answer even when it is held at another time.
+  const atAnotherTime = isPeriodQuestion ? found.filter(({ event }) => !isInPeriod(event)) : [];
+  return [...atAnotherTime.slice(0, 2), ...found.filter((item) => !atAnotherTime.includes(item))]
     .slice(0, Math.max(1, Math.min(8, options.limit ?? 5)))
     .map(({ event, score }) => ({ event, score }));
 }
@@ -171,7 +217,7 @@ function renderEvent(event: AppEvent): string {
 }
 
 export function needsAnnualEventKnowledge(question: string, events: AppEvent[] = researchedEvents): boolean {
-  return /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов)?(?!\p{L})|выставк|календар|афиш|event|festival|concert)/iu.test(question)
+  return EVENT_INTENT.test(question)
     || findAnnualEventMatches(question, { limit: 1, events }).some((match) => match.score >= 19);
 }
 

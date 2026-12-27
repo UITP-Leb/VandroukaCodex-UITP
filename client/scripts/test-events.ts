@@ -207,4 +207,37 @@ test("a question about a ball reaches the events", () => {
   assert.ok(!needsAnnualEventKnowledge("С какого балкона виден балет?", []));
 });
 
+const found = (question: string, startDate: string, endDate: string, extra: AppEvent[] = []) =>
+  findAnnualEventMatches(question, { startDate, endDate, events: [...researchedEvents, ...extra] }).map(({ event }) => event);
+test("a question about the days of a trip is answered with the events of these days", () => {
+  for (const question of [
+    "Какие фестивали проходят во время поездки?",
+    "Какие мероприятия будут в Беларуси во время нашей поездки? культурные события Беларусь 10–15 июля 2027",
+    "What festivals take place during our trip?",
+    "Якія фестывалі адбываюцца падчас нашай паездкі?",
+    "我们旅行期间有哪些节日活动？",
+  ]) {
+    const events = found(question, "2027-07-10", "2027-07-15");
+    assert.equal(events.length, 5, question);
+    assert.ok(events.some((event) => event.title.includes("Славянский базар")), question);
+    for (const event of events) {
+      assert.ok(event.eventDate! <= "2024-07-15" && (event.eventEndDate || event.eventDate!) >= "2024-07-10", `${question} ${event.title}`);
+    }
+  }
+});
+test("the words of the question order the events of a period", () => {
+  assert.match(found("Какие ярмарки будут во время поездки?", "2027-07-10", "2027-07-15")[0]!.title, /ярмарка/);
+  for (const event of found("Какие мероприятия будут в сентябре?", "2027-07-10", "2027-07-15")) assert.match(event.eventDate!, /-09-/);
+});
+test("an event asked for by name is found outside of the trip dates too", () => {
+  const events = found("Попадём ли мы на праздник Купалье во время поездки?", "2027-05-01", "2027-05-05");
+  assert.match(events[0]!.title, /Купалье/);
+  assert.ok(events.slice(1).every((event) => /-0[45]-/.test(event.eventDate!)));
+});
+test("a trip over New Year meets the events of both years", () => {
+  const winter = variant({ id: "winter", title: "Зимняя ярмарка огней", eventDate: "2024-12-30", eventEndDate: "2025-01-02" });
+  assert.equal(found("Какие праздники будут во время поездки?", "2027-12-28", "2028-01-03", [winter])[0]?.id, "winter");
+  assert.equal(found("Какие праздники будут во время поездки?", "2028-01-01", "2028-01-03", [winter])[0]?.id, "winter");
+});
+
 console.log(`Events: ${passed} checks passed`);

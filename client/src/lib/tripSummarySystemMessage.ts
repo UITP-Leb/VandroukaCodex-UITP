@@ -5,6 +5,7 @@ import { catalogCleanName } from "@/lib/catalogLocations";
 import { normalizeAppLocale } from "@/lib/dateUtils";
 import { departureLabel } from "@/lib/departureLabel";
 import { placeName } from "@/lib/placeDirectory";
+import { knownTripStops, tripBudget, tripGoals, wizardAnswers, type NamedStop, type TripBudget } from "@/lib/tripPlan";
 import type { GroupMessage, Trip } from "@/store/tripsStore";
 
 export const TRIP_SUMMARY_MARKER = "__trip_summary__";
@@ -13,6 +14,8 @@ const LEGACY_TRIP_CREATED_TEXTS = new Set([
   "Поездка создана",
   TRIP_SUMMARY_MARKER,
 ]);
+
+const MAX_SHOWN_STOPS = 4;
 
 const DATE_FNS_LOCALES = { ru, en: enUS, be, zh: zhCN } as const;
 
@@ -42,45 +45,28 @@ export interface TripSummaryCardModel {
   alesyaItems: TripSummaryAlesyaItem[];
 }
 
-type PlannedStop = { name?: string; title?: string; label?: string; placeId?: string };
-
-/** Stops chosen in onboarding that are not yet points of the saved route. */
-function plannedStops(trip: Trip): PlannedStop[] {
-  const savedIds = new Set((trip.routePoints ?? []).map((point) => point.id));
-  return (trip.creationState?.routePlanning?.selectedRouteStops ?? []).filter(
-    (stop): stop is PlannedStop =>
-      Boolean(stop) && typeof stop === "object" && !savedIds.has((stop as PlannedStop).placeId ?? ""),
-  );
+/** What the server says now. A part that is not loaded yet comes from the trip itself. */
+export interface CurrentTripPlan {
+  stops?: NamedStop[];
+  budget?: TripBudget | null;
 }
 
-export function plannedStopIds(trip: Trip): string[] {
-  return plannedStops(trip).flatMap((stop) => (stop.placeId ? [stop.placeId] : []));
+/** The places whose names the card shows; the other stops are only counted. */
+export function shownStopIds(stops: NamedStop[]): string[] {
+  return [...new Set(stops.flatMap((stop) => (stop.id ? [stop.id] : [])))].slice(0, MAX_SHOWN_STOPS);
 }
 
-function collectRouteStops(trip: Trip, language: string): string[] {
-  const names: string[] = [];
-
-  for (const p of trip.route?.points ?? []) {
-    if (p.name?.trim()) names.push(catalogCleanName(p.name.trim()));
-  }
-  for (const p of trip.routePoints ?? []) {
-    if (p.name?.trim()) {
-      const name = catalogCleanName(p.name.trim(), p.id);
-      if (!names.includes(name)) names.push(name);
-    }
-  }
-  for (const stop of plannedStops(trip)) {
-    const name = stop.placeId
-      ? placeName(stop.placeId, language)
-      : catalogCleanName(stop.name ?? stop.title ?? stop.label);
-    if (name && !names.includes(name)) names.push(name);
+/** One name per place: a place that is visited twice is still one place. */
+function routeStopNames(trip: Trip, stops: NamedStop[], language: string): string[] {
+  const names = new Map<string, string>();
+  for (const { id, name } of stops) {
+    const saved = name?.trim();
+    const label = id ? placeName(id, language, saved) : catalogCleanName(saved);
+    if (label && !names.has(id || label)) names.set(id || label, label);
   }
 
-  if (names.length === 0 && trip.route?.destination?.trim()) {
-    names.push(trip.route.destination.trim());
-  }
-
-  return names;
+  const destination = trip.route?.destination?.trim();
+  return names.size === 0 && destination ? [destination] : [...names.values()];
 }
 
 function resolveTravelDate(value: string | null | undefined): Date | null {
@@ -153,7 +139,7 @@ function formatTravelDates(
 }
 
 function formatDeparture(trip: Trip, t: TripSummaryT, tRoot: TFunction): string {
-  const departure = trip.creationState?.departureLocation;
+  const departure = wizardAnswers(trip)?.departureLocation;
   if (!departure?.label?.trim() && !departure?.city?.trim()) {
     return t("notSpecified");
   }
@@ -172,45 +158,30 @@ function formatDeparture(trip: Trip, t: TripSummaryT, tRoot: TFunction): string 
 }
 
 function formatTransport(trip: Trip, t: TripSummaryT): string {
-  const mode = trip.creationState?.transport?.preferredTransport?.trim();
+  const mode = wizardAnswers(trip)?.transport?.preferredTransport?.trim();
   if (!mode) return t("notSpecified");
   return t(`transportModes.${mode}`, mode);
 }
 
 function formatGoal(trip: Trip, tRoot: TFunction): string {
-  const goal = trip.creationState?.selectedTripGoal?.trim();
-  const customGoal = trip.creationState?.customTripGoal?.trim();
-  if (!goal && !customGoal) return tRoot("tripWorkspace.chat.tripSummary.notSpecified", "Not set yet");
-
-  const preset = goal
-    ? tRoot(`onboarding.tripGoal${goal.charAt(0).toUpperCase() + goal.slice(1)}`, goal)
-    : "";
-  return customGoal ? `${preset}: ${customGoal}` : preset;
+  const goals = tripGoals(trip)
+    .map((goal) => tRoot(`onboarding.tripGoal${goal.charAt(0).toUpperCase() + goal.slice(1)}`, goal))
+    .join(", ");
+  const customGoal = wizardAnswers(trip)?.customTripGoal?.trim();
+  return [goals, customGoal].filter(Boolean).join(": ")
+    || tRoot("tripWorkspace.chat.tripSummary.notSpecified", "Not set yet");
 }
 
-function formatBudget(trip: Trip, t: TripSummaryT): string | null {
-  const cs = trip.creationState;
-  if (cs?.budgetMode === "no-limit") return null;
-  if (cs?.budgetAmount && cs.budgetAmount > 0) {
-    return t("budgetValue", {
-      amount: cs.budgetAmount.toLocaleString(),
-      currency: cs.budgetCurrency ?? "BYN",
-    });
-  }
-  if (trip.totalBudget > 0) {
-    return t("budgetTracked", {
-      amount: trip.totalBudget.toLocaleString(),
-      currency: trip.currency ?? "BYN",
-    });
-  }
-  return null;
+function formatBudget(budget: TripBudget | null, t: TripSummaryT): string | null {
+  if (!budget?.amount) return null;
+  return t("budgetValue", { amount: budget.amount.toLocaleString(), currency: budget.currency });
 }
 
 function formatRouteStops(stops: string[], t: TripSummaryT): string {
   if (stops.length === 0) {
     return t("routeEmpty");
   }
-  if (stops.length <= 4) return stops.join(" → ");
+  if (stops.length <= MAX_SHOWN_STOPS) return stops.join(" → ");
   const head = stops.slice(0, 3).join(" → ");
   return t("routeMore", {
     route: head,
@@ -239,11 +210,12 @@ export function buildTripSummaryCardModel(
   trip: Trip,
   t: TripSummaryT,
   tRoot: TFunction,
-  language: string
+  language: string,
+  current: CurrentTripPlan = {}
 ): TripSummaryCardModel {
-  const stops = collectRouteStops(trip, language);
+  const stops = routeStopNames(trip, current.stops ?? knownTripStops(trip), language);
   const dates = formatTravelDates(trip, t, language);
-  const budget = formatBudget(trip, t);
+  const budget = formatBudget(current.budget === undefined ? tripBudget(trip) : current.budget, t);
 
   const rows: TripSummaryRow[] = [
     {

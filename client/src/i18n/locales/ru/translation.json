@@ -1535,7 +1535,6 @@
         "flexibleDates": "Гибкие даты",
         "duration": "{{days}} дн. · {{nights}} ноч.",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "{{amount}} {{currency}} в учёте",
         "alesyaTitle": "Что можно спросить у Алеси",
         "alesyaHint": "Спросите Алесю о маршруте, расписании, достопримечательностях, местных рекомендациях и логистике поездки.",
         "transportModes": {

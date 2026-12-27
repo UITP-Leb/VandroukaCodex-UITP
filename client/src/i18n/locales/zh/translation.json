@@ -1535,7 +1535,6 @@
         "flexibleDates": "灵活日期",
         "duration": "{{days}} 天 · {{nights}} 晚",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "已记录 {{amount}} {{currency}}",
         "alesyaTitle": "可以向 Alesya 询问",
         "alesyaHint": "可以询问 Alesya 关于路线、日程、景点、本地建议和行程交通的问题。",
         "transportModes": {

@@ -20,6 +20,7 @@ const {
   hashInviteToken,
   inspectGroupInvite,
   recordInviteDelivery,
+  resendGroupInvite,
 } = await import("../src/trips/groupService.js");
 const { authorizeTrip } = await import("../src/trips/access.js");
 const { tripInvites } = await import("../src/trips/mapper.js");
@@ -187,6 +188,9 @@ try {
   for (const again of repeated) assert.deepEqual([again.id, again.token], [link.id, link.token]);
   assert.equal(await reserved(), 2, "a repeated link takes no further place");
   assert.ok(Date.parse(repeated[0]!.expiresAt) > Date.now() + 6 * 24 * 60 * 60 * 1000, "it is valid for its full time again");
+
+  assert.equal((await resendGroupInvite(linkTripId, link.id, ownerId)).token, link.token, "sending it again keeps the shared copies alive");
+  assert.deepEqual([(await inviteLink()).id, await reserved()], [link.id, 2]);
 
   const preview = await inspectGroupInvite(link.token);
   assert.deepEqual([preview.trip.startDate, preview.trip.endDate], ["2027-02-10", "2027-02-14"]);

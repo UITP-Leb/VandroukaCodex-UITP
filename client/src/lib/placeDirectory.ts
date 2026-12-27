@@ -49,7 +49,7 @@ export async function loadPlaceNames(ids: string[]): Promise<void> {
   for (const id of missing) if (!nameOf.has(id)) nameOf.set(id, null);
 }
 
-/** The place's name, or a readable form of the id until its name is loaded. */
-export function placeName(id: string, locale: string): string {
-  return nameOf.get(id)?.(locale) || catalogCleanName(id, id);
+/** The place's name; until it is loaded the saved one or a readable form of the id. */
+export function placeName(id: string, locale: string, savedName?: string): string {
+  return nameOf.get(id)?.(locale) || catalogCleanName(savedName ?? id, id);
 }
