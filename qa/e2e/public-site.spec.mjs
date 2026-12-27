@@ -59,6 +59,27 @@ test("the title of an event is readable on its photo", async ({ page }) => {
   }
 });
 
+test("a long title of an event stays clear of the category and inside the card", async ({ page }) => {
+  test.setTimeout(60_000);
+  await answerCookies(page);
+  const title = "Открытый конкурс молодых исполнителей на духовых и ударных инструментах памяти заслуженного работника культуры Республики Беларусь И. Янковского «Золотая труба»";
+  for (const width of [320, 768, 1024, 1280, 1366]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ["/ru", "/ru/events"]) {
+      await page.goto(path, { waitUntil: "domcontentloaded" });
+      const card = page.locator(".beltrip-event-cards a").first();
+      await expect(card.locator("h3")).toBeAttached();
+      const gap = await card.evaluate((element, text) => {
+        const heading = element.querySelector("h3");
+        heading.textContent = text;
+        const category = element.querySelector("span.rounded-full");
+        return heading.getBoundingClientRect().top - category.getBoundingClientRect().bottom;
+      }, title);
+      expect(gap, `${path} at ${width}px`).toBeGreaterThanOrEqual(0);
+    }
+  }
+});
+
 test("the landing loads one hero video, or none for a visitor who avoids motion", async ({ page }) => {
   await answerCookies(page);
   const videos = [];
