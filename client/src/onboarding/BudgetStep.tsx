@@ -6,7 +6,7 @@ import { Wallet, Infinity, Plane, Hotel, Utensils, Sparkles } from "lucide-react
 import { getOnboardingBudgetSliderBounds } from "@/lib/currencyRates";
 import type { BudgetMode, BudgetCurrency, BudgetAllocation } from "./onboardingTypes";
 import styles from "./BudgetStep.module.scss";
-import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { numberLocale } from "@/i18n/locales";
 
 interface BudgetStepProps {
   budgetMode: BudgetMode;
@@ -22,7 +22,7 @@ interface BudgetStepProps {
 const CURRENCIES: BudgetCurrency[] = ["BYN", "RUB", "USD", "EUR"];
 
 function formatAmount(n: number, currency: BudgetCurrency | undefined, locale: string): string {
-  return n.toLocaleString(BROWSER_LOCALE_TAGS[normalizeAppLocale(locale)], currency ? {
+  return n.toLocaleString(numberLocale(locale), currency ? {
     style: "currency",
     currency,
     maximumFractionDigits: 0,

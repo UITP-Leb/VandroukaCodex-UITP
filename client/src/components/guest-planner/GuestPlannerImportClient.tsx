@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, api } from "@/lib/apiClient";
 import { clearGuestPlannerDrafts, loadGuestImportDraft, type StoredGuestImport } from "@/lib/guestPlanner";
-import { isSupportedLocale, withLocale } from "@/i18n/locales";
+import { isSupportedLocale, numberLocale, withLocale } from "@/i18n/locales";
 import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
 import styles from "./GuestPlannerImportClient.module.scss";
@@ -87,7 +87,7 @@ export function GuestPlannerImportClient() {
         <dl className={styles.facts}>
           <div><dt>{t("guestPlanner.import.dates")}</dt><dd>{draft.summary.startDate} — {draft.summary.endDate}</dd></div>
           <div><dt>{t("guestPlanner.import.travelers")}</dt><dd>{draft.summary.travelers}</dd></div>
-          <div><dt>{t("guestPlanner.import.budget")}</dt><dd>{draft.summary.budget.toLocaleString(locale)} BYN</dd></div>
+          <div><dt>{t("guestPlanner.import.budget")}</dt><dd>{draft.summary.budget.toLocaleString(numberLocale(locale))} BYN</dd></div>
         </dl>
         <div className={styles.places}>
           <strong><MapPinned size={17} />{t("guestPlanner.import.places")}</strong>
