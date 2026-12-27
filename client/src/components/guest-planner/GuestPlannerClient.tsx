@@ -351,9 +351,8 @@ export function GuestPlannerClient() {
 
   const stepLabels = [t("guestPlanner.steps.details"), t("guestPlanner.steps.places"), t("guestPlanner.steps.preview"), t("guestPlanner.steps.transport")];
   const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
-  const durationLabel = preview?.plan.route.durationSeconds != null
-    ? t("guestPlanner.preview.durationValue", guestRouteDuration(preview.plan.route.durationSeconds))
-    : null;
+  const duration = preview?.plan.route.durationSeconds != null ? guestRouteDuration(preview.plan.route.durationSeconds) : null;
+  const durationLabel = duration && t("guestPlanner.preview.durationValue", { hours: duration.hours, minutes: duration.minutes });
   const minStartDate = todayIsoDate();
   const maxEndDate = addDaysIso(form.startDate, 60);
 
