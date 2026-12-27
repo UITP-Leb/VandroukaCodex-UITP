@@ -7,7 +7,8 @@ import { ArrowLeft, CalendarDays, ExternalLink, Mail, MapPin, Phone, Plus, UserR
 import { useTranslation } from "react-i18next";
 import Footer from "../components/Footer";
 import Header from "../components/Header";
-import { allEvents, annualDateIsOpen, annualEventDateNotice } from "../data/eventsData";
+import NotFoundNotice from "../components/NotFoundNotice";
+import { allEvents, annualDateIsOpen, annualEventDateNotice, type AppEvent } from "../data/eventsData";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent } from "@/i18n/eventLocalization";
@@ -33,7 +34,14 @@ const TOASTER_STYLE = {
   "--shadow-md": "0 4px 12px rgba(23, 23, 23, 0.07), 0 2px 4px rgba(23, 23, 23, 0.04)",
 } as CSSProperties;
 
-function EventDetail({ id }: { id: string }) {
+export function EventNotFound() {
+  const { t, i18n } = useTranslation();
+  const locale = normalizeAppLocale(i18n.language);
+  return <NotFoundNotice title={t("event.notFound")} backHref={withLocale("/events", locale)} backLabel={t("event.back")} />;
+}
+
+/** `known` is the CMS event that the server has already read for this address. */
+function EventDetail({ id, known }: { id: string; known: AppEvent | null }) {
   const { t, i18n } = useTranslation();
   const locale = normalizeAppLocale(i18n.language);
   const cmsEvents = useCmsEvents(allEvents);
@@ -51,7 +59,7 @@ function EventDetail({ id }: { id: string }) {
     window.scrollTo(0, 0);
   }, []);
 
-  const sourceEvent = id ? cmsEvents.find((item) => item.id === id) : null;
+  const sourceEvent = cmsEvents.find((item) => item.id === id) ?? known;
   const event = sourceEvent ? localizeEvent(sourceEvent, locale) : null;
   const formattedDate = event ? formatEventDate(event, BROWSER_LOCALE_TAGS[locale]) : "";
   const dateOpen = sourceEvent != null && annualDateIsOpen(sourceEvent, new Date().getFullYear());
@@ -100,13 +108,7 @@ function EventDetail({ id }: { id: string }) {
     }
   };
 
-  if (!event) {
-    return (
-      <div className="bg-white min-h-screen text-black flex items-center justify-center">
-        <h1 className="text-2xl">{t("event.notFound")}</h1>
-      </div>
-    );
-  }
+  if (!event) return <EventNotFound />;
 
   return (
     <div data-beltrip-page="event-detail" className="bg-white min-h-screen text-black font-sans flex flex-col">

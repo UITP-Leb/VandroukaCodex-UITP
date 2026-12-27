@@ -9,7 +9,9 @@ export type CmsRichTextNode = {
   text?: string;
   format?: number | string;
   tag?: string;
+  indent?: number;
   listType?: string;
+  checked?: boolean;
   url?: string;
   fields?: {
     url?: string;

@@ -111,7 +111,7 @@ export const Pages: CollectionConfig = {
             }
             return validateCmsRichTextLinks(value);
           },
-          admin: { description: "До 15 000 символов. Форматирование и иллюстрации сохраняются редактором." },
+          admin: { description: "До 15 000 символов. Форматирование сохраняется на сайте. Иллюстрации добавляйте блоками страницы." },
         },
       ],
     },

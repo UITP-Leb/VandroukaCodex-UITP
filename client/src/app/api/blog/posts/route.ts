@@ -5,8 +5,10 @@ import { getBackendApiUrl } from "@/lib/backendUrl";
 import config from "@payload-config";
 import { isPayloadDatabaseReachable } from "../../cms/payloadDatabase";
 import { normalizeSafeCmsPublicAssetUrl } from "@/lib/cmsUrl";
-import { normalizeAppLocale, isSupportedLocale, type AppLocale } from "@/i18n/locales";
-import { publishedBlogText } from "@/lib/blogCmsLocalization";
+import { normalizeAppLocale } from "@/i18n/locales";
+import { estimateReadingTime, publicBlogPost } from "@/lib/blogPostRows";
+import { contentSlug } from "@/lib/contentSlug";
+import { ARTICLE_LIMITS, isArticleTooLong } from "@/data/blogPosts";
 
 const BACKEND_API_URL = getBackendApiUrl();
 const CATEGORIES = new Set(["routes", "tips", "culture", "nature", "food", "history"]);
@@ -18,7 +20,7 @@ type BackendUser = {
   isGuest?: boolean;
 };
 
-function sanitizeText(value: unknown, max = 8000) {
+function sanitizeText(value: unknown, max: number) {
   return String(value ?? "").trim().slice(0, max);
 }
 
@@ -46,62 +48,6 @@ async function getRegisteredUser(req: NextRequest): Promise<BackendUser | null> 
   return user;
 }
 
-function makeSlug(title: string) {
-  const base = title
-    .toLowerCase()
-    .replace(/ё/g, "е")
-    .replace(/[^a-zа-я0-9]+/gi, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-  return `${base || "post"}-${Date.now().toString(36)}`;
-}
-
-function estimateReadingTime(content: string) {
-  const words = content.trim().split(/\s+/).filter(Boolean).length;
-  return Math.max(2, Math.ceil(words / 180));
-}
-
-type Row = Record<string, unknown>;
-
-function getText(value: unknown) {
-  return typeof value === "string" ? value : "";
-}
-
-function toPost(doc: unknown, locale: AppLocale) {
-  const row = doc && typeof doc === "object" ? (doc as Row) : {};
-
-  const source = {
-    title: getText(row.title),
-    excerpt: getText(row.excerpt),
-    content: getText(row.content),
-    tags: getText(row.tags),
-    author_role: getText(row.author_role),
-  };
-  const sourceLocale = isSupportedLocale(getText(row.source_locale))
-    ? getText(row.source_locale) as AppLocale : "ru";
-  const localized = publishedBlogText(source, sourceLocale, locale, row.translations);
-  if (!localized) return null;
-
-  return {
-    id: String(row.id || ""),
-    slug: getText(row.slug),
-    title: localized.title,
-    excerpt: localized.excerpt,
-    content: localized.content,
-    category: getText(row.category),
-    tags: localized.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
-    author: {
-      name: getText(row.submitted_by_name),
-      avatar: "",
-      role: localized.author_role || "BELTRIP",
-    },
-    publishedAt: getText(row.published_at) || getText(row.created_at),
-    readingTime: Number(row.reading_time || 3),
-    coverImage: normalizeSafeCmsPublicAssetUrl(row.cover_image) ?? "",
-    featured: Boolean(row.featured),
-  };
-}
-
 export async function GET(req: NextRequest) {
   const locale = normalizeAppLocale(req.nextUrl.searchParams.get("locale"));
   try {
@@ -115,7 +61,7 @@ export async function GET(req: NextRequest) {
       sort: "-published_at",
       limit: 100,
     });
-    return NextResponse.json({ posts: result.docs.map((row) => toPost(row, locale)).filter(Boolean) }, {
+    return NextResponse.json({ posts: result.docs.map((row) => publicBlogPost(row, locale)).filter(Boolean) }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
@@ -135,9 +81,9 @@ export async function POST(req: NextRequest) {
     }
 
     const body = (await req.json().catch(() => null)) ?? {};
-    const title = sanitizeText(body.title, 120);
-    const excerpt = sanitizeText(body.excerpt, 240);
-    const content = sanitizeText(body.content, 12000);
+    const title = String(body.title ?? "").trim();
+    const excerpt = String(body.excerpt ?? "").trim();
+    const content = String(body.content ?? "").trim();
     const category = CATEGORIES.has(body.category) ? body.category : "tips";
     const coverImage = sanitizeText(body.coverImage, 600);
     const safeCoverImage = coverImage ? normalizeSafeCmsPublicAssetUrl(coverImage) : null;
@@ -153,6 +99,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (isArticleTooLong({ title, excerpt, content })) {
+      return NextResponse.json(
+        {
+          code: "ARTICLE_TOO_LONG",
+          error: `Заголовок — до ${ARTICLE_LIMITS.title} знаков, описание — до ${ARTICLE_LIMITS.excerpt}, текст — до ${ARTICLE_LIMITS.content}.`,
+        },
+        { status: 400 },
+      );
+    }
+
     if (!(await isPayloadDatabaseReachable())) {
       return NextResponse.json({ error: "Сервис публикаций временно недоступен." }, { status: 503 });
     }
@@ -164,7 +120,7 @@ export async function POST(req: NextRequest) {
       data: {
         status: "pending",
         title,
-        slug: makeSlug(title),
+        slug: `${contentSlug(title) || "post"}-${Date.now().toString(36)}`,
         excerpt,
         content,
         category,

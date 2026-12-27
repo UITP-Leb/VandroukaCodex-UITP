@@ -1,4 +1,30 @@
+import type { BlogPost } from "@/data/blogPosts";
 import type { Article, ArticleContentBlock } from "@/landing/data/articles";
+
+/** Last part of the address of a CMS post in the journal. */
+export function postAddress(post: Pick<BlogPost, "id" | "slug">): string {
+  return post.slug || post.id;
+}
+
+/** A CMS post as an article of the journal. `tag` is the visible name of its category. */
+export function postToArticle(post: BlogPost, tag: string): Article {
+  const content = String(post.content || "")
+    .split(/\n{2,}/)
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .map((text) => text.startsWith("## ")
+      ? { type: "header" as const, text: text.slice(3).trim() }
+      : { type: "paragraph" as const, text });
+
+  return {
+    id: postAddress(post),
+    tag,
+    title: post.title,
+    image: post.coverImage,
+    content: content.length ? content : [{ type: "paragraph", text: post.excerpt }],
+    fromCms: true,
+  };
+}
 
 /** Articles of the CMS come first and replace a bundled article with the same id; the other bundled ones stay. */
 export function mergeArticles(cmsArticles: Article[], bundled: Article[]): Article[] {
