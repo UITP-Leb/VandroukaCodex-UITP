@@ -10,6 +10,7 @@ import sharp from "sharp";
 
 import { importBelarusByCatalog } from "../src/catalog/belarusBy.js";
 import { BELARUS_BY_CATALOG_REGISTRY } from "../src/catalog/belarusByRegistry.js";
+import { V10_LODGING_REGISTRY } from "../src/catalog/lodgingRegistry.js";
 import { stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
 import { pool, query, queryOne } from "../src/db.js";
 import { PRICE_TEXTS } from "./samplePriceTexts.js";
@@ -41,7 +42,8 @@ const sources = (id?: string) => query<Row>(
 /** Runs a script as a release does. The database pool of this process stays open. */
 async function script(name: string, ...args: string[]): Promise<{ code: number | null; output: string }> {
   const child = spawn(process.execPath, ["--import", "./node_modules/tsx/dist/loader.mjs", `scripts/${name}`, ...args], {
-    env: process.env, stdio: ["ignore", "pipe", "pipe"],
+    // A script ends when its last idle connection is closed.
+    env: { ...process.env, DB_POOL_IDLE_TIMEOUT_MS: "100" }, stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += String(chunk); });
@@ -379,6 +381,52 @@ async function incompleteSnapshotIsRefused(): Promise<void> {
   await assert.rejects(readFile(path.join(`${out}.partial`, "places.json")), "nothing is left next to it");
 }
 
+/** A second run of the lodging and key object scripts keeps what an editor has changed or archived. */
+async function repeatedRunsKeepEditorsCards(): Promise<void> {
+  const lodging = () => script("importV10LodgingCatalog.ts", "--apply", "--no-photos");
+  const photos = (ids: string[]) => query(
+    `INSERT INTO location_catalog_photos(catalog_id,webp,width,height,byte_size,content_hash,source_url,attribution,license_code,source_page_url,verified_at,is_approved)
+     SELECT id,'\\x00',1600,900,1,id,'https://example.org/a.webp','QA','CC-BY-4.0','https://example.org/a',now(),true FROM unnest($1::text[]) AS id
+     ON CONFLICT (catalog_id) DO NOTHING`,
+    [ids],
+  );
+  const state = async (id: string) => { const row = await place(id); return [row?.description, row?.content_status, row?.is_active]; };
+  const first = await lodging();
+  assert.equal(first.code, 0, first.output);
+  const [archived, corrected, plain] = V10_LODGING_REGISTRY.map((entry) => entry.id) as [string, string, string];
+  await photos(V10_LODGING_REGISTRY.map((entry) => entry.id));
+  assert.equal((await lodging()).code, 0);
+  assert.equal((await state(plain))[1], "published");
+
+  const signed = "moderated_at=now(),moderated_by=$2";
+  await edit(archived, `content_status='archived',is_active=false,${signed}`, [EDITOR]);
+  await edit(corrected, `description='Текст редактора',working_hours='10:00-12:00',${signed}`, [EDITOR]);
+  await edit(plain, "description='Старый текст'");
+  const again = await lodging();
+  assert.equal(again.code, 0, again.output);
+  assert.match(again.output, new RegExp(`"hiddenByEditor": \\[\\s*"${archived}"\\s*\\]`));
+  assert.deepEqual((await state(archived)).slice(1), ["archived", false]);
+  assert.deepEqual(await state(corrected), ["Текст редактора", "published", true]);
+  assert.equal((await place(corrected))?.working_hours, "10:00-12:00");
+  assert.equal((await place(corrected))?.moderated_by, EDITOR);
+  assert.notEqual((await state(plain))[0], "Старый текст", "a card of the import itself is refreshed");
+
+  const [church, cathedral] = ["kalozha-church-grodno-grodnenskaya-oblast", "saint-sophia-cathedral-polotsk-vitebskaya-oblast"];
+  await edit(church, `content_status='archived',is_active=false,${signed}`, [EDITOR]);
+  await edit(cathedral, `address='Адрес редактора',${signed}`, [EDITOR]);
+  const applied = await script("applyV9KeyCatalogData.ts", "--apply");
+  assert.equal(applied.code, 0, applied.output);
+  await edit(church, "address='Адрес редактора'");
+  await photos([
+    church, cathedral, "dombrovka-lock-augustow-canal-sopotskin", "official-polotsk-transfiguration", "brest-fortress-brest-brestskaya-oblast",
+  ]);
+  const published = await script("publishV9KeyCatalog.ts", "--apply");
+  assert.equal(published.code, 0, published.output);
+  assert.deepEqual((await state(church)).slice(1), ["archived", false]);
+  assert.equal((await place(cathedral))?.address, "Адрес редактора");
+  assert.deepEqual((await state("official-polotsk-transfiguration")).slice(1), ["published", true]);
+}
+
 /** Leaves the catalog as it was found. */
 async function restore(): Promise<void> {
   await query("DELETE FROM admin_audit_log WHERE admin_email=$1", [EDITOR]);
@@ -396,6 +444,7 @@ try {
   for (const scenario of [
     rollbackReturnsTheCatalog, rollbackKeepsOlderSources, reviewStopsTheImport, editorsWorkStays, hiddenCardsStayHidden,
     storedFeesAreCountedAgain, directImportWritesCards, sameNamesStayApart, incompleteSnapshotIsRefused,
+    repeatedRunsKeepEditorsCards,
   ].filter((scenario) => !process.argv[2] || scenario.name === process.argv[2])) {
     await scenario();
     await restore();
