@@ -1,6 +1,7 @@
 param(
-  [string]$AppUrl = "http://127.0.0.1:3000",
-  [string]$BackendUrl = "http://127.0.0.1:4000",
+  # No default address: on the production server the usual ports belong to the live site.
+  [Parameter(Mandatory = $true)][string]$AppUrl,
+  [Parameter(Mandatory = $true)][string]$BackendUrl,
   [int]$Users = 500,
   [int]$WsUsers = 0,
   [string]$AuthUsersFile = "",

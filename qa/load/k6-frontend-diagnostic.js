@@ -1,8 +1,9 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
+import { assertAnswers, assertTestServer, targetUrl } from './target.js';
 
-const APP = (__ENV.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+const APP = targetUrl('APP_URL', __ENV.APP_URL);
 const USERS = Math.max(1, Number(__ENV.USERS || 500));
 
 const failures = new Rate('frontend_diag_failures');
@@ -59,15 +60,9 @@ function pick() {
 }
 
 export function setup() {
-  for (const ep of endpoints) {
-    const res = http.get(`${APP}${ep.path}`, {
-      timeout: '10s',
-      tags: { endpoint: ep.name, phase: 'preflight' },
-    });
-    if (res.status < 200 || res.status >= 400) {
-      throw new Error(`Preflight failed for ${ep.name}: HTTP ${res.status}`);
-    }
-  }
+  const get = (url) => http.get(url, { timeout: '10s', tags: { phase: 'preflight' } });
+  assertTestServer(`${APP}/remote-api/health`, get(`${APP}/remote-api/health`), __ENV.QA_LOAD_ALLOW_PROD);
+  for (const ep of endpoints) assertAnswers(`${APP}${ep.path}`, get(`${APP}${ep.path}`));
 }
 
 export default function () {

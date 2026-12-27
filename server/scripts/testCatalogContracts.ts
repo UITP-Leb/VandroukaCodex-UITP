@@ -21,10 +21,12 @@ import { ATTRACTIONS_BATCH_02 } from "../src/seeds/attractionsBatch02.js";
 import { ATTRACTIONS_BATCH_03_NATURE } from "../src/seeds/attractionsBatch03Nature.js";
 import { ATTRACTIONS_BATCH_04_NATURE } from "../src/seeds/attractionsBatch04Nature.js";
 import { ATTRACTIONS_BATCH_05_2_NATURE } from "../src/seeds/attractionsBatch05_2Nature.js";
+import { BELARUS_BY_CATALOG_REGISTRY } from "../src/catalog/belarusByRegistry.js";
 
 // The indexer module needs a connection string to load; nothing here connects.
 process.env.DATABASE_URL ??= "postgresql://localhost/unused";
 const { locationToChunk } = await import("../src/rag/indexer.js");
+const { isConfidentPhotoCandidate, photoTitleNamesPlace } = await import("../src/catalog/photoIdentity.js");
 const { estimatedDurationMinutes } = await import("../src/seeds/locationCatalog.js");
 
 const categories = new Map<string, string>([
@@ -218,6 +220,44 @@ assert.ok(answers("I want to see castles", "Mir Castle"));
 assert.ok(!answers("Хочу увидеть зоопарк", "Мирский замок"));
 assert.deepEqual(wishWordPatterns("хочу поехать"), []);
 assert.ok(wishWordPatterns("a.*(b|c)[ (((замок)))").every((word) => new RegExp(word.replace("\\m", ""), "u")));
+
+// A photo is approved without a person only when its title names this very place.
+const photoPlace = (name: string, city: string, ...aliases: string[]) => ({ name, city, aliases });
+const artMuseum = photoPlace("Национальный художественный музей", "Минск");
+const sophia = photoPlace("Софийский собор в Полоцке", "Полоцк", "Saint Sophia Cathedral Polotsk");
+const mir = photoPlace("Мирский замок", "Мир", "Mir Castle Complex");
+const struve = photoPlace("Геодезический пункт Дуги Струве «Тупишки»", "Тупишки");
+for (const [place, title, expected] of [
+  [artMuseum, "Национальный художественный музей Республики Беларусь.jpg", true],
+  [artMuseum, "Национальный исторический музей Республики Беларусь.jpg", false],
+  [artMuseum, "Портрет Тышкевича. Национальный художественный музей Республики Беларусь.jpg", false],
+  [sophia, "Saint Sophia Cathedral in Polotsk.jpg", true],
+  [sophia, "Saint Sophia Cathedral in Kyiv.jpg", false],
+  [sophia, "Полоцк. Спасо-Преображенская церковь.jpg", false],
+  [mir, "Вид на Мирский замок 2019.jpg", true],
+  [mir, "Лидский замок.jpg", false],
+  [struve, "Дуга Струве, Тупишки.jpg", true],
+  [struve, "Тупишки церковь.jpg", false],
+] as const) assert.equal(photoTitleNamesPlace(place, title), expected, `${place.name} <- ${title}`);
+for (const entry of BELARUS_BY_CATALOG_REGISTRY) {
+  const place = { name: entry.name, city: entry.city ?? null, aliases: entry.aliases };
+  for (const other of BELARUS_BY_CATALOG_REGISTRY) {
+    if (other === entry) continue;
+    for (const title of [other.name, ...other.aliases].flatMap((label) => [label, `${label}, ${other.city ?? "Беларусь"}`])) {
+      assert.equal(photoTitleNamesPlace(place, title), false, `${entry.key} <- "${title}" of ${other.key}`);
+    }
+  }
+}
+// The size counts after the picture is made as narrow as the stored copy.
+const wideShot = (width: number, height: number) => isConfidentPhotoCandidate(mir, {
+  catalogId: "mir", provider: "wikimedia", providerAssetId: "File:Mir.jpg", title: "Мирский замок.jpg",
+  sourcePageUrl: "https://commons.wikimedia.org/wiki/File:Mir.jpg", imageUrl: "https://upload.wikimedia.org/mir.jpg",
+  previewUrl: null, author: "Photographer", authorUrl: null, licenseCode: "CC BY-SA 4.0", licenseUrl: null,
+  attribution: "Photographer", width, height, score: 7, rightsVerified: true,
+});
+assert.equal(wideShot(2400, 1350), true);
+assert.equal(wideShot(3000, 1200), false, "a panorama becomes lower than the release gate allows");
+assert.equal(wideShot(1200, 900), false);
 
 const photoImporter = readFileSync(resolve("src/catalog/photos.ts"), "utf8");
 assert.match(photoImporter, /hostname: resolved\.address/, "photo downloads must connect to the validated DNS address");

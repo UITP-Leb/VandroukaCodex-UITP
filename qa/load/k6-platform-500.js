@@ -2,9 +2,11 @@ import http from 'k6/http';
 import ws from 'k6/ws';
 import { check, group, sleep } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
+import { assertAnswers, assertTestServer, socketUrl, targetUrl } from './target.js';
 
-const APP = (__ENV.APP_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
-const BACKEND = (__ENV.BACKEND_URL || 'http://127.0.0.1:4000').replace(/\/$/, '');
+const APP = targetUrl('APP_URL', __ENV.APP_URL);
+const BACKEND = targetUrl('BACKEND_URL', __ENV.BACKEND_URL);
+const WS_URL = socketUrl(__ENV.WS_URL, BACKEND);
 function positiveInt(raw, fallback) {
   const value = Number(raw);
   return Number.isInteger(value) && value > 0 ? value : fallback;
@@ -100,11 +102,12 @@ export const options = {
 };
 
 const frontendPaths = ['/', '/catalog', '/events', '/about', '/privacy', '/terms'];
-const publicApiPaths = [
-  '/api/health',
-  '/api/cms/site-content?locale=ru',
-  '/api/cms/events',
-  '/api/locations/catalog?limit=24',
+// The CMS lives in the Next.js application, the rest of the public API in Express.
+const publicApis = [
+  { base: BACKEND, path: '/api/health' },
+  { base: APP, path: '/api/cms/site-content?locale=ru' },
+  { base: APP, path: '/api/cms/events' },
+  { base: BACKEND, path: '/api/locations/catalog?limit=24' },
 ];
 
 function randomItem(values) {
@@ -128,11 +131,12 @@ function record(res, trend, label) {
 }
 
 export function setup() {
-  const app = http.get(`${APP}/`, { timeout: '10s', tags: { kind: 'preflight' } });
-  const api = http.get(`${BACKEND}/api/health`, { timeout: '10s', tags: { kind: 'preflight' } });
-  if (app.status >= 500 || api.status >= 500 || api.status === 0) {
-    throw new Error(`Preflight failed: app=${app.status} backend=${api.status}`);
+  const get = (url) => http.get(url, { timeout: '10s', tags: { kind: 'preflight' } });
+  for (const url of [`${APP}/remote-api/health`, `${BACKEND}/api/health`]) {
+    assertTestServer(url, get(url), __ENV.QA_LOAD_ALLOW_PROD);
   }
+  for (const path of frontendPaths) assertAnswers(`${APP}${path}`, get(`${APP}${path}`));
+  for (const { base, path } of publicApis) assertAnswers(`${base}${path}`, get(`${base}${path}`));
   if (WS_USERS > 0 && !authUsers.some((u) => u && u.accessToken && u.tripId)) {
     throw new Error('WS_USERS > 0 requires AUTH_USERS_FILE entries with accessToken and tripId');
   }
@@ -148,8 +152,8 @@ export function httpUser() {
     });
     record(page, frontendLatency, `frontend:${pagePath}`);
 
-    const apiPath = randomItem(publicApiPaths);
-    const apiRes = http.get(`${BACKEND}${apiPath}`, {
+    const { base: apiBase, path: apiPath } = randomItem(publicApis);
+    const apiRes = http.get(`${apiBase}${apiPath}`, {
       timeout: '10s',
       tags: { kind: 'public-api', endpoint: apiPath.split('?')[0] },
     });
@@ -176,11 +180,6 @@ export function httpUser() {
   sleep(0.8 + Math.random() * 2.2);
 }
 
-function wsBase() {
-  if (__ENV.WS_URL) return __ENV.WS_URL.replace(/\/$/, '');
-  return BACKEND.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:') + '/ws';
-}
-
 export function wsUser() {
   const authUser = userForVu();
   if (!authUser?.accessToken || !authUser?.tripId) {
@@ -189,7 +188,7 @@ export function wsUser() {
     return;
   }
 
-  const url = `${wsBase()}?token=${encodeURIComponent(authUser.accessToken)}&tripId=${encodeURIComponent(authUser.tripId)}`;
+  const url = `${WS_URL}?token=${encodeURIComponent(authUser.accessToken)}&tripId=${encodeURIComponent(authUser.tripId)}`;
   const started = Date.now();
   const response = ws.connect(url, { tags: { kind: 'websocket' } }, (socket) => {
     let opened = false;
