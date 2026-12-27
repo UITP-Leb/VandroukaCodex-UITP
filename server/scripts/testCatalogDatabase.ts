@@ -162,7 +162,9 @@ async function contentCorrections(): Promise<void> {
     await addPlace(run, "strusto-lake-braslav-vitebskaya-oblast", { lat: 55.6625, lng: 27.034444 });
     await addPlace(run, "mount-mayak-braslav-vitebskaya-oblast", { lat: 55.71, lng: 27.05 });
     await addPlace(run, "event-2024-001-qa", { city: "г.п. Мир, замок", region: "г.п. Мир, замок", theme_tags: ["calendar-event"] });
-    await addPlace(run, "qa-fix-estate", { name: "Агроэкоусадьба", name_ru: "Агроэкоусадьба", city: "Нарочь" });
+    await addPlace(run, "qa-fix-estate", {
+      name: "Агроэкоусадьба", name_ru: "Агроэкоусадьба", name_be: "Аграэкасядзіба", name_en: "Rural Guest Estate", name_zh: "乡村生态民宿", city: "Нарочь",
+    });
     await addPlace(run, kept, { name: "Костёл Святой Анны", lat: 55.2262, lng: 27.4668, theme_tags: ["church"] });
     await addPlace(run, "official-mosar-st-anne", { name: "Костёл в Мосаре", lat: 55.2263, lng: 27.4669, theme_tags: ["top"], photo_approved: true, photo_attribution: "QA" });
     await run(
@@ -187,7 +189,26 @@ async function contentCorrections(): Promise<void> {
     assert.equal(Number((await place("mount-mayak-braslav-vitebskaya-oblast")).lat), 55.71, "a point set by an editor stays");
     const event = await place("event-2024-001-qa");
     assert.deepEqual([event.city, event.region, event.address], ["Мир", "Гродненская область", "г.п. Мир, замок"]);
-    assert.equal((await place("qa-fix-estate")).name_ru, "Агроэкоусадьба, Нарочь");
+    const estate = await place("qa-fix-estate");
+    assert.deepEqual(
+      [estate.name_ru, estate.name_be, estate.name_en, estate.name_zh],
+      ["Агроэкоусадьба, Нарочь", "Аграэкасядзіба, Нарач", "Rural Guest Estate, Narach", "乡村生态民宿（纳罗奇）"],
+    );
+
+    const otherRegions = await run(
+      `SELECT place.id FROM legacy_attractions place
+       JOIN (VALUES
+         ('Брестская область', 'Брэсцкая вобласць', 'Brest Region', '布列斯特州'),
+         ('Витебская область', 'Віцебская вобласць', 'Vitebsk Region', '维捷布斯克州'),
+         ('Гомельская область', 'Гомельская вобласць', 'Gomel Region', '戈梅利州'),
+         ('Гродненская область', 'Гродзенская вобласць', 'Grodno Region', '格罗德诺州'),
+         ('Минская область', 'Мінская вобласць', 'Minsk Region', '明斯克州'),
+         ('Могилёвская область', 'Магілёўская вобласць', 'Mogilev Region', '莫吉廖夫州')
+       ) AS label(ru, be, en, zh) ON label.ru = place.region
+       WHERE strpos(place.descriptions->>'ru', label.ru) = 0 OR strpos(place.descriptions->>'be', label.be) = 0
+          OR strpos(place.descriptions->>'en', label.en) = 0 OR strpos(place.descriptions->>'zh', label.zh) = 0`,
+    );
+    assert.deepEqual(otherRegions.rows, [], "a place of the first planner names its own region in every language");
 
     const survivor = await place(kept);
     const archived = await place("official-mosar-st-anne");

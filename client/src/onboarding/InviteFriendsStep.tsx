@@ -60,7 +60,7 @@ export function InviteFriendsStep({
         name: friend.name,
         email: friend.email,
         username: friend.email,
-        avatar: friend.avatar,
+        avatar: friend.avatar ?? undefined,
         presence: friend.online ? "online" : friend.away ? "offline" : undefined,
       })),
     [friends],

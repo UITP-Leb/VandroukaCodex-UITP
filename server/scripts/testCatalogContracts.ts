@@ -180,7 +180,7 @@ for (const place of TOP_BELARUS_ATTRACTIONS) {
   const translated = ATTRACTION_TRANSLATIONS[place.id];
   for (const text of [place.name, place.description, ...Object.values(translated ?? {})]) {
     assert.ok(text.trim(), `${place.id}: empty text`);
-    assert.doesNotMatch(text, /&[a-z]+;|visitor|event-|(Область|Вобласць):|地区：/i, `${place.id}: working notes in a public text`);
+    assert.doesNotMatch(text, /&[a-z]+;|visitor|event-|(Область|Вобласць):|地区：|каталогу |паводле каталога|目录/i, `${place.id}: working notes in a public text`);
   }
   if (translated) {
     assert.notEqual(translated.descriptionBe, place.description, `${place.id}: Belarusian text`);

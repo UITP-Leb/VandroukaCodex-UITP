@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, Clock3, LockKeyhole, MapPin, Route } from "lucide-react";
+import { CalendarDays, Clock3, LockKeyhole, MapPin, Route, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { api } from "@/lib/apiClient";
+import { Button } from "@/components/ui";
+import { ApiError, api } from "@/lib/apiClient";
 import styles from "./SharedTripView.module.scss";
 
 type SharedStop = {
@@ -59,6 +60,7 @@ export function SharedTripView({ token }: { token: string }) {
   const [data, setData] = useState<SharedTripPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -68,14 +70,15 @@ export function SharedTripView({ token }: { token: string }) {
       .then((payload) => {
         if (alive) setData(payload);
       })
-      .catch(() => {
-        if (alive) setMissing(true);
+      .catch((error) => {
+        // Any other failure says nothing about the link: it may still work.
+        if (alive) setMissing(error instanceof ApiError && (error.status === 404 || error.status === 410));
       })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => { alive = false; };
-  }, [token]);
+  }, [token, attempt]);
 
   const groupedStops = useMemo(() => {
     const groups = new Map<number, SharedStop[]>();
@@ -88,6 +91,16 @@ export function SharedTripView({ token }: { token: string }) {
   }, [data]);
 
   if (loading) return <div className={styles.state}>{t("sharedTrip.loading")}</div>;
+  if (!data && !missing) {
+    return (
+      <div className={styles.state} role="alert">
+        <TriangleAlert size={28} />
+        <h1>{t("tripWorkspace.route.loadError")}</h1>
+        <p>{t("tripWorkspace.unavailable.failedText")}</p>
+        <Button variant="primary" onClick={() => setAttempt((value) => value + 1)}>{t("common.retry")}</Button>
+      </div>
+    );
+  }
   if (missing || !data) {
     return (
       <div className={styles.state}>

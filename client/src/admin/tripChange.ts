@@ -35,6 +35,7 @@ export function changedTripFields(form: TripChange, stored: StoredTripFields): T
 const REFUSALS: Record<string, string> = {
   TRIP_NOT_FOUND: "Поездка не найдена",
   TRIP_DATE_INVALID: "Укажите обе даты поездки. Дата окончания не может быть раньше даты начала.",
+  TRIP_TOO_LONG: "Поездка не может длиться больше года.",
   TRIP_DATES_ROUTE_CONFLICT: "В маршруте есть остановки за пределами новых дат. Сначала их нужно перенести на другие дни.",
   TRIP_DATES_CALENDAR_CONFLICT: "В календаре поездки есть события за пределами новых дат. Сначала их нужно перенести.",
   WORKSPACE_MODE_GROUP_REQUIRED: "В поездке несколько участников. Личной она может стать, только когда останется один.",

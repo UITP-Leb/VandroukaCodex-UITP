@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { ensureTripOnServer } from "../src/lib/ensureTripWorkspaceTrip";
 import { initTokens } from "../src/lib/apiClient";
+import { holdTripConnection } from "../src/lib/tripRealtime";
 import { useAuthStore } from "../src/store/authStore";
 import { useSubscriptionStore } from "../src/store/subscriptionStore";
 import { useTripsStore } from "../src/store/tripsStore";
@@ -36,6 +37,7 @@ useAuthStore.setState({
   isAuthenticated: true, isGuest: false, isHydrated: true,
 } as Partial<ReturnType<typeof useAuthStore.getState>>);
 const store = () => useTripsStore.getState();
+const unreadIn = (tripId: string) => store().selectTripUnreadCount(tripId, OWNER);
 const ids = () => store().trips.map(({ id }) => id).sort();
 
 // Loading the list hides an old empty shell and deletes nothing.
@@ -91,6 +93,52 @@ answers = {
 requests = [];
 await store().fetchGroupMessages("other");
 assert.deepEqual(requests.sort(), Object.keys(answers).sort());
+
+// Preferences count as saved only after the server has taken them, and they come back with the trip.
+{
+  const filled = { dietaryRestrictions: "no nuts", activityLevel: "low" as const, bringing: "", notes: "" };
+  const request = `PATCH /trips/other/members/${OWNER}/preferences`;
+  const preferences = () => store().getTripById("other")?.members[0]?.preferences;
+  answers = {};
+  await assert.rejects(store().updateMemberPreferences("other", OWNER, filled));
+  assert.equal(preferences(), undefined);
+  answers = { [request]: { preferences: filled } };
+  await store().updateMemberPreferences("other", OWNER, filled);
+  assert.deepEqual(preferences(), filled);
+  const [member] = apiTrip("other", completed).members;
+  answers = { "GET /trips/other": apiTrip("other", completed, { members: [{ ...member, preferences: { bringing: "a tent" } }] }) };
+  await store().syncTrip("other");
+  assert.deepEqual(preferences(), { dietaryRestrictions: "", activityLevel: "medium", bringing: "a tent", notes: "" });
+  answers = { "GET /trips/other": apiTrip("other", completed, { members: [{ ...member, preferences: {} }] }) };
+  await store().syncTrip("other");
+  assert.equal(preferences(), undefined);
+}
+
+// Unread messages: the server counts them while the chat is closed, an open chat counts its own list.
+{
+  const read = "GET /trips/other/messages/read";
+  answers = { [read]: { last_read_message_id: null, unread_count: 3 } };
+  await store().refreshChatUnread("other");
+  assert.equal(unreadIn("other"), 3);
+  // A trip loaded again keeps the number.
+  answers = { ...answers, "GET /trips/other": apiTrip("other", completed) };
+  await store().syncTrip("other");
+  assert.equal(unreadIn("other"), 3);
+
+  const closeChat = holdTripConnection("other");
+  const message = { id: "00000000-0000-4000-8000-000000000001", user_id: "friend", text: "hi", created_at: twoHoursAgo };
+  answers = { "GET /trips/other/messages": { items: [message], next_cursor: null }, [read]: { last_read_message_id: null, unread_count: 1 } };
+  await store().fetchGroupMessages("other");
+  assert.equal(unreadIn("other"), 1);
+  // An answer that arrives when the chat is open again is not needed any more.
+  answers = { [read]: { last_read_message_id: null, unread_count: 9 } };
+  await store().refreshChatUnread("other");
+  assert.equal(unreadIn("other"), 1);
+  answers = { "POST /trips/other/messages/read": {} };
+  await store().markChatRead("other", message.id);
+  assert.equal(unreadIn("other"), 0);
+  closeChat();
+}
 
 // The plan is unknown until the server answers.
 assert.equal(useSubscriptionStore.getState().isLoaded, false);
