@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, type AuthedRequest } from "../auth/middleware.js";
-import { query, queryOne } from "../db.js";
+import { query, queryOne, runInTransaction } from "../db.js";
 import { normalizePublicMessageLocale, type PublicMessageLocale } from "../lib/publicMessageCopy.js";
 import { buildReminderCopy } from "./tripReminders.js";
 
@@ -42,9 +42,11 @@ const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+const MAX_CENTER_MARKS = 500;
+
 const notificationCenterStateSchema = z.object({
-  readIds: z.array(z.string().min(1).max(300)).max(500).default([]),
-  deletedIds: z.array(z.string().min(1).max(300)).max(500).default([]),
+  readIds: z.array(z.string().min(1).max(300)).max(MAX_CENTER_MARKS).default([]),
+  deletedIds: z.array(z.string().min(1).max(300)).max(MAX_CENTER_MARKS).default([]),
 });
 
 type NotificationCenterState = z.infer<typeof notificationCenterStateSchema>;
@@ -53,9 +55,15 @@ function normalizeCenterState(value: unknown): NotificationCenterState {
   const parsed = notificationCenterStateSchema.safeParse(value);
   if (!parsed.success) return { readIds: [], deletedIds: [] };
   return {
-    readIds: [...new Set(parsed.data.readIds)].slice(-500),
-    deletedIds: [...new Set(parsed.data.deletedIds)].slice(-500),
+    readIds: [...new Set(parsed.data.readIds)].slice(-MAX_CENTER_MARKS),
+    deletedIds: [...new Set(parsed.data.deletedIds)].slice(-MAX_CENTER_MARKS),
   };
+}
+
+/** The marks sent last are kept the longest. */
+function addMarks(saved: string[], sent: string[]): string[] {
+  const fresh = new Set(sent);
+  return [...saved.filter((id) => !fresh.has(id)), ...fresh].slice(-MAX_CENTER_MARKS);
 }
 
 function mapNotification(row: {
@@ -184,21 +192,33 @@ notificationsRouter.get("/state", async (req: AuthedRequest, res) => {
 notificationsRouter.put("/state", async (req: AuthedRequest, res) => {
   const parsed = notificationCenterStateSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Invalid notification state" });
-  const state = normalizeCenterState(parsed.data);
-  const row = await queryOne<{ id: string }>(
-    `UPDATE users
-     SET notifications_json = jsonb_set(
-           COALESCE(notifications_json, '{}'::jsonb),
-           '{_centerState}',
-           $2::jsonb,
-           true
-         ),
-         updated_at = now()
-     WHERE id = $1
-     RETURNING id`,
-    [req.user!.sub, JSON.stringify(state)],
-  );
-  if (!row) return res.status(404).json({ error: "User not found" });
+  // A device sends what it knows, so its marks are added to those of the other devices.
+  const state = await runInTransaction(async (client) => {
+    const saved = await client.query<{ state: unknown }>(
+      `SELECT notifications_json -> '_centerState' AS state FROM users WHERE id = $1 FOR NO KEY UPDATE`,
+      [req.user!.sub],
+    );
+    if (!saved.rows[0]) return null;
+    const current = normalizeCenterState(saved.rows[0].state);
+    const merged: NotificationCenterState = {
+      readIds: addMarks(current.readIds, parsed.data.readIds),
+      deletedIds: addMarks(current.deletedIds, parsed.data.deletedIds),
+    };
+    await client.query(
+      `UPDATE users
+       SET notifications_json = jsonb_set(
+             COALESCE(notifications_json, '{}'::jsonb),
+             '{_centerState}',
+             $2::jsonb,
+             true
+           ),
+           updated_at = now()
+       WHERE id = $1`,
+      [req.user!.sub, JSON.stringify(merged)],
+    );
+    return merged;
+  });
+  if (!state) return res.status(404).json({ error: "User not found" });
   res.json(state);
 });
 

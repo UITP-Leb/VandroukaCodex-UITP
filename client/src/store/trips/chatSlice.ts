@@ -1,5 +1,6 @@
 /** Messages of the group chat and what the visitor has read. */
 import { ApiError, api, getAccessToken, tryRefreshTokens } from "../../lib/apiClient";
+import { hasChatConnection } from "../../lib/tripRealtime";
 import { countUnreadMessages } from "../../lib/tripUnread";
 import type { TripBillingAccess } from "../../types/billing";
 import { getFeatureAccess } from "../../types/subscription";
@@ -36,11 +37,24 @@ async function readHistory(tripId: string, shown: GroupMessage[]) {
   return { messages, cursor };
 }
 
+/**
+ * The chat belongs to the paid plan: without it the server only refuses the request.
+ * An earlier refusal is asked again, the plan may have been paid since.
+ */
+async function isChatRefused(tripId: string): Promise<boolean> {
+  const billing = useSubscriptionStore.getState();
+  const isOpen = (access?: TripBillingAccess | null) => Boolean(access && getFeatureAccess(access.tier).canAccessGroupChat);
+  if (isOpen(billing.tripAccess[tripId])) return false;
+  const access = await billing.loadTripAccess(tripId).catch(() => null);
+  return Boolean(access) && !isOpen(access);
+}
+
 export const createChatSlice: TripsSlice<
   | "fetchGroupMessages"
   | "loadMoreGroupMessages"
   | "prependGroupMessages"
   | "markChatRead"
+  | "refreshChatUnread"
   | "removeGroupMessage"
   | "addGroupMessage"
   | "updateGroupMessage"
@@ -56,14 +70,7 @@ export const createChatSlice: TripsSlice<
     if (!getAccessToken()) {
       try { await tryRefreshTokens(); } catch { /* ignore — основной api.get сам попытается */ }
     }
-    // The chat belongs to the paid plan: without it the server only refuses the request.
-    // An earlier refusal is asked again, the plan may have been paid since.
-    const billing = useSubscriptionStore.getState();
-    const isOpen = (access?: TripBillingAccess | null) => Boolean(access && getFeatureAccess(access.tier).canAccessGroupChat);
-    if (!isOpen(billing.tripAccess[tripId])) {
-      const access = await billing.loadTripAccess(tripId).catch(() => null);
-      if (access && !isOpen(access)) return true;
-    }
+    if (await isChatRefused(tripId)) return true;
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId ? { ...t, groupMessagesLoading: t.chatNextCursor === undefined } : t
@@ -92,6 +99,7 @@ export const createChatSlice: TripsSlice<
             ...t,
             ...applyLatestPage(t, page, history.cursor, known),
             lastReadMessageId: readRes.last_read_message_id ?? t.lastReadMessageId,
+            chatUnread: undefined,
           };
         }),
       }));
@@ -149,7 +157,7 @@ export const createChatSlice: TripsSlice<
     if (get().trips.find((t) => t.id === tripId)?.lastReadMessageId === lastReadMessageId) return;
     set((state) => ({
       trips: state.trips.map((t) =>
-        t.id === tripId ? { ...t, lastReadMessageId } : t
+        t.id === tripId ? { ...t, lastReadMessageId, chatUnread: undefined } : t
       ),
     }));
     if (isGuest) return;
@@ -159,6 +167,21 @@ export const createChatSlice: TripsSlice<
       });
     } catch (err) {
       console.error("[trips] markChatRead error:", err);
+    }
+    // The chat was closed meanwhile, and the messages were counted before this mark arrived.
+    if (get().trips.find((t) => t.id === tripId)?.chatUnread) await get().refreshChatUnread(tripId);
+  },
+
+  refreshChatUnread: async (tripId) => {
+    if (getIsGuest() || (await isChatRefused(tripId))) return;
+    try {
+      const { unread_count: chatUnread } = await api.get<{ unread_count?: number }>(`/trips/${tripId}/messages/read`);
+      if (hasChatConnection(tripId)) return;
+      set((state) => ({
+        trips: state.trips.map((t) => (t.id === tripId ? { ...t, chatUnread } : t)),
+      }));
+    } catch (err) {
+      console.warn("[trips] unread messages were not counted:", err);
     }
   },
 
@@ -211,6 +234,6 @@ export const createChatSlice: TripsSlice<
   selectTripUnreadCount: (tripId, userId) => {
     const trip = get().trips.find((t) => t.id === tripId);
     if (!trip) return 0;
-    return countUnreadMessages(trip.groupMessages, trip.lastReadMessageId, userId);
+    return trip.chatUnread ?? countUnreadMessages(trip.groupMessages, trip.lastReadMessageId, userId);
   },
 });

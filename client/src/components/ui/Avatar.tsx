@@ -5,7 +5,7 @@ import styles from "./Avatar.module.scss";
 export type AvatarSize = "xs" | "sm" | "md" | "lg" | "xl";
 
 export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
-  src?: string;
+  src?: string | null;
   name?: string;
   alt?: string;
   size?: AvatarSize;
@@ -49,7 +49,7 @@ export function Avatar({
       {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={src}
+          src={src ?? undefined}
           alt=""
           aria-hidden
           loading="lazy"

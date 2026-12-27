@@ -308,6 +308,7 @@ export function GroupContextPanel({
           <div className={styles.section}>
             <div className={cn(styles.embeddedManagement, styles.groupSection)}>
               <GroupManagement
+                key={trip.id}
                 groupId={trip.id}
                 groupName={trip.name}
                 layout="embedded"

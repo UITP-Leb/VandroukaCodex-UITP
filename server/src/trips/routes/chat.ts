@@ -167,9 +167,20 @@ chatRouter.get("/read", async (req: AuthedRequest, res) => {
      WHERE trip_id = $1 AND user_id = $2`,
     [tripId, req.user!.sub]
   );
+  // The same messages that the browser counts in an open chat (`countUnreadMessages`).
+  const unread = await queryOne<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM messages m
+     LEFT JOIN messages seen ON seen.trip_id = m.trip_id AND seen.id::text = $3::text
+     WHERE m.trip_id = $1 AND m.is_deleted = false AND m.type <> 'system'
+       AND m.user_id::text IS DISTINCT FROM $2::text
+       AND (seen.id IS NULL OR (m.created_at, m.id) > (seen.created_at, seen.id))`,
+    [tripId, req.user!.sub, row?.last_read_message_id ?? null]
+  );
   res.json({
     last_read_message_id: row?.last_read_message_id ?? null,
     last_read_at: row?.last_read_at ?? null,
+    unread_count: unread?.count ?? 0,
   });
 });
 

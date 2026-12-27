@@ -131,6 +131,7 @@ await saveOwnChoice(annasChoice(selection(["m-anna"], 2)), false);
 assert.deepEqual(place?.assignedMembershipIds, ["m-boris"]);
 
 // ── Live events ──
+assert.deepEqual(sectionsChangedBy({ type: "booking_updated" }), ["bookings"]);
 assert.deepEqual(sectionsChangedBy({ type: "route_updated" }), ["route", "calendar"]);
 assert.ok(sectionsChangedBy({ type: "activity_selections_updated" }).includes("locations"));
 assert.ok(sectionsChangedBy({ type: RECONNECTED }).includes("route"));

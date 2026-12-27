@@ -52,6 +52,7 @@ const SECTIONS_BY_EVENT: Record<string, TripSection[]> = {
   route_updated: ["route", "calendar"],
   calendar_updated: ["calendar"],
   budget_updated: ["budget", "bookings"],
+  booking_updated: ["bookings"],
   activity_selections_updated: ["locations", "route", "calendar", "budget"],
   participant_transport_updated: ["participant-transport", "budget"],
   member_joined: ["budget", "participant-transport"],
@@ -77,6 +78,13 @@ const TRIP_CARD_EVENTS = new Set([
 /** Name, dates, members, invitations: they belong to the trip itself. */
 export function changesTripCard(event: TripLiveEvent): boolean {
   return TRIP_CARD_EVENTS.has(event.type);
+}
+
+const UNREAD_EVENTS = new Set([RECONNECTED, "new_message", "message_deleted"]);
+
+/** The number of unread messages may be another one now. */
+export function changesUnreadMessages(event: TripLiveEvent): boolean {
+  return UNREAD_EVENTS.has(event.type);
 }
 
 /** The trip was deleted or this person is no longer in it. */

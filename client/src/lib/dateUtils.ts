@@ -35,6 +35,16 @@ export function toDateInputValue(value?: string | Date | null): string {
   return dateOnly?.[1] ?? "";
 }
 
+/** Trip dates change only together: neither may be left empty, also when both were cleared. */
+export function needsBothDates(
+  saved: { startDate?: string; endDate?: string },
+  start: string,
+  end: string,
+): boolean {
+  const changed = start !== toDateInputValue(saved.startDate) || end !== toDateInputValue(saved.endDate);
+  return changed && !(start && end);
+}
+
 export function formatDisplayDate(value?: string | null, locale?: string): string | null {
   const dateValue = toDateInputValue(value);
   if (!dateValue) return null;
