@@ -942,6 +942,9 @@
 }
 
 .newsCard {
+  // A button centers its content: in a row of cards the photo of a shorter one would hang below the edge.
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border-radius: 18px;
   background: var(--c-plum-surface);
