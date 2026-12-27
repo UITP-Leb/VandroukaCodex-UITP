@@ -20,6 +20,8 @@ export function inviteErrorText(error: unknown, t: TFunction): string {
     withoutPlace && `${t("tripWorkspace.group.groupFull")}: ${withoutPlace}`,
   ].filter(Boolean);
   if (parts.length > 0) return parts.join(" ");
+  // The limit of letters: only the server knows that a repeat will not help now.
+  if (error instanceof ApiError && error.status === 429) return error.message;
   const isFull = error instanceof ApiError && error.body?.code === "GROUP_FULL";
   return t(isFull ? "tripWorkspace.group.groupFull" : "tripWorkspace.group.inviteError");
 }

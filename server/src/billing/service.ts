@@ -117,16 +117,24 @@ function mapSubscription(row: SubscriptionRow) {
   };
 }
 
-function periodEnd(start: Date, period: BillingPeriod): Date {
-  // Add calendar months without JS date overflow (Jan 31 -> Mar 3).
+/** Belarus keeps one time zone without clock changes. */
+const MINSK_OFFSET_MS = 3 * 3_600_000;
+
+/**
+ * Adds calendar months in Minsk time without date overflow (31 January -> 28 February).
+ * `anchor` is the day the subscription began on: a period that a short month cut
+ * goes back to that day (28 February -> 31 March).
+ */
+export function periodEnd(start: Date, period: BillingPeriod, anchor: Date = start): Date {
   const months = period === "annual" ? 12 : 1;
-  const end = new Date(start.getTime());
-  const originalDay = end.getUTCDate();
+  const lastDay = (date: Date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  const end = new Date(start.getTime() + MINSK_OFFSET_MS);
+  let day = end.getUTCDate();
+  if (day === lastDay(end)) day = Math.max(day, new Date(anchor.getTime() + MINSK_OFFSET_MS).getUTCDate());
   end.setUTCDate(1);
   end.setUTCMonth(end.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
-  end.setUTCDate(Math.min(originalDay, lastDay));
-  return end;
+  end.setUTCDate(Math.min(day, lastDay(end)));
+  return new Date(end.getTime() - MINSK_OFFSET_MS);
 }
 
 function secureEquals(a: string, b: string): boolean {
@@ -136,7 +144,13 @@ function secureEquals(a: string, b: string): boolean {
   return crypto.timingSafeEqual(left, right);
 }
 
+/** The FREE/PAID test switch belongs to the QA stack: anywhere else it does not answer and does not count. */
+export function qaPlanSwitchAvailable(): boolean {
+  return process.env.APP_ENV === "qa";
+}
+
 async function loadQaPaidOverride(userId: string): Promise<boolean> {
+  if (!qaPlanSwitchAvailable()) return false;
   const row = await queryOne<{ qa_paid_override: boolean }>(
     "SELECT qa_paid_override FROM users WHERE id = $1",
     [userId],
@@ -145,6 +159,9 @@ async function loadQaPaidOverride(userId: string): Promise<boolean> {
 }
 
 export async function setQaPaidOverride(userId: string, enabled: boolean) {
+  if (!qaPlanSwitchAvailable()) {
+    throw Object.assign(new Error("The plan switch exists only on the QA stack"), { status: 404, code: "QA_PLAN_SWITCH_UNAVAILABLE" });
+  }
   const row = await queryOne<{ id: string }>(
     `UPDATE users
      SET qa_paid_override = $2, updated_at = now()
@@ -156,26 +173,31 @@ export async function setQaPaidOverride(userId: string, enabled: boolean) {
   return getBillingMe(userId);
 }
 
+/** The highest plan that is paid for now. Each tier keeps its own period, see activateSubscriptionTx. */
 async function loadActiveSubscription(subjectKind: BillingTargetKind, subjectId: string): Promise<SubscriptionRow | undefined> {
   const column = subjectKind === "user" ? "user_id" : "trip_id";
-  const row = await queryOne<SubscriptionRow>(
+  const activeRows = () => query<SubscriptionRow>(
     `SELECT id, subject_kind, user_id::text, trip_id::text, tier, status,
             current_period_start, current_period_end, source_payment_id,
             auto_renew, created_at, updated_at
      FROM billing_subscriptions
      WHERE subject_kind = $1 AND ${column} = $2 AND status = 'active'
-     LIMIT 1`,
+     ORDER BY (tier = 'ESCORT') DESC`,
     [subjectKind, subjectId]
   );
-  if (!row) return undefined;
-  if (new Date(row.current_period_end).getTime() <= Date.now()) {
-    await query(
-      "UPDATE billing_subscriptions SET status = 'expired', updated_at = now() WHERE id = $1 AND status = 'active'",
-      [row.id]
-    );
-    return undefined;
-  }
-  return row;
+  const rows = await activeRows();
+  if (rows.every((row) => new Date(row.current_period_end).getTime() > Date.now())) return rows[0];
+  // A payment may be extending the same row right now, so the period is checked again in the update.
+  await query(
+    `UPDATE billing_subscriptions SET status = 'expired', updated_at = now()
+     WHERE subject_kind = $1 AND ${column} = $2 AND status = 'active' AND current_period_end <= now()`,
+    [subjectKind, subjectId]
+  );
+  return (await activeRows())[0];
+}
+
+function higherTier(...tiers: Array<BillingTier | undefined>): BillingTier | undefined {
+  return tiers.includes("ESCORT") ? "ESCORT" : tiers.find(Boolean);
 }
 
 export async function isBillingTester(userId: string): Promise<boolean> {
@@ -217,7 +239,7 @@ export async function getBillingMe(userId: string) {
 
   return {
     subscription: subscription ? mapSubscription(subscription) : null,
-    tier: qaPaidOverride ? "PAID" as const : subscription?.tier ?? "FREE" as const,
+    tier: higherTier(qaPaidOverride ? "PAID" : undefined, subscription?.tier) ?? "FREE" as const,
     qaPaidOverride,
     tester,
     payments: payments.map(mapPayment),
@@ -229,6 +251,7 @@ export async function getBillingMe(userId: string) {
       webpayAdapterEnabled: webpayAdapterEnabled(),
       annualEnabled: annualBillingEnabled(),
       localPaidShortcutAvailable: localPaidShortcutAvailable(),
+      qaPlanSwitchAvailable: qaPlanSwitchAvailable(),
     },
     plans: listBillingPlans().map((plan) => ({
       ...plan,
@@ -243,7 +266,7 @@ export async function getEffectiveBillingAccess(userId: string, tripId?: string 
     loadActiveSubscription("user", userId),
     loadQaPaidOverride(userId),
   ]);
-  const effectiveUserTier = qaPaidOverride ? "PAID" as const : userSubscription?.tier;
+  const effectiveUserTier = higherTier(qaPaidOverride ? "PAID" : undefined, userSubscription?.tier);
 
   if (!tripId) {
     return {
@@ -281,13 +304,14 @@ export async function getEffectiveBillingAccess(userId: string, tripId?: string 
     };
   }
 
-
-  // Temporary QA plan override is deliberately account-wide: once enabled from
-  // Settings > Tariffs it unlocks paid features in every trip the user can access,
-  // including organizer-paid groups. It never creates a real payment/subscription.
-  if (qaPaidOverride) {
+  // Personal access is account-wide: it unlocks paid features in every trip the user
+  // can access, regardless of the organizer's billing mode. The group plan can only add
+  // to it, so the higher of the two counts. The QA plan switch works like a personal plan
+  // and never creates a real payment or subscription.
+  const tripSubscription = billingMode === "organizer" ? await loadActiveSubscription("trip", tripId) : undefined;
+  if (effectiveUserTier && higherTier(effectiveUserTier, tripSubscription?.tier) === effectiveUserTier) {
     return {
-      tier: "PAID",
+      tier: effectiveUserTier,
       source: "user",
       billingMode,
       paymentRequired: false,
@@ -298,23 +322,7 @@ export async function getEffectiveBillingAccess(userId: string, tripId?: string 
     };
   }
 
-  // A personal paid subscription is account-wide. It unlocks paid features in
-  // every trip the user can access, regardless of the organizer's billing mode.
-  if (userSubscription) {
-    return {
-      tier: userSubscription.tier,
-      source: "user",
-      billingMode,
-      paymentRequired: false,
-      groupCovered: billingMode === "organizer",
-      subscription: mapSubscription(userSubscription),
-      tester,
-      isOrganizer,
-    };
-  }
-
   if (billingMode === "organizer") {
-    const tripSubscription = await loadActiveSubscription("trip", tripId);
     if (tripSubscription) {
       return {
         tier: tripSubscription.tier,
@@ -354,6 +362,9 @@ export async function getEffectiveBillingAccess(userId: string, tripId?: string 
   };
 }
 
+/** After this time an organizer payment that nobody finished counts as abandoned. A late confirmation still activates it. */
+const OPEN_PAYMENT_HOURS = 24;
+
 export async function setTripBillingMode(tripId: string, actorUserId: string, mode: Exclude<BillingMode, "unselected">): Promise<BillingMode> {
   const trip = await queryOne<TripBillingRow>(
     "SELECT id::text, owner_id::text, billing_mode FROM trips WHERE id = $1",
@@ -369,8 +380,9 @@ export async function setTripBillingMode(tripId: string, actorUserId: string, mo
     queryOne<{ id: string }>(
       `SELECT id FROM billing_payments
        WHERE trip_id = $1 AND target_kind = 'trip' AND status IN ('pending', 'processing')
+         AND created_at > now() - make_interval(hours => $2)
        ORDER BY created_at DESC LIMIT 1`,
-      [tripId]
+      [tripId, OPEN_PAYMENT_HOURS]
     ),
   ]);
   if (mode !== "organizer" && (activeTripSubscription || openOrganizerPayment)) {
@@ -556,6 +568,10 @@ export async function createCheckout(input: {
   });
 }
 
+/**
+ * Every paid month is used once. A tier has one active row, and the lower tier waits while the
+ * higher one runs: a PAID period begins after ESCORT, and a new ESCORT period moves PAID back.
+ */
 async function activateSubscriptionTx(client: DbClient, payment: PaymentRecord): Promise<void> {
   const now = new Date();
   const subjectKind = payment.target_kind;
@@ -585,25 +601,40 @@ async function activateSubscriptionTx(client: DbClient, payment: PaymentRecord):
      FOR UPDATE`,
     [subjectKind, subjectId]
   );
-  const active = activeResult.rows[0];
-  const base = active && new Date(active.current_period_end).getTime() > now.getTime()
-    ? new Date(active.current_period_end)
-    : now;
-  const end = periodEnd(base, payment.billing_period);
+  const endOf = (row?: SubscriptionRow) => row ? new Date(row.current_period_end).getTime() : 0;
+  const active = activeResult.rows.find((row) => row.tier === payment.plan_tier);
+  const other = activeResult.rows.find((row) => row.tier !== payment.plan_tier);
+  const extendsActive = endOf(active) > now.getTime();
+  const base = new Date(Math.max(now.getTime(), endOf(active), payment.plan_tier === "PAID" ? endOf(other) : 0));
+  const start = extendsActive ? new Date(active!.current_period_start) : base;
+  const end = periodEnd(base, payment.billing_period, start);
+
+  if (other && payment.plan_tier === "ESCORT" && endOf(other) > now.getTime()) {
+    const waits = end.getTime() - base.getTime();
+    const otherStart = new Date(other.current_period_start).getTime();
+    await client.query(
+      `UPDATE billing_subscriptions
+       SET current_period_start = $1, current_period_end = $2, updated_at = now()
+       WHERE id = $3`,
+      [
+        new Date(otherStart > now.getTime() ? otherStart + waits : otherStart).toISOString(),
+        new Date(endOf(other) + waits).toISOString(),
+        other.id,
+      ]
+    );
+  }
 
   if (active) {
     await client.query(
       `UPDATE billing_subscriptions
-       SET tier = $1,
-           current_period_start = CASE WHEN current_period_end > now() THEN current_period_start ELSE $2 END,
-           current_period_end = $3,
-           source_payment_id = $4,
-           status = 'active',
+       SET current_period_start = $1,
+           current_period_end = $2,
+           source_payment_id = $3,
            cancelled_at = NULL,
            auto_renew = false,
            updated_at = now()
-       WHERE id = $5`,
-      [payment.plan_tier, now.toISOString(), end.toISOString(), payment.id, active.id]
+       WHERE id = $4`,
+      [start.toISOString(), end.toISOString(), payment.id, active.id]
     );
   } else {
     await client.query(
@@ -617,7 +648,7 @@ async function activateSubscriptionTx(client: DbClient, payment: PaymentRecord):
         subjectKind === "user" ? payment.user_id : null,
         subjectKind === "trip" ? payment.trip_id : null,
         payment.plan_tier,
-        now.toISOString(),
+        start.toISOString(),
         end.toISOString(),
         payment.id,
       ]
@@ -694,23 +725,43 @@ export async function getPaymentForUser(userId: string, paymentId: string) {
 }
 
 export function localPaidShortcutAvailable(): boolean {
+  // Only the declared environment decides. To check a production build on a local computer,
+  // start it with APP_ENV=local: addresses in the settings say nothing about where it runs.
   const appEnv = (process.env.APP_ENV ?? "").trim().toLowerCase();
-  const localRuntimeHints = [
-    process.env.FRONTEND_URL,
-    process.env.PUBLIC_APP_URL,
-    process.env.CORS_ORIGIN,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
+  if (["local", "development", "test", "qa"].includes(appEnv)) return true;
+  return appEnv !== "production" && process.env.NODE_ENV !== "production";
+}
 
-  // Production-mode code is intentionally tested against .env.local on localhost.
-  // In that setup NODE_ENV can be "production", so localhost URLs are the
-  // reliable signal that the acceptance shortcut may be exposed.
-  if (/(?:localhost|127\.0\.0\.1)(?::\d+)?/.test(localRuntimeHints)) return true;
-  if (appEnv === "production") return false;
-  if (appEnv === "local" || appEnv === "development" || appEnv === "test") return true;
-  return process.env.NODE_ENV !== "production";
+/** Test access: the subject gets exactly this plan, whatever was active before. */
+async function replaceSubscriptionTx(
+  client: DbClient,
+  subject: { kind: BillingTargetKind; id: string },
+  tier: BillingTier,
+  days: number
+): Promise<void> {
+  const column = subject.kind === "user" ? "user_id" : "trip_id";
+  const now = new Date();
+  await client.query(`SELECT id FROM ${subject.kind === "user" ? "users" : "trips"} WHERE id = $1 FOR UPDATE`, [subject.id]);
+  await client.query(
+    `UPDATE billing_subscriptions
+     SET status = 'cancelled', cancelled_at = now(), updated_at = now()
+     WHERE subject_kind = $1 AND ${column} = $2 AND status = 'active'`,
+    [subject.kind, subject.id]
+  );
+  await client.query(
+    `INSERT INTO billing_subscriptions (
+       id, subject_kind, ${column}, tier, status,
+       current_period_start, current_period_end, source_payment_id, auto_renew
+     ) VALUES ($1, $2, $3, $4, 'active', $5, $6, NULL, false)`,
+    [
+      `sub_${crypto.randomUUID()}`,
+      subject.kind,
+      subject.id,
+      tier,
+      now.toISOString(),
+      new Date(now.getTime() + days * 86_400_000).toISOString(),
+    ]
+  );
 }
 
 export async function grantLocalPaidSubscription(userId: string, days = 30) {
@@ -721,36 +772,8 @@ export async function grantLocalPaidSubscription(userId: string, days = 30) {
     });
   }
 
-  const now = new Date();
-  const end = new Date(now.getTime() + days * 86_400_000);
-
   await withTransaction(async (client) => {
-    const existing = await client.query<{ id: string }>(
-      `SELECT id FROM billing_subscriptions
-       WHERE subject_kind = 'user' AND user_id = $1 AND status = 'active'
-       FOR UPDATE`,
-      [userId]
-    );
-
-    if (existing.rows[0]) {
-      await client.query(
-        `UPDATE billing_subscriptions
-         SET tier = 'PAID', current_period_start = $1, current_period_end = $2,
-             source_payment_id = NULL, status = 'active', cancelled_at = NULL,
-             auto_renew = false, updated_at = now()
-         WHERE id = $3`,
-        [now.toISOString(), end.toISOString(), existing.rows[0].id]
-      );
-    } else {
-      await client.query(
-        `INSERT INTO billing_subscriptions (
-           id, subject_kind, user_id, trip_id, tier, status,
-           current_period_start, current_period_end, source_payment_id, auto_renew
-         ) VALUES ($1, 'user', $2, NULL, 'PAID', 'active', $3, $4, NULL, false)`,
-        [`sub_${crypto.randomUUID()}`, userId, now.toISOString(), end.toISOString()]
-      );
-    }
-
+    await replaceSubscriptionTx(client, { kind: "user", id: userId }, "PAID", days);
     await client.query(
       `INSERT INTO billing_audit_log (actor_user_id, action, target_kind, target_ref, details_json)
        VALUES ($1, 'local.subscription.granted', 'user', $1::text, $2::jsonb)`,
@@ -803,44 +826,10 @@ export async function grantTesterSubscription(input: {
     }
   }
 
-  const now = new Date();
-  const end = new Date(now.getTime() + input.days * 86_400_000);
   const subjectId = input.targetKind === "user" ? input.actorUserId : input.tripId!;
-  const subjectColumn = input.targetKind === "user" ? "user_id" : "trip_id";
 
   await withTransaction(async (client) => {
-    const existing = await client.query<{ id: string }>(
-      `SELECT id FROM billing_subscriptions
-       WHERE subject_kind = $1 AND ${subjectColumn} = $2 AND status = 'active'
-       FOR UPDATE`,
-      [input.targetKind, subjectId]
-    );
-    if (existing.rows[0]) {
-      await client.query(
-        `UPDATE billing_subscriptions
-         SET tier = $1, current_period_start = $2, current_period_end = $3,
-             source_payment_id = NULL, status = 'active', cancelled_at = NULL,
-             auto_renew = false, updated_at = now()
-         WHERE id = $4`,
-        [input.tier, now.toISOString(), end.toISOString(), existing.rows[0].id]
-      );
-    } else {
-      await client.query(
-        `INSERT INTO billing_subscriptions (
-           id, subject_kind, user_id, trip_id, tier, status,
-           current_period_start, current_period_end, source_payment_id, auto_renew
-         ) VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, NULL, false)`,
-        [
-          `sub_${crypto.randomUUID()}`,
-          input.targetKind,
-          input.targetKind === "user" ? input.actorUserId : null,
-          input.targetKind === "trip" ? input.tripId : null,
-          input.tier,
-          now.toISOString(),
-          end.toISOString(),
-        ]
-      );
-    }
+    await replaceSubscriptionTx(client, { kind: input.targetKind, id: subjectId }, input.tier, input.days);
     if (input.targetKind === "trip") {
       await client.query("UPDATE trips SET billing_mode = 'organizer', updated_at = now() WHERE id = $1", [input.tripId]);
     }

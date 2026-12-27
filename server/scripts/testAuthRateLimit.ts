@@ -5,7 +5,10 @@ import express from "express";
 process.env.SERVICE_TOKEN = "auth-rate-limit-contract-token";
 process.env.JWT_SECRET ??= "auth-rate-limit-contract-jwt";
 
-const { authAttemptLimit, AUTH_ATTEMPTS_PER_ACCOUNT, AUTH_ATTEMPTS_PER_IP } = await import("../src/auth/rateLimit.js");
+const {
+  authAttemptLimit, publicFormLimit, resetLetterLimit,
+  AUTH_ATTEMPTS_PER_ACCOUNT, AUTH_ATTEMPTS_PER_IP, PUBLIC_FORMS_PER_HOUR, RESET_LETTERS_PER_HOUR,
+} = await import("../src/auth/rateLimit.js");
 const { optionalAuth } = await import("../src/auth/middleware.js");
 const { signAccess } = await import("../src/auth/jwt.js");
 const { clientIpBucket } = await import("../src/lib/clientIp.js");
@@ -21,12 +24,16 @@ app.use(express.json());
 app.post("/attempt", optionalAuth, authAttemptLimit, (_req, res) => {
   res.status(401).json({ error: "reached handler" });
 });
+const reached = (_req: express.Request, res: express.Response) => { res.json({ ok: true }); };
+app.post("/reset", resetLetterLimit, reached);
+app.post("/contact", publicFormLimit(), reached);
+app.post("/partner", publicFormLimit(), reached);
 const server = app.listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
-const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/attempt`;
+const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-async function attempt(headers: Record<string, string>, body: unknown): Promise<number> {
-  const res = await fetch(url, {
+async function attempt(headers: Record<string, string>, body: unknown, path = "/attempt"): Promise<number> {
+  const res = await fetch(origin + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
@@ -76,6 +83,20 @@ try {
     attempt({ ...visitor("10.4.0.1"), ...bearer }, { email: `decoy${i}@example.com` }));
   assert.equal(signedIn.at(-1), 429);
   console.log("PASS signed-in user cannot reset the limit with another email");
+
+  const mailbox = await repeat(RESET_LETTERS_PER_HOUR, (i) => attempt(visitor(`10.5.0.${i + 1}`), { email: "box@example.com" }, "/reset"));
+  assert.ok(mailbox.every((status) => status === 200));
+  assert.equal(await attempt(visitor("10.5.1.1"), { email: " BOX@example.com" }, "/reset"), 429);
+  assert.equal(await attempt(visitor("10.5.1.1"), { email: "neighbour@example.com" }, "/reset"), 200);
+  console.log("PASS one mailbox receives a limited number of reset letters");
+
+  const sender = visitor("10.6.0.1");
+  const forms = await repeat(PUBLIC_FORMS_PER_HOUR, () => attempt(sender, {}, "/contact"));
+  assert.ok(forms.every((status) => status === 200));
+  assert.equal(await attempt(sender, {}, "/contact"), 429);
+  assert.equal(await attempt(sender, {}, "/partner"), 200, "every form has its own count");
+  assert.equal(await attempt(visitor("10.6.0.2"), {}, "/contact"), 200);
+  console.log("PASS public forms are limited per visitor");
 
   assert.equal(clientIpBucket("2001:db8:1:2:aaaa::1"), clientIpBucket("2001:db8:1:2::ffff"));
   assert.notEqual(clientIpBucket("2001:db8:1:2::1"), clientIpBucket("2001:db8:1:3::1"));

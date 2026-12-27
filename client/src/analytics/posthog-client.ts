@@ -36,7 +36,9 @@ export async function startAnalytics(): Promise<Client | null> {
       property_denylist: ["$current_url", "$initial_current_url", "$session_entry_url"],
       before_send: (event) => {
         if (!event) return null;
-        event.properties = sanitizeAnalyticsProperties(event.properties as Record<string, unknown>);
+        // `token` is the public project key that the library adds itself; it drops an event without it.
+        const { token } = event.properties;
+        event.properties = { ...sanitizeAnalyticsProperties(event.properties as Record<string, unknown>), token };
         if (event.$set) event.$set = sanitizeAnalyticsProperties(event.$set);
         if (event.$set_once) event.$set_once = sanitizeAnalyticsProperties(event.$set_once);
         return event;

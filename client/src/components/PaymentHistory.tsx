@@ -244,7 +244,7 @@ function PaymentItem({ booking, participants, currentUserId, onDelete, onStatusC
         <div className={styles.itemTop}>
           <span className={styles.itemTitle}>{booking.title}</span>
           <span className={cn(styles.itemAmount, booking.status === "cancelled" && styles.itemAmountCancelled)}>
-            {formatCurrency(booking.amount, booking.currency)}
+            {formatCurrency(booking.amount, booking.currency, i18n.language)}
           </span>
         </div>
 
@@ -255,7 +255,7 @@ function PaymentItem({ booking, participants, currentUserId, onDelete, onStatusC
           <span className={styles.itemPayer}>{t("paymentHistory.paidBy")}: <strong>{payerName}</strong></span>
           {splitCount > 1 && (
             <span className={styles.itemSplit}>
-              <Users size={10} /> {splitCount} {t("paymentHistory.peopleShort")} · {formatCurrency(perPerson, booking.currency)}/{t("paymentHistory.perPersonShort")}
+              <Users size={10} /> {splitCount} {t("paymentHistory.peopleShort")} · {formatCurrency(perPerson, booking.currency, i18n.language)}/{t("paymentHistory.perPersonShort")}
             </span>
           )}
         </div>
@@ -299,7 +299,7 @@ interface PaymentHistoryProps {
 }
 
 export function PaymentHistory({ tripId }: PaymentHistoryProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const trip = useTripsStore((s) => s.trips.find((t) => t.id === tripId));
   const { fetchBookings, updateBooking, removeBooking } = useTripsStore(
     useShallow((s) => ({
@@ -377,7 +377,7 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
             <CreditCard size={14} className={styles.statIcon} />
             <div>
               <div className={styles.statLabel}>{t("paymentHistory.totalSpent")}</div>
-              <div className={styles.statValue}>{formatCurrency(stats.total, currency)}</div>
+              <div className={styles.statValue}>{formatCurrency(stats.total, currency, i18n.language)}</div>
             </div>
           </div>
           {Object.entries(stats.byCategory).sort(([, a], [, b]) => b - a).slice(0, 3).map(([cat, amount]) => (
@@ -385,7 +385,7 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
               <span className={cn(styles.statCatIcon, styles[`icon_${cat}`])}>{CATEGORY_ICONS[cat as TripBooking["category"]]}</span>
               <div>
                 <div className={styles.statLabel}>{t(`paymentHistory.category.${cat}`)}</div>
-                <div className={styles.statValue}>{formatCurrency(amount, currency)}</div>
+                <div className={styles.statValue}>{formatCurrency(amount, currency, i18n.language)}</div>
               </div>
             </div>
           ))}
@@ -407,7 +407,7 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
                   <Avatar src={p.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}`} name={p.name} alt={p.name} size="sm" className={styles.balanceAvatar} />
                   <span className={styles.balanceName}>{p.name}</span>
                   <span className={cn(styles.balanceAmount, isNeutral ? styles.balanceNeutral : isPositive ? styles.balancePositive : styles.balanceNegative)}>
-                    {isNeutral ? "—" : (isPositive ? "+" : "-") + formatCurrency(Math.abs(balance), currency)}
+                    {isNeutral ? "—" : (isPositive ? "+" : "-") + formatCurrency(Math.abs(balance), currency, i18n.language)}
                   </span>
                 </div>
               );

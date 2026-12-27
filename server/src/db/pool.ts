@@ -79,6 +79,13 @@ export async function withTransaction<T>(fn: (client: DbClient) => Promise<T>): 
 
   const client = await pool.connect();
   let broken: Error | undefined;
+  // The pool listens to idle clients only. A connection lost while the client is
+  // in use must fail this transaction, not end the process as an unheard "error".
+  const onConnectionLost = (err: Error) => {
+    broken = err;
+    console.error("[db] connection lost during a transaction:", err.message);
+  };
+  client.on("error", onConnectionLost);
   try {
     await client.query("BEGIN");
     const result = await fn(client);
@@ -93,6 +100,7 @@ export async function withTransaction<T>(fn: (client: DbClient) => Promise<T>): 
     throw err;
   } finally {
     client.release(broken);
+    client.off("error", onConnectionLost);
   }
 }
 

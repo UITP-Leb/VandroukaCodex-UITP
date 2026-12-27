@@ -47,19 +47,25 @@ function cacheSet(key: string, value: CacheValue): void {
 }
 
 const MIN_INTERVAL_MS = Number(process.env.GEOCODER_MIN_INTERVAL_MS ?? 1100);
-let lastRequestAt = 0;
-let queueTail: Promise<void> = Promise.resolve();
+/** The browser waits 15 seconds for an answer, so the turn in the queue and the request must fit in. */
+const MAX_WAIT_MS = Number(process.env.GEOCODER_MAX_WAIT_MS ?? 5_000);
+const REQUEST_TIMEOUT_MS = 9_000;
 
+class GeocoderBusyError extends Error {}
+
+let nextRequestAt = 0;
+
+/** One request per interval for the whole server. A turn that is too far away is refused at once. */
 async function takeSlot(): Promise<void> {
-  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-  const run = queueTail.then(async () => {
-    const now = Date.now();
-    const elapsed = now - lastRequestAt;
-    if (elapsed < MIN_INTERVAL_MS) await wait(MIN_INTERVAL_MS - elapsed);
-    lastRequestAt = Date.now();
-  });
-  queueTail = run.catch(() => undefined);
-  return run;
+  const now = Date.now();
+  const startAt = Math.max(now, nextRequestAt);
+  if (startAt - now > MAX_WAIT_MS) throw new GeocoderBusyError("too many lookups are waiting");
+  nextRequestAt = startAt + MIN_INTERVAL_MS;
+  if (startAt > now) await new Promise((resolve) => setTimeout(resolve, startAt - now));
+}
+
+function failureReason(error: unknown): string {
+  return error instanceof GeocoderBusyError ? "upstream-busy" : "upstream-error";
 }
 
 function cacheKey(query: string, opts: { cityBias?: string; allowOutsideBelarus?: boolean }): string {
@@ -153,7 +159,7 @@ async function fetchOnce(query: string, allowOutsideBelarus = false): Promise<No
   await takeSlot();
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       headers: {
@@ -234,7 +240,7 @@ export async function geocodeSearch(
       };
     } catch (err) {
       console.warn("[geocoder] search failed:", (err as Error).message);
-      return { ok: false, reason: "upstream-error" };
+      return { ok: false, reason: failureReason(err) };
     } finally {
       pending.delete(key);
     }
@@ -270,7 +276,7 @@ export async function geocodeReverse(lat: number, lon: number): Promise<GeocodeR
       await takeSlot();
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10_000);
+      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       try {
         const res = await fetch(url, {
           headers: {
@@ -291,7 +297,7 @@ export async function geocodeReverse(lat: number, lon: number): Promise<GeocodeR
       }
     } catch (err) {
       console.warn("[geocoder] reverse failed:", (err as Error).message);
-      return { ok: false, reason: "upstream-error" };
+      return { ok: false, reason: failureReason(err) };
     } finally {
       pending.delete(key);
     }
