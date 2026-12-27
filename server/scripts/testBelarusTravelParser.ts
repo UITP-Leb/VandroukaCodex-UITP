@@ -7,6 +7,7 @@ import {
   geocodeBelarusTravelCard,
   parseBelarusTravelLandmark,
   regionFromAddress,
+  type BelarusTravelCard,
 } from "../src/catalog/belarusTravel.js";
 import { PRICE_TEXTS } from "./samplePriceTexts.js";
 
@@ -297,6 +298,59 @@ const titleLocalityRejected = await geocodeBelarusTravelCard(titleLocalityGuardC
 assert(titleLocalityRejected.latitude === null && titleLocalityRejected.longitude === null, "title locality mismatch must reject a wrong same-name POI in another locality");
 globalThis.fetch = originalFetch;
 
+// An address without a house leads to the place itself or to nothing, never to the centre of its town.
+const withoutHouse = (title: string, address = "Гродненская область, г. Слоним") => parseBelarusTravelLandmark(
+  fixture.replaceAll("Исторический центр «Мозырский замок»", title)
+    .replace("Гомельская область, Мозырский район, г.Мозырь, ул.Гора Комунаров, д.8", address)
+    .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, ""),
+  "https://ru.belarus.travel/landmarks/without-house",
+);
+const slonim = { country_code: "by", city: "Слоним", state: "Гродненская область", county: "Слонимский район" };
+const slonimRows = [
+  { ...slonim, lat: 53.0869, lon: 25.3163, name: "Слоним", formatted: "Слоним, Слонимский район, Гродненская область, Беларусь", result_type: "city" },
+  { ...slonim, lat: 53.0925, lon: 25.317, name: "Костёл Святого Андрея", formatted: "Костёл Святого Андрея, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
+  { ...slonim, lat: 53.0901, lon: 25.3207, name: "Слонимский районный краеведческий музей", formatted: "Слонимский районный краеведческий музей, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
+  { ...slonim, lat: 53.0911, lon: 25.3188, street: "улица Оперная", formatted: "улица Оперная, Слоним, Гродненская область, Беларусь", result_type: "street" },
+];
+const [slonimCentre, ...slonimPlaces] = slonimRows;
+const originalSetTimeout = globalThis.setTimeout;
+const pointOf = async (found: BelarusTravelCard, provider: "geoapify" | "nominatim") => {
+  // The pause between two requests is for the real service.
+  globalThis.setTimeout = ((run: () => void, ms = 0) => originalSetTimeout(run, ms > 5_000 ? ms : 0)) as typeof setTimeout;
+  globalThis.fetch = (async (input) => {
+    const asked = decodeURIComponent(String(input)).replaceAll("+", " ").toLowerCase();
+    const hits = slonimPlaces.filter((row) => asked.includes(String((row as { name?: string }).name ?? "улица оперная").toLowerCase().split(" ").at(-1)!));
+    const rows = [slonimCentre!, ...hits];
+    return Response.json(provider === "geoapify" ? { results: rows } : rows.map((row) => ({
+      lat: String(row.lat), lon: String(row.lon), name: (row as { name?: string }).name, display_name: row.formatted,
+      type: row.result_type === "city" ? "administrative" : row.result_type, addresstype: row.result_type,
+      address: { city: row.city, state: row.state, county: row.county, ...("street" in row ? { road: row.street } : {}) },
+    })));
+  }) as typeof fetch;
+  try {
+    const result = await geocodeBelarusTravelCard(found, { provider, apiKey: "test-key", geoapifyBaseUrl: "https://api.geoapify.test", baseUrl: "https://nominatim.test" });
+    return result.latitude == null ? null : [result.latitude, result.longitude];
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.fetch = originalFetch;
+  }
+};
+for (const provider of ["geoapify", "nominatim"] as const) {
+  for (const [title, address, expected] of [
+    ["Костёл Святого Андрея", undefined, [53.0925, 25.317]],
+    ["Слонимский краеведческий музей", undefined, [53.0901, 25.3207]],
+    ["Синагога", undefined, null],
+    ["Костёл Непорочного Зачатия", undefined, null],
+    ["Канал Огинского в Слониме", undefined, null],
+    ["Старый дом", "Гродненская область, г. Слоним, ул. Оперная", [53.0911, 25.3188]],
+  ] as const) {
+    const found = await pointOf(withoutHouse(title, address), provider);
+    assert(JSON.stringify(found) === JSON.stringify(expected), `${provider}: point of "${title}" is ${JSON.stringify(found)}`);
+  }
+  const located = await pointOf({ ...withoutHouse("Канал Огинского"), latitude: 53.1, longitude: 25.3, city: null }, provider);
+  assert(JSON.stringify(located) === "[53.1,25.3]", `${provider}: a point of the source stays: ${JSON.stringify(located)}`);
+}
+
 const placeholderImage = parseBelarusTravelLandmark(
   fixture.replace('<meta property="og:image" content="/media/mozyr.jpg">', '<meta property="og:image" content="https://cdn.belarus.travel/Files/">'),
   "https://ru.belarus.travel/landmarks/image-placeholder-test",
@@ -307,6 +361,7 @@ console.log("PASS Geoapify clean structured address fallback + short-circuit");
 console.log("PASS Geoapify named POI fallback");
 console.log("PASS semantic address dedupe and narrative locality recovery");
 console.log("PASS title-locality mismatch guard");
+console.log("PASS no settlement centre as the point of a place");
 console.log("PASS invalid CDN image placeholder rejection");
 console.log("13/13 Belarus.travel parser checks passed");
 

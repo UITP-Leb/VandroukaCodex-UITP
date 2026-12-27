@@ -899,7 +899,12 @@ function geocodeQueryVariants(card: BelarusTravelCard): string[] {
     const cleaned = normalizeAddressForQuery(String(value ?? ""));
     if (cleaned.length >= 4) variants.add(cleaned);
   };
+  const addNamed = () => {
+    if (card.title && card.city) add(`${card.title}, ${card.city}, ${card.region ?? "Беларусь"}`);
+    if (card.title && card.address) add(`${card.title}, ${normalizeAddressForQuery(card.address)}, Беларусь`);
+  };
 
+  if (!sourceHouseNumber(card.address)) addNamed();
   add(card.address);
   if (card.address) add(`${normalizeAddressForQuery(card.address)}, Беларусь`);
   if (card.address && card.city) {
@@ -915,12 +920,11 @@ function geocodeQueryVariants(card: BelarusTravelCard): string[] {
     const { street } = addressParts(card);
     if (street) add(`${street}, ${card.city}, ${card.region ?? "Беларусь"}`);
   }
-  if (card.title && card.city) add(`${card.title}, ${card.city}, ${card.region ?? "Беларусь"}`);
-  if (card.title && card.address) add(`${card.title}, ${normalizeAddressForQuery(card.address)}, Беларусь`);
+  addNamed();
   return [...variants].slice(0, 7);
 }
 
-type NominatimRow = { lat?: string; lon?: string; display_name?: string; address?: Record<string, string>; name?: string; type?: string; class?: string };
+type NominatimRow = { lat?: string; lon?: string; display_name?: string; address?: Record<string, string>; name?: string; type?: string; addresstype?: string; class?: string };
 
 async function nominatimRequest(params: URLSearchParams, options: { baseUrl?: string; userAgent?: string }): Promise<NominatimRow[]> {
   const geocodeTurn = nominatimGate.then(async () => {
@@ -1080,7 +1084,13 @@ function geoapifyQueries(card: BelarusTravelCard): URLSearchParams[] {
   const street = geoapifyStreet(card);
   const house = sourceHouseNumber(card.address);
 
-  // First try the clean structured postal address. For bulk imports this is important:
+  // Without a house the address is a street or a settlement at best, so the place is looked up by its name first.
+  const named = card.title
+    ? new URLSearchParams({ text: [geoapifyPoiQueryTitle(card.title), card.city, card.region, "Беларусь"].filter(Boolean).join(", ") })
+    : null;
+  if (named && !house) queries.push(named);
+
+  // Then the clean structured postal address. For bulk imports this is important:
   // as soon as an acceptable match is found we stop, so ordinary cards cost one
   // Geoapify request instead of eagerly spending all three fallbacks.
   const structured = new URLSearchParams();
@@ -1094,11 +1104,7 @@ function geoapifyQueries(card: BelarusTravelCard): URLSearchParams[] {
   const addressText = [card.address ? dedupeAddressSegments(card.address) : null, "Беларусь"].filter(Boolean).join(", ");
   if (addressText.trim().length >= 4) queries.push(new URLSearchParams({ text: addressText }));
 
-  if (card.title) {
-    const poiName = geoapifyPoiQueryTitle(card.title);
-    const namedText = [poiName, card.city, card.region, "Беларусь"].filter(Boolean).join(", ");
-    queries.push(new URLSearchParams({ text: namedText }));
-  }
+  if (named) queries.push(named);
 
   // Avoid paying twice for equivalent free-form queries.
   const seen = new Set<string>();
@@ -1123,7 +1129,37 @@ type GeocodeEvidence = {
   houseConflict: boolean;
   candidateHasHouse: boolean;
   strongAddress: boolean;
+  settlement: boolean;
+  namesPlace: boolean;
 };
+
+/** A geocoder answers an address without a house with the settlement or the district itself: its centre is not the place. */
+const SETTLEMENT_TYPES = new Set([
+  "city", "town", "village", "hamlet", "isolated_dwelling", "locality", "municipality", "borough", "suburb", "quarter", "neighbourhood",
+  "district", "county", "state", "region", "country", "postcode", "administrative",
+]);
+/** Words of many titles. They do not show that the result is this place. */
+const GENERIC_TITLE_WORDS = new Set(`
+  комплекс центр гостиница ресторан кафе бар охотничий физкультурно оздоровительный туристический
+  музей краеведческий исторический историко архитектурный районный городской народный национальный имени
+  костел церковь храм собор часовня монастырь синагога мечеть святого святой святых свято пресвятой девы марии божией матери богородицы
+  усадьба дворец замок парк дом здание памятник мемориал мемориальный ансамбль озеро заказник улица площадь старый новый бывший
+`.split(/\s+/));
+
+/** The words of a title that are not the name of its city, district or region. */
+function ownTitleWords(card: BelarusTravelCard): string[] {
+  const around = normalizeComparableText(`${card.address ?? ""} ${card.city ?? ""} ${card.region ?? ""} город деревня агрогородок поселок Беларусь`)
+    .split(" ").filter((word) => word.length >= 3);
+  const ofAddress = (word: string) => around.some((known) => known.slice(0, 5) === word.slice(0, 5));
+  return [...new Set(normalizeComparableText(card.title).split(" ").filter((word) => word.length >= 4 && !ofAddress(word)))];
+}
+
+/** Whether the result names the place: by all words of the title, or by two of them when one belongs to this title only. */
+function namesPlace(card: BelarusTravelCard, haystack: string): boolean {
+  const words = ownTitleWords(card);
+  const found = words.filter((word) => haystack.includes(word));
+  return found.length === words.length || (found.length >= 2 && found.some((word) => !GENERIC_TITLE_WORDS.has(word)));
+}
 
 function normalizeHouseNumber(value: string | null | undefined): string | null {
   const raw = String(value ?? "").toLowerCase().replace(/ё/g, "е").trim();
@@ -1200,6 +1236,9 @@ function addressEvidence(card: BelarusTravelCard, row: NominatimRow): GeocodeEvi
   return {
     score, titleMatches, addressMatches, streetMatches, ruralMatches, cityMatches, regionMatches,
     houseMatches, houseSamePrimary, houseConflict, candidateHasHouse, strongAddress,
+    // A title may also be the settlement: «Агрогородок Мотоль».
+    settlement: [row.type, row.addresstype].some((type) => SETTLEMENT_TYPES.has(String(type ?? "").toLowerCase())) && ownTitleWords(card).length > 0,
+    namesPlace: namesPlace(card, haystack),
   };
 }
 
@@ -1207,19 +1246,16 @@ function strongGeoapifyPoiNameMatch(card: BelarusTravelCard, row: GeoapifyRow): 
   const candidate = normalizeComparableText(row.name ?? "");
   const title = normalizeComparableText(card.title);
   if (candidate.length < 4 || title.length < 4) return false;
-  if (title.includes(candidate) || candidate.includes(title)) return true;
+  if (candidate.includes(title) || (title.includes(candidate) && !GENERIC_TITLE_WORDS.has(candidate))) return true;
 
-  const stop = new Set(["комплекс", "центр", "гостиница", "ресторан", "кафе", "бар", "охотничий", "физкультурно", "оздоровительный"]);
-  const candidateTokens = [...new Set(candidate.split(" ").filter((word) => word.length >= 4 && !stop.has(word)))];
-  const titleTokens = new Set(title.split(" ").filter((word) => word.length >= 4 && !stop.has(word)));
-  return candidateTokens.some((word) => titleTokens.has(word));
+  const titleTokens = ownTitleWords(card).filter((word) => !GENERIC_TITLE_WORDS.has(word));
+  return candidate.split(" ").some((word) => titleTokens.includes(word));
 }
 
 function acceptableGeoapifyPoiCandidate(card: BelarusTravelCard, row: GeoapifyRow, evidence: GeocodeEvidence): boolean {
   if (evidence.houseConflict || !strongGeoapifyPoiNameMatch(card, row)) return false;
   if (!geoapifyRowMatchesTitleLocality(card, row)) return false;
-  const type = normalizeComparableText(row.result_type ?? "");
-  if (["city", "village", "county", "state", "country", "street", "postcode", "district", "suburb"].includes(type)) return false;
+  if (evidence.settlement || row.result_type === "street") return false;
 
   if (card.city) return evidence.cityMatches && (evidence.regionMatches || !card.region || card.region === "Минск");
   return evidence.regionMatches;
@@ -1227,7 +1263,13 @@ function acceptableGeoapifyPoiCandidate(card: BelarusTravelCard, row: GeoapifyRo
 
 function acceptableGeocodeCandidate(card: BelarusTravelCard, evidence: GeocodeEvidence): boolean {
   if (evidence.houseConflict) return false;
-  if (!evidence.strongAddress) return card.city ? evidence.score >= 5 : evidence.score >= 4;
+  if (!evidence.strongAddress) {
+    // A card with a point of its own only asks for its locality.
+    if (card.latitude != null && card.longitude != null) return evidence.score >= 4;
+    if (evidence.settlement || !(evidence.namesPlace || evidence.streetMatches > 0)) return false;
+    return card.city ? evidence.score >= 5 : evidence.score >= 4;
+  }
+  if (evidence.settlement) return false;
 
   // Best case: source and result agree on house number and at least one locality/street clue.
   if (evidence.houseMatches && (evidence.streetMatches > 0 || evidence.ruralMatches > 0 || evidence.cityMatches)) return true;
@@ -1302,11 +1344,12 @@ export async function geocodeBelarusTravelCard(card: BelarusTravelCard, options:
 
   const batches: NominatimRow[][] = [];
   const structured = await nominatimStructuredSearch(card, options);
-  if (structured.length) batches.push(structured);
+  if (structured.length && sourceHouseNumber(card.address)) batches.push(structured);
   for (const query of geocodeQueryVariants(card)) {
     const rows = await nominatimSearch(query, options);
     if (rows.length) batches.push(rows);
   }
+  if (structured.length && !sourceHouseNumber(card.address)) batches.push(structured);
 
   for (const rows of batches) {
     const candidates = rows

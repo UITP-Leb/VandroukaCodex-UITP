@@ -71,7 +71,7 @@ Optional flags:
 --report=C:\path\report.json
 ```
 
-Do not use `--no-geocode` for the final full import unless source pages already expose coordinates: rows without trustworthy Belarus coordinates are reported and skipped instead of receiving invented coordinates.
+Do not use `--no-geocode` for the final full import unless source pages already expose coordinates: rows without trustworthy Belarus coordinates are reported and skipped instead of receiving invented coordinates. An address without a house number is looked up by the name of the place first; the centre of its town, village or district is never taken as the point, and such a card stays in the report for a manual check.
 
 For small local dry-runs, the importer can still use Nominatim when `GEOAPIFY_API_KEY` is absent. The full snapshot scraper does not bulk-query the public Nominatim service. Configure `GEOAPIFY_API_KEY` in `server/.env.local` and it uses Geoapify structured/free-form forward geocoding for missing coordinates. The key stays local and must never be committed.
 
