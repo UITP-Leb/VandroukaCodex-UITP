@@ -87,6 +87,7 @@ const planned = card(trip());
 assert.equal(planned.goal, "По замкам, Природа и релакс, Гастро-тур");
 assert.equal(planned.budget, "~900 EUR");
 assert.equal(planned.route, "Мирский замок → Несвиж → Брестская крепость и ещё 2");
+assert.match(root("tripWorkspace.chat.tripSummary.routeMore", { lng: "zh", route: "A", count: 2 }), /还有 2 个$/, "two more, not two in all");
 const doubled = trip({
   route: { destination: "Замки", points: [{ name: "Замок Мир" }, { name: "Несвижский дворец" }, { name: "Брест" }, { name: "Вежа" }, { name: "Гродна" }] } as unknown as Trip["route"],
 });

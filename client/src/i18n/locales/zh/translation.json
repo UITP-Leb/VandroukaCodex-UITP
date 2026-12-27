@@ -1525,7 +1525,7 @@
         "budget": "预算",
         "notSpecified": "尚未设置",
         "routeEmpty": "在「路线」中添加站点 — Alesya 会更新摘要",
-        "routeMore": "{{route}} 等 {{count}} 个",
+        "routeMore": "{{route}}，还有 {{count}} 个",
         "fromDate": "从 {{date}}",
         "untilDate": "至 {{date}}",
         "flexibleDates": "灵活日期",
