@@ -1002,7 +1002,9 @@
     "revokedTitle": "Адкліканыя запрашэнні",
     "expiredTitle": "Пратэрмінаваныя запрашэнні",
     "accepted": "Прынята",
-    "declined": "Адхілена"
+    "declined": "Адхілена",
+    "revoked": "Адклікана",
+    "expired": "Тэрмін скончыўся"
   },
   "profileExtra": {
     "trips": "Паездак",

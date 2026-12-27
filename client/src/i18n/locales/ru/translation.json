@@ -1002,7 +1002,9 @@
     "revokedTitle": "Отозванные приглашения",
     "expiredTitle": "Истёкшие приглашения",
     "accepted": "Принято",
-    "declined": "Отклонено"
+    "declined": "Отклонено",
+    "revoked": "Отозвано",
+    "expired": "Истекло"
   },
   "profileExtra": {
     "trips": "Поездок",

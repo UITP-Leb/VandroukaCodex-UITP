@@ -1002,7 +1002,9 @@
     "revokedTitle": "Cancelled invitations",
     "expiredTitle": "Expired invitations",
     "accepted": "Accepted",
-    "declined": "Rejected"
+    "declined": "Rejected",
+    "revoked": "Cancelled",
+    "expired": "Expired"
   },
   "profileExtra": {
     "trips": "Trips",

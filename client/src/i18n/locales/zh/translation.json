@@ -1002,7 +1002,9 @@
     "revokedTitle": "已取消的邀请",
     "expiredTitle": "已过期的邀请",
     "accepted": "已接受",
-    "declined": "被拒绝"
+    "declined": "被拒绝",
+    "revoked": "已取消",
+    "expired": "已过期"
   },
   "profileExtra": {
     "trips": "旅行",

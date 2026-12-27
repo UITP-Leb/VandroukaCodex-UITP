@@ -736,6 +736,8 @@ export function GroupManagement({
                     {status === "pending" && <><Clock size={16} /><span>{t("groupsExtra.pending")}</span></>}
                     {status === "accepted" && <><Check size={16} /><span>{t("groupsExtra.accepted")}</span></>}
                     {status === "declined" && <><X size={16} /><span>{t("groupsExtra.declined")}</span></>}
+                    {status === "revoked" && <><X size={16} /><span>{t("groupsExtra.revoked")}</span></>}
+                    {status === "expired" && <><Clock size={16} /><span>{t("groupsExtra.expired")}</span></>}
                   </div>
                   {isOrganizer && status === "pending" && (
                     <button
