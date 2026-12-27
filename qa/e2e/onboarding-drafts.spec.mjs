@@ -356,7 +356,13 @@ test("the route follows the answers until the person changes it", async ({ page,
     const ofCulture = await stops();
     await expect(page.getByText("Минск, Беларусь", { exact: true })).toBeVisible();
 
+    // While the catalog does not answer, the earlier route stays; the new one comes with the next visit.
+    const isSuggestion = (url) => url.pathname.endsWith("/locations/catalog") && !url.searchParams.has("ids");
+    await page.route(isSuggestion, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }));
     await answer({ selectedTripGoal: "nature", selectedTripGoals: ["nature"], customTripGoal: "Хочу увидеть зоопарк" });
+    await expect(page.getByRole("button", { name: /^Редактировать остановку: / })).toHaveCount(5);
+    await page.unroute(isSuggestion);
+    await answer({ step: "routePlanning" });
     await eventually(async () => (await stops()).filter((id) => ofCulture.includes(id)).length).toBe(0);
     await eventually(async () => (await stops()).length).toBe(5);
     const { body: wished } = await me.call("GET", `/locations/catalog?limit=24&wish=${encodeURIComponent("Хочу увидеть зоопарк")}`);

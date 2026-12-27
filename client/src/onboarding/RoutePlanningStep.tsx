@@ -82,6 +82,7 @@ const TripRouteMap = dynamic(
 
 /** Places of the first route that may come from the free-text wish; the rest are the nearest ones. */
 const MAX_WISHED_STOPS = 3;
+const NO_STOPS: RouteStop[] = [];
 
 function catalogServiceKind(place: CatalogLocation): "accommodation" | "restaurant" | null {
   const value = `${place.category} ${place.sourceCategory ?? ""}`.toLowerCase();
@@ -344,9 +345,6 @@ export function RoutePlanningStep({
   const locale = i18n.language;
 
   const [activeMapStopId, setActiveMapStopId] = useState<string | null>(null);
-  const [initialRouteLoading, setInitialRouteLoading] = useState(
-    () => !routePlanning.routeInitialized && routePlanning.selectedRouteStops.length === 0,
-  );
   const [loadingStep, setLoadingStep] = useState(0);
   const [catalogById, setCatalogById] = useState<Map<string, CatalogLocation>>(
     () => new Map(),
@@ -362,12 +360,19 @@ export function RoutePlanningStep({
   );
   const routeBasis = routeBasisOf(goals, customTripGoal, departureCoordinates, departureLocation.label);
 
-  const routeStops = routePlanning.selectedRouteStops;
+  const savedStops = routePlanning.selectedRouteStops;
+  const isRouteBuilt = savedStops.length > 0 || Boolean(routePlanning.routeInitialized);
+  const isRouteOutdated = isRouteBuilt && Boolean(routePlanning.routeBasis) && routePlanning.routeBasis !== routeBasis;
+  // Nobody touched the route of the earlier answers: another one is built. It is replaced only
+  // when the new one is ready, so a silent catalog does not leave the trip without a route.
+  const isRouteReplaced = isRouteOutdated && !routePlanning.routeEdited;
+  const [initialRouteLoading, setInitialRouteLoading] = useState(!isRouteBuilt || isRouteReplaced);
+  const showRouteLoading = initialRouteLoading && (!isRouteBuilt || isRouteReplaced);
+  const routeStops = showRouteLoading ? NO_STOPS : savedStops;
   const routePlaceIds = useMemo(
     () => routeStops.map((s) => s.placeId),
     [routeStops],
   );
-  const showRouteLoading = initialRouteLoading && !routePlanning.routeInitialized && routeStops.length === 0;
   const loadingSteps = useMemo(
     () => [
       t("onboarding.routeLoading.building"),
@@ -434,7 +439,7 @@ export function RoutePlanningStep({
     let changed =
       (routePlanning.selectedServiceStops?.length ?? 0) > 0 ||
       (routePlanning.servicePlaceIds?.length ?? 0) > 0;
-    const hydrated = routeStops.flatMap((stop) => {
+    const hydrated = savedStops.flatMap((stop) => {
       const place = catalogById.get(stop.placeId);
       if (!place) return [stop];
       if (catalogServiceKind(place) != null) {
@@ -467,7 +472,7 @@ export function RoutePlanningStep({
       servicePlaceIds: [],
       selectedServiceStops: [],
     }));
-  }, [catalogById, locale, onRoutePlanningChange, routePlanning, routeStops]);
+  }, [catalogById, locale, onRoutePlanningChange, routePlanning, savedStops]);
 
   const startDate = resolveTravelDateString(travelDates.departureDate ?? travelDates.startDate);
   const endDate = resolveTravelDateString(travelDates.returnDate ?? travelDates.endDate);
@@ -542,21 +547,8 @@ export function RoutePlanningStep({
   }, [loadingSteps.length, showRouteLoading]);
 
   useEffect(() => {
-    const isBuilt = routeStops.length > 0 || routePlanning.routeInitialized;
-    const isOutdated = Boolean(routePlanning.routeBasis) && routePlanning.routeBasis !== routeBasis;
-    if (isBuilt && !isOutdated) {
+    if (isRouteBuilt && !isRouteOutdated) {
       setInitialRouteLoading(false);
-      return;
-    }
-    if (isBuilt && !routePlanning.routeEdited) {
-      // Nobody touched the route of the earlier answers: build another one.
-      onRoutePlanningChange((current) => ({
-        ...current,
-        routeInitialized: false,
-        selectedRouteStops: [],
-        recommendedPlaceIds: [],
-        routeBasis: "",
-      }));
       return;
     }
 
@@ -607,12 +599,24 @@ export function RoutePlanningStep({
           paidAlesyaEnabled ? 48 : 24,
           departureCoordinates ? { lat: departureCoordinates[0], lng: departureCoordinates[1] } : undefined,
         );
+        if (cancelled || places.length === 0) return;
         // Food and lodging are not stops of the route.
         const suggestions = places.filter((place) => catalogServiceKind(place) == null);
-        if (cancelled || suggestions.length === 0) return;
+        if (suggestions.length === 0) {
+          if (isRouteReplaced) {
+            onRoutePlanningChange((current) => ({
+              ...current,
+              routeInitialized: false,
+              selectedRouteStops: [],
+              recommendedPlaceIds: [],
+              routeBasis: "",
+            }));
+          }
+          return;
+        }
         mergeCatalogPlaces(suggestions);
 
-        if (isBuilt) {
+        if (isRouteBuilt && !isRouteReplaced) {
           // The person's own route stays; only the places offered beside it follow the new answers.
           onRoutePlanningChange((current) => {
             const inRoute = new Set(current.selectedRouteStops.map((stop) => stop.placeId));
@@ -718,11 +722,10 @@ export function RoutePlanningStep({
     departureLocation.lng,
     mergeCatalogPlaces,
     onRoutePlanningChange,
+    isRouteBuilt,
+    isRouteOutdated,
+    isRouteReplaced,
     routeBasis,
-    routePlanning.routeBasis,
-    routePlanning.routeEdited,
-    routePlanning.routeInitialized,
-    routeStops.length,
     goals,
     customTripGoal,
     paidAlesyaEnabled,
@@ -985,7 +988,7 @@ export function RoutePlanningStep({
             </DndContext>
           </div>
 
-          {recommendedPlaces.length > 0 && (
+          {!showRouteLoading && recommendedPlaces.length > 0 && (
             <div className={styles.discoverSection}>
               <div className={styles.discoverHeader}>
                 <div className={styles.discoverHeaderLeft}>
