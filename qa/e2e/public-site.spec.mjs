@@ -66,13 +66,16 @@ test("the landing loads one hero video, or none for a visitor who avoids motion"
   await page.goto("/ru", { waitUntil: "domcontentloaded" });
   await expect(page.locator(".beltrip-landing-hero video")).toBeVisible();
   await expect.poll(() => videos.length).toBeGreaterThan(0);
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(1_000);
   expect([...new Set(videos)]).toHaveLength(1);
 
   videos.length = 0;
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.reload({ waitUntil: "networkidle" }).catch(() => {});
+  const settings = page.waitForResponse(/\/api\/cms\/site-content/);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await settings;
   await expect(page.locator(".beltrip-landing-hero img").first()).toBeVisible();
+  await page.waitForTimeout(1_000);
   expect(videos).toEqual([]);
 });
 
