@@ -140,6 +140,11 @@ Legacy action/live-service modules can remain temporarily for compatibility whil
 
 ## RAG and Truthfulness
 
+- What the words of a question hint at (a city, a theme) only reorders the results of the knowledge search. It never excludes a text, least of all a reference article.
+- The best score of all found texts decides whether the web is asked.
+- A question waits at most 3 seconds for its vector and 5 seconds for the web. Without them the answer is built from the word search and the catalog.
+- Passages of web pages answer the question they were found for and are not stored. `knowledge_chunks` holds only the catalog and the reference articles.
+- An indexing run that leaves texts without vectors is not complete: the worker repeats it, `rag:index`, `rag:pgvector:check` and `catalog:release:validate-rag` end with an error.
 - Canonical catalog records are the source of stable POI recommendations.
 - Web results are fallback enrichment, not a second catalog.
 - Never invent prices, opening hours, transport schedules, availability, coordinates, or confirmed bookings.

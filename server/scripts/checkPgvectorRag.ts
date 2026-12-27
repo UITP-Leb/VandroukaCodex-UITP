@@ -1,4 +1,5 @@
 import "../src/env.js";
+import { PUBLIC_TOURIST_CANONICAL_SQL } from "../src/catalog/publicPolicy.js";
 import { query } from "../src/db.js";
 
 async function main() {
@@ -36,16 +37,31 @@ async function main() {
     vectors: string;
     locations: string;
     location_vectors: string;
+    public_locations: string;
   }>(
     `SELECT
        count(*)::text AS total,
        count(*) FILTER (WHERE embedding IS NOT NULL)::text AS vectors,
        count(*) FILTER (WHERE source = 'location_catalog')::text AS locations,
-       count(*) FILTER (WHERE source = 'location_catalog' AND embedding IS NOT NULL)::text AS location_vectors
+       count(*) FILTER (WHERE source = 'location_catalog' AND embedding IS NOT NULL)::text AS location_vectors,
+       (SELECT count(*) FROM location_catalog lc
+        WHERE is_active = true AND content_status = 'published' AND alesya_enabled = true
+          AND ${PUBLIC_TOURIST_CANONICAL_SQL})::text AS public_locations
      FROM knowledge_chunks`
   );
 
   const row = counts[0]!;
+  const locations = Number(row.locations);
+  if (locations === 0) throw new Error("the index holds no places: run rag:index");
+  if (locations !== Number(row.public_locations)) {
+    throw new Error(`the index holds ${locations} places of ${row.public_locations} public ones: run rag:index`);
+  }
+  if (Number(row.vectors) < Number(row.total)) {
+    throw new Error(
+      `only ${row.vectors} of ${row.total} chunks have a vector (places: ${row.location_vectors} of ${locations}): ` +
+      "check the balance and the key of the embedding provider, then run rag:index"
+    );
+  }
   console.log(
     `[rag-pgvector] PASS extension=${extension[0].extversion} column=${column[0].type_name} hnsw=yes ` +
     `chunks=${row.total} vectors=${row.vectors} locations=${row.locations} locationVectors=${row.location_vectors}`
