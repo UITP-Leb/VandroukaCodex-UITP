@@ -98,6 +98,28 @@ test("a slow catalog is not reported as an empty one", async ({ page }) => {
   await expect(nothingFound(page)).toHaveCount(0);
 });
 
+test("the search field stays while a failed catalog is asked for again", async ({ page }) => {
+  let failing = true;
+  await page.route((url) => isCatalog(url.href), async (route) => {
+    if (failing) return route.fulfill({ status: 503, json: { error: "unavailable" } });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    return route.fallback();
+  });
+  await openLocations(page);
+  await expect(page.getByText("Не удалось загрузить каталог локаций.")).toBeVisible({ timeout: 20_000 });
+  // The page repeats a failed first request by itself once more.
+  await page.waitForTimeout(2_500);
+  failing = false;
+  const search = page.getByPlaceholder("Поиск локаций...");
+  await search.pressSequentially("Мирский", { delay: 80 });
+  await expect(page.getByText("Не удалось загрузить каталог локаций.")).toHaveCount(0);
+  await expect(nothingFound(page)).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await search.pressSequentially(" замок", { delay: 80 });
+  await expect(card(page, "Мирский замок")).toBeVisible();
+  await expect(search).toHaveValue("Мирский замок");
+});
+
 test("the old cards are dimmed while another page loads and a filter opens its first page", async ({ page }) => {
   const { asked, release } = await serveTwoPages(page, (params) => params.get("page") === "2");
   await openLocations(page);
