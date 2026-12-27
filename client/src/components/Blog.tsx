@@ -14,6 +14,7 @@ import { Modal } from "./ui/Modal";
 import { useAuthStore } from "../store/authStore";
 import { useBookmarksStore } from "../store/bookmarksStore";
 import { getAccessToken, tryRefreshTokens } from "../lib/apiClient";
+import { authErrorMessage } from "../lib/authErrorMessage";
 import { showStockCover } from "../lib/blogCover";
 import { showToast } from "../lib/toast";
 import {
@@ -99,7 +100,7 @@ function PostCard({ post, featured, onOpen }: PostCardProps) {
       tabIndex={0}
       aria-label={post.title}
       onClick={() => onOpen(post)}
-      onKeyDown={(e) => e.key === "Enter" && onOpen(post)}
+      onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && onOpen(post)}
     >
       <div className={styles.cardImage}>
         <img
@@ -439,7 +440,7 @@ export function Blog() {
       });
       setSubmitOpen(false);
     } catch (error) {
-      showToast.error((error as Error).message);
+      showToast.error(authErrorMessage(error, t, "blogExtra.submitFailed"));
     } finally {
       setIsSubmitting(false);
     }

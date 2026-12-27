@@ -156,7 +156,7 @@
 .addConfirm {
   background: var(--c-brand);
   border-color: transparent;
-  color: #fff;
+  color: var(--c-text-inverse);
 
   &:disabled {
     opacity: 0.4;
@@ -239,7 +239,7 @@
   &.checked {
     background: var(--c-brand);
     border-color: var(--c-brand);
-    color: #fff;
+    color: var(--c-text-inverse);
   }
 }
 

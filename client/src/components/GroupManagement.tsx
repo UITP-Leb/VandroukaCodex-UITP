@@ -2,7 +2,7 @@
 
 import { motion, AnimatePresence } from "motion/react";
 import { useRef, useState } from "react";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import { useTranslation } from "react-i18next";
 import {
   X, Plus, Mail, Check, Clock, Edit2,
@@ -248,6 +248,7 @@ export function GroupManagement({
   const handleCloseInvite = () => {
     setShowInvitePanel(false);
   };
+  const inviteOverlayClick = useOverlayClick(handleCloseInvite);
 
   const handleSendInvites = async () => {
     if (!ensureAuth()) return;
@@ -765,7 +766,7 @@ export function GroupManagement({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className={styles.overlay}
-            onClick={handleCloseInvite}
+            {...inviteOverlayClick}
           >
             <motion.div
               initial={{ x: "100%" }}

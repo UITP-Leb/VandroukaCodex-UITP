@@ -39,6 +39,9 @@ import { subscriptionTierName } from "@/lib/subscriptionI18n";
 import { SubscriptionTier } from "@/types/subscription";
 import { toDateInputValue } from "@/lib/dateUtils";
 import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Loader } from "@/components/ui/Loader";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import styles from "./PersonalSessionPage.module.scss";
@@ -225,10 +228,16 @@ function TripCard({ trip, onOpen, onDelete }: { trip: TripCardModel; onOpen: (tr
 
 function TripsView({
   tripCards,
+  loading,
+  loadFailed,
+  onRetry,
   onOpenTrip,
   onDeleteTrip,
 }: {
   tripCards: TripCardModel[];
+  loading: boolean;
+  loadFailed: boolean;
+  onRetry: () => void;
   onOpenTrip: (tripId: string) => void;
   onDeleteTrip: (tripId: string, tripName: string) => void;
 }) {
@@ -243,6 +252,16 @@ function TripsView({
           <span>{t("personal.trips.createText")}</span>
         </ActionButton>
         {tripCards.map((trip) => <TripCard key={trip.id} trip={trip} onOpen={onOpenTrip} onDelete={onDeleteTrip} />)}
+        {loading && (loadFailed || tripCards.length === 0) ? (
+          <Loader />
+        ) : loadFailed && (
+          <div role="alert">
+            <EmptyState
+              title={t("personal.trips.loadError")}
+              actions={<Button size="sm" variant="outline" onClick={onRetry}>{t("common.retry")}</Button>}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -568,6 +587,9 @@ function PersonalSessionPageView({
     [pathname, initialView],
   );
   const trips = useTripsStore((s) => s.trips);
+  const tripsLoading = useTripsStore((s) => s.isLoading);
+  const tripsLoadFailed = useTripsStore((s) => s.loadFailed);
+  const fetchTrips = useTripsStore((s) => s.fetchTrips);
   const setActiveTrip = useTripsStore((s) => s.setActiveTrip);
   const deleteTrip = useTripsStore((s) => s.deleteTrip);
   const listedTrips = useMemo(() => getListedTrips(trips), [trips]);
@@ -869,7 +891,7 @@ function PersonalSessionPageView({
           </div>
         </aside>
         <section className={styles.content}>
-          {view === "trips" && <TripsView tripCards={tripCards} onOpenTrip={openTrip} onDeleteTrip={confirmDeleteTrip} />}
+          {view === "trips" && <TripsView tripCards={tripCards} loading={tripsLoading} loadFailed={tripsLoadFailed} onRetry={() => void fetchTrips()} onOpenTrip={openTrip} onDeleteTrip={confirmDeleteTrip} />}
           {view === "friends" && (
             <FriendsView
               friends={friends}

@@ -3,7 +3,9 @@ import { ApiError } from "@/lib/apiClient";
 
 export function authErrorMessage(error: unknown, t: TFunction, fallbackKey = "auth.errorGeneric"): string {
   if (!(error instanceof ApiError)) {
-    return error instanceof Error ? error.message : String(t(fallbackKey));
+    // The browser words its own failures in English: a request that never left, a file it cannot read.
+    if (error instanceof TypeError) return String(t("apiErrors.network"));
+    return (error instanceof Error && !(error instanceof DOMException) && error.message) || String(t(fallbackKey));
   }
 
   switch (String(error.body?.code ?? "")) {

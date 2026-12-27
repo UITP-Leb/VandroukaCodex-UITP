@@ -14,7 +14,7 @@ const newest = files.filter((file) => /^vandrouka_\d{8}T\d{6}Z\.dump$/.test(file
 
 await sendEmail({
   to: emailSupportAddress(),
-  subject: "[Резервная копия] Ежедневная копия базы не создана",
+  subject: "[Резервная копия] Ежедневная копия базы завершилась ошибкой",
   text: [
     `Сервер ${hostname()}: ежедневная резервная копия базы данных завершилась ошибкой.`,
     `Последняя полная копия: ${newest ? `${directory}/${newest}` : `в ${directory} нет ни одной`}.`,

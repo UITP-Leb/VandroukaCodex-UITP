@@ -2,6 +2,7 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import i18next from "i18next";
+import { usePathname } from "next/navigation";
 import styles from "./ErrorBoundary.module.scss";
 
 interface Props {
@@ -14,17 +15,22 @@ interface Props {
 
 interface State {
   hasError: boolean;
-  error: Error | null;
 }
 
-export class ErrorBoundary extends Component<Props, State> {
-  constructor(props: Props) {
-    super(props);
-    this.state = { hasError: false, error: null };
+/** Another address is another page: the screen of a failure does not stay on it. */
+export function ErrorBoundary(props: Props) {
+  return <ErrorBoundaryView {...props} pathname={usePathname()} />;
+}
+
+class ErrorBoundaryView extends Component<Props & { pathname: string | null }, State> {
+  state: State = { hasError: false };
+
+  static getDerivedStateFromError(): State {
+    return { hasError: true };
   }
 
-  static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error };
+  componentDidUpdate(previousProps: { pathname: string | null }, previousState: State) {
+    if (previousState.hasError && previousProps.pathname !== this.props.pathname) this.handleReset();
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -33,7 +39,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   handleReset = () => {
-    this.setState({ hasError: false, error: null });
+    this.setState({ hasError: false });
   };
 
   render() {
@@ -48,7 +54,7 @@ export class ErrorBoundary extends Component<Props, State> {
               {this.props.title ?? i18next.t("errorBoundary.title")}
             </h2>
             <p className={styles.message}>
-              {this.state.error?.message ?? i18next.t("errorBoundary.message")}
+              {i18next.t("errorBoundary.message")}
             </p>
             <button
               type="button"

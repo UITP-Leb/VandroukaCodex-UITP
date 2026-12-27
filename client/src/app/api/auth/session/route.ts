@@ -26,14 +26,14 @@ async function backendJson(url: string, init?: RequestInit) {
   return { response, body };
 }
 
-async function refreshOnce(refreshToken: string) {
+async function refreshOnce(refreshToken: string, visitor: Record<string, string>) {
   const existing = refreshes.get(refreshToken);
   if (existing) return existing.reply;
 
   const entry: { reply: Promise<BackendReply>; nextToken?: string } = {
     reply: backendJson(`${BACKEND}/api/auth/refresh`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...visitor },
       body: JSON.stringify({ refreshToken }),
     }),
   };
@@ -63,8 +63,9 @@ async function endRefreshChain(refreshToken: string): Promise<string[]> {
   return tokens;
 }
 
-function unavailable(error = "Session service temporarily unavailable") {
-  return NextResponse.json({ error }, { status: 503 });
+/** Without a text the page shows its own one, in the language of the visitor. */
+function unavailable() {
+  return NextResponse.json({ code: "SESSION_UNAVAILABLE" }, { status: 503 });
 }
 
 function publicAuthBody(body: Record<string, unknown>) {
@@ -82,9 +83,9 @@ function responseWithCookies(body: Record<string, unknown>, status: number) {
   return response;
 }
 
-async function fetchUser(accessToken: string) {
+async function fetchUser(accessToken: string, visitor: Record<string, string>) {
   return backendJson(`${BACKEND}/api/auth/me`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+    headers: { Authorization: `Bearer ${accessToken}`, ...visitor },
   });
 }
 
@@ -113,16 +114,17 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const currentAccess = req.cookies.get(ACCESS_COOKIE)?.value;
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
+  const visitor = visitorHeaders(req);
 
   if (currentAccess) {
     try {
-      const me = await fetchUser(currentAccess);
+      const me = await fetchUser(currentAccess, visitor);
       if (me.response.ok && me.body) {
         return NextResponse.json({ user: me.body, accessToken: currentAccess });
       }
       if (me.response.status >= 500) return unavailable();
       if (![401, 403].includes(me.response.status)) {
-        return NextResponse.json({ error: me.body.error ?? "Session check failed" }, { status: me.response.status });
+        return NextResponse.json({ error: me.body.error, code: "SESSION_CHECK_FAILED" }, { status: me.response.status });
       }
     } catch {
       return unavailable();
@@ -135,13 +137,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const refreshed = await refreshOnce(refreshToken);
+    const refreshed = await refreshOnce(refreshToken, visitor);
     if (!refreshed.response.ok) {
       if (refreshed.response.status >= 500) return unavailable();
       const response = NextResponse.json({
         user: null,
         accessToken: null,
-        error: refreshed.body.error ?? "Session expired",
+        error: refreshed.body.error,
+        code: "SESSION_EXPIRED",
       }, { status: refreshed.response.status });
       return [401, 403].includes(refreshed.response.status) ? clearAuthCookies(response) : response;
     }
@@ -149,16 +152,17 @@ export async function GET(req: NextRequest) {
     const accessToken = refreshed.body.accessToken;
     const nextRefreshToken = refreshed.body.refreshToken;
     if (typeof accessToken !== "string" || typeof nextRefreshToken !== "string") {
-      return unavailable("Invalid refresh response");
+      return unavailable();
     }
 
-    const me = await fetchUser(accessToken);
+    const me = await fetchUser(accessToken, visitor);
     if (!me.response.ok || !me.body) {
       if (me.response.status >= 500) return unavailable();
       const response = NextResponse.json({
         user: null,
         accessToken: null,
-        error: "User not found",
+        error: me.body.error,
+        code: "SESSION_EXPIRED",
       }, { status: me.response.status || 401 });
       return [401, 403, 404].includes(me.response.status) ? clearAuthCookies(response) : response;
     }

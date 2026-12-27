@@ -31,15 +31,23 @@ test("date wheel is keyboard selectable",async ({page})=>{
  await page.setViewportSize({width:390,height:844});
  await openLoaded(page,"/ru/events");
  const wheel=page.locator(".beltrip-date-wheel");
- const selected=wheel.locator('[role="button"][tabindex="0"]');
+ const day=wheel.locator('[role="button"][aria-pressed="true"]');
  const today=wheel.locator('[role="button"][aria-current="date"]');
- await expect(selected).toHaveAttribute("aria-current","date");
+ await expect(day).toHaveCount(1);
+ await expect(day).toHaveAttribute("aria-current","date");
  const next=today.locator("xpath=following-sibling::*[1]");
  const nextDay=await next.getAttribute("aria-label");
  await next.focus();
  await page.keyboard.press("Enter");
- await expect(selected).toHaveAttribute("aria-label",nextDay);
+ await expect(day).toHaveAttribute("aria-label",nextDay);
  await expect(today).toHaveAttribute("tabindex","-1");
+ for(const key of ["ArrowDown","ArrowUp"]){
+  const from=await day.innerText();
+  await page.keyboard.press(key);
+  await expect.poll(()=>day.innerText()).not.toBe(from);
+  await expect(wheel.locator('[role="button"]:focus')).toHaveAttribute("aria-pressed","true");
+ }
+ await expect(day).toHaveAttribute("aria-label",nextDay);
 
  // The list below follows the wheel: another month holds other events.
  const titles=()=>page.locator("main h2, main h3").allInnerTexts();
@@ -48,7 +56,7 @@ test("date wheel is keyboard selectable",async ({page})=>{
  const month=page.getByRole("button",{name:"Выбрать месяц"});
  const shownMonth=await month.innerText();
  await page.getByRole("button",{name:"Следующий день"}).focus();
- for(let day=0;day<31&&await month.innerText()===shownMonth;day+=1)await page.keyboard.press("Enter");
+ for(let step=0;step<31&&await month.innerText()===shownMonth;step+=1)await page.keyboard.press("Enter");
  await expect(month).not.toHaveText(shownMonth);
  await expect.poll(titles).not.toEqual(before);
 });

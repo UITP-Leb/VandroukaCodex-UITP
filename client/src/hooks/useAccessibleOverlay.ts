@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from "react";
 
 interface AccessibleOverlayOptions {
   open: boolean;
@@ -34,7 +34,9 @@ export function useAccessibleOverlay({
     const restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (bodyScrollLocks === 0) savedBodyOverflow = document.body.style.overflow;
     bodyScrollLocks += 1;
-    document.body.style.overflow = "hidden";
+    // "clip" stops the page like "hidden" where the overflow of body belongs to the window, but it
+    // never turns body into a scroll container, which would throw sticky headers off the screen.
+    document.body.style.overflow = "clip";
 
     const getFocusables = (): HTMLElement[] =>
       Array.from(containerRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
@@ -84,4 +86,20 @@ export function useAccessibleOverlay({
       if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
     };
   }, [open, closeOnEscape, containerRef]);
+}
+
+/**
+ * Closing by a click beside the dialog. The browser also reports a click on the overlay when text
+ * was selected in a field and the button was released outside: only a press that began there counts.
+ */
+export function useOverlayClick(onClose: () => void) {
+  const pressedHere = useRef(false);
+  return {
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      pressedHere.current = event.target === event.currentTarget;
+    },
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      if (pressedHere.current && event.target === event.currentTarget) onClose();
+    },
+  };
 }

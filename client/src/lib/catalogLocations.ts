@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { api } from "@/lib/apiClient";
 import { catalogPhotoApiUrl, resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import type { RoutePlaceInput } from "@/lib/tripLocationRouteSync";
@@ -117,8 +118,9 @@ export function catalogDescription(place: CatalogLocation, locale: string): stri
   return catalogLocalizedDescription(place, locale);
 }
 
-export function catalogCategoryLabel(place: CatalogLocation): string {
-  return (place.sourceCategory || place.category).toUpperCase();
+/** The sources name more kinds of places than the dictionaries; such a place gets the name of its main category. */
+export function catalogCategoryLabel(place: CatalogLocation, t: TFunction): string {
+  return t([`catalog.categories.${place.sourceCategory}`, `catalog.categories.${normalizeCatalogCategory(place.category)}`]);
 }
 
 export function apiRoutePlaceToCatalog(place: ApiRoutePlace): CatalogLocation {

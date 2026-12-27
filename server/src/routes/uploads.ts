@@ -14,13 +14,14 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const ALLOWED_MIMES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_SIZE = 5 * 1024 * 1024;
+const WRONG_TYPE = "Разрешены только JPG, PNG и WebP";
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_SIZE, files: 1 },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIMES.includes(file.mimetype)) cb(null, true);
-    else cb(new Error(`Недопустимый тип файла: ${file.mimetype}. Разрешены: JPG, PNG, WebP`));
+    else cb(new Error(WRONG_TYPE));
   },
 });
 
@@ -46,7 +47,8 @@ uploadsRouter.post("/avatar", requireAuth, (req: AuthedRequest, res: Response) =
         res.status(400).json({ error: "Файл слишком большой. Максимум 5 MB." });
         return;
       }
-      res.status(400).json({ error: err instanceof Error ? err.message : "Ошибка загрузки файла" });
+      // The other texts of the form parser are written for developers.
+      res.status(400).json({ error: err instanceof Error && err.message === WRONG_TYPE ? WRONG_TYPE : "Ошибка загрузки файла" });
       return;
     }
 

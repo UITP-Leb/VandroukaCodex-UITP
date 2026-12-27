@@ -69,7 +69,11 @@ function renderNode(node: CmsRichTextNode, key: string, parent?: CmsRichTextNode
         return <li key={key} className={styles.cmsNestedItem}>{renderChildren(node, key)}</li>;
       }
       const textAlign = blockStyle(node)?.textAlign;
-      if (parent?.listType !== "check") return <li key={key} style={{ textAlign }}>{renderChildren(node, key)}</li>;
+      if (parent?.listType !== "check") {
+        // The editor counts past the nested lists and may start from another number.
+        const value = parent?.listType === "number" ? node.value : undefined;
+        return <li key={key} value={value} style={{ textAlign }}>{renderChildren(node, key)}</li>;
+      }
       return (
         <li key={key} className={styles.cmsCheckItem} style={{ textAlign }}>
           <input type="checkbox" checked={Boolean(node.checked)} disabled readOnly />

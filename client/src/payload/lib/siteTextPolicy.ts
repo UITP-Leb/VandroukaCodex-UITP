@@ -108,6 +108,27 @@ export function isOutdatedBundledCopy(row: Record<string, unknown>, bundled: Rec
   return Object.entries(bundled).some(([field, text]) => String(row[field] ?? "") !== text);
 }
 
+/** Names that earlier releases gave to one document. A seeded link keeps its copy of such a name. */
+const RETIRED_LINK_LABELS: Record<string, Record<string, readonly string[]>> = {
+  "/terms": {
+    label_ru: ["Правила пользования", "Пользовательское соглашение"],
+    label_be: ["Правілы карыстання"],
+    label_en: ["Terms of Use"],
+    label_zh: ["服务条款"],
+  },
+};
+
+/** The present names for a link that still has a name of an earlier release; the name of an editor stays. */
+export function renamedLinkLabels(row: Record<string, unknown>, bundled: Record<string, string>): Record<string, string> {
+  const retired = RETIRED_LINK_LABELS[String(row.href)] ?? {};
+  return Object.fromEntries(
+    Object.entries(bundled).filter(([field, label]) => {
+      const current = String(row[field] ?? "").trim();
+      return Boolean(label) && label !== current && Boolean(retired[field]?.includes(current));
+    }),
+  );
+}
+
 /** The note that `admin:sync-site-content` leaves on the rows it creates. */
 export const BUNDLED_TEXT_DESCRIPTION = "Синхронизировано из встроенных переводов BELTRIP.";
 

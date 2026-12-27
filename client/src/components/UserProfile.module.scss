@@ -91,7 +91,7 @@
   width: 2.5rem;
   height: 2.5rem;
   background: var(--c-brand);
-  color: white;
+  color: var(--c-text-inverse);
   border-radius: $radius-full;
   display: flex;
   align-items: center;
@@ -533,7 +533,7 @@
     height: 22px;
     border-radius: 50%;
     background: var(--c-brand);
-    color: white;
+    color: var(--c-text-inverse);
     display: inline-flex;
     align-items: center;
     justify-content: center;

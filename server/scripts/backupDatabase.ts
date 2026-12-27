@@ -181,9 +181,9 @@ async function main() {
       await copyVerified(manifestPath, offsiteDir, await sha256(manifestPath));
       await prune(offsiteDir);
     } catch (error) {
+      await writeFile(manifestPath, `${JSON.stringify({ ...manifest, offsite: null }, null, 2)}\n`, { mode: 0o600 });
       if (requireOffsite) throw new Error(`the offsite copy failed, the local one is complete: ${dumpPath}`, { cause: error });
       console.error(`[backup] OFFSITE COPY FAILED, only the local one exists: ${dumpPath}`, error);
-      await writeFile(manifestPath, `${JSON.stringify({ ...manifest, offsite: null }, null, 2)}\n`, { mode: 0o600 });
     }
   }
 

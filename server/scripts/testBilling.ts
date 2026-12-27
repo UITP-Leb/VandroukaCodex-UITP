@@ -56,11 +56,12 @@ async function newTrip(owner: string, ...members: string[]): Promise<string> {
 }
 
 type Reply = { status: number; body: any };
-async function call(user: string, method: string, path: string, body?: unknown): Promise<Reply> {
+async function call(user: string, method: string, path: string, body?: unknown, language = "ru"): Promise<Reply> {
   const response = await fetch(base + path, {
     method,
     headers: {
       "content-type": "application/json",
+      "accept-language": language,
       authorization: `Bearer ${signAccess({ sub: user, email: `${user}@example.test` } as Parameters<typeof signAccess>[0])}`,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -240,6 +241,30 @@ try {
     assert.equal(await tierOf(organizer, tripId), "PAID trip");
     const active = await mode("individual");
     assert.deepEqual([active.status, active.body.code], [409, "GROUP_SUBSCRIPTION_ACTIVE"]);
+  });
+
+  await check("the refusals of the payment page come in the language of the site", async () => {
+    const organizer = await newUser();
+    const member = await newUser();
+    const tripId = await newTrip(organizer, member);
+    const spoken = async (name: string, user: string, method: string, path: string, body?: unknown) => {
+      const answers = await Promise.all(["ru", "be", "en", "zh"].map((language) => call(user, method, path, body, language)));
+      const texts = answers.map((answer) => String(answer.body.error));
+      assert.ok(answers.every((answer) => answer.status >= 400), `${name}: ${JSON.stringify(answers)}`);
+      assert.match(texts[0]!, /[а-я]/i, name);
+      assert.match(texts[2]!, /^[\x20-\x7e]+$/, name);
+      assert.match(texts[3]!, /[\u4e00-\u9fff]/, name);
+      assert.equal(new Set(texts).size, 4, `${name}: ${texts.join(" | ")}`);
+    };
+    const modePath = `/billing/trips/${tripId}/mode`;
+    const groupPayment = () => ({ tier: "PAID", period: "monthly", paymentMethod: "card", targetKind: "trip", tripId, idempotencyKey: randomUUID() });
+    await spoken("mode chosen by a member", member, "PATCH", modePath, { mode: "organizer" });
+    await spoken("group payment before the mode", organizer, "POST", "/billing/checkout", groupPayment());
+    await spoken("group payment by a member", member, "POST", "/billing/checkout", groupPayment());
+    assert.equal((await call(organizer, "PATCH", modePath, { mode: "organizer" })).status, 200);
+    await checkout(organizer, "PAID", tripId);
+    await spoken("mode changed during a payment", organizer, "PATCH", modePath, { mode: "individual" });
+    await spoken("unknown payment", organizer, "GET", `/billing/payments/${randomUUID()}`);
   });
 
   await check("test switches exist only where the environment says so", async () => {

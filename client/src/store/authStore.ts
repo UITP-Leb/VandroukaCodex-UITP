@@ -6,6 +6,7 @@ import {
   clearTokens,
   ApiError,
   getAccessToken,
+  interfaceLanguageHeader,
   restoreSession,
   setAuthRejectedHandler,
   setSessionUserHandler,
@@ -135,7 +136,8 @@ async function browserAuthSession<T>(action: "login" | "register", payload: Reco
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(res.status, data.error ?? data.message ?? "Authentication failed", data);
+    // Without a text of the server the form shows its own one.
+    throw new ApiError(res.status, data.error ?? data.message ?? "", data);
   }
   return data as T;
 }
@@ -333,7 +335,7 @@ export const useAuthStore = create<AuthState>()(
           formData.append("avatar", file);
           return fetch(`${apiBase}/uploads/avatar`, {
             method: "POST",
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            headers: { ...interfaceLanguageHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
             body: formData,
           });
         };
@@ -352,8 +354,8 @@ export const useAuthStore = create<AuthState>()(
           }
           return data.url || data.avatar;
         }
-        const errData = await res.json().catch(() => ({ error: "Upload failed" }));
-        throw new Error(errData.error || "Upload failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new ApiError(res.status, errData.error ?? "", errData);
       },
 
       sendPasswordReset: async (email) => {

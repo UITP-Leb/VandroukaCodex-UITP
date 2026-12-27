@@ -37,6 +37,7 @@ import { useFriendsStore } from "@/store/friendsStore";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { formatLocaleDate } from "@/i18n/formatDate";
 import { api, ApiError } from "@/lib/apiClient";
+import { authErrorMessage } from "@/lib/authErrorMessage";
 import { cn } from "@/lib/utils";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeToggle } from "@/components/ui/ThemeSwitcher";
@@ -292,7 +293,7 @@ function SecuritySection({ setStatus }: { setStatus: (message: string) => void }
       if (!response.ok) throw new Error(data.error ?? t("auth.verifyError"));
       setStatus(data.message ?? t("auth.verifyCodeSent"));
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : t("auth.verifyError"));
+      setStatus(authErrorMessage(error, t, "auth.verifyError"));
     } finally {
       setSendingVerification(false);
     }
@@ -601,7 +602,7 @@ export function ProfileScreen({ section = "overview" }: { section?: ProfileSecti
       }));
       setStatus(t("profileScreen.status.avatarUpdated"));
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : t("profile.avatarUploadError"));
+      setStatus(authErrorMessage(error, t, "profile.avatarUploadError"));
     } finally {
       event.target.value = "";
     }

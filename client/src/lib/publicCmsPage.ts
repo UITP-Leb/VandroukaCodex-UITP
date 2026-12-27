@@ -1,3 +1,4 @@
+import { calendarEventId } from "@/lib/cmsEventRows";
 import type { CmsPage, CmsPageBlock, CmsRichTextNode } from "@/lib/useCmsPage";
 
 const PAGE_FIELDS = [
@@ -9,10 +10,10 @@ const BLOCK_FIELDS = [
 ] as const satisfies readonly (keyof CmsPageBlock)[];
 
 /** Site address of a published record that an editor linked from a text. */
-const INTERNAL_PATHS: Record<string, { prefix: string; statuses: string[] }> = {
-  pages: { prefix: "", statuses: ["published"] },
-  "blog-posts": { prefix: "/article", statuses: ["approved"] },
-  events: { prefix: "/event", statuses: ["published", "archived"] },
+const INTERNAL_PATHS: Record<string, { prefix: string; address: (record: Json) => unknown }> = {
+  pages: { prefix: "", address: (page) => page.status === "published" && page.slug },
+  "blog-posts": { prefix: "/article", address: (post) => post.status === "approved" && (post.slug || post.id) },
+  events: { prefix: "/event", address: calendarEventId },
 };
 
 type Json = Record<string, unknown>;
@@ -20,8 +21,8 @@ type Json = Record<string, unknown>;
 function internalPath(doc: unknown): string | undefined {
   const { relationTo, value } = (doc ?? {}) as { relationTo?: string; value?: Json | number | string };
   const target = INTERNAL_PATHS[String(relationTo)];
-  if (!target || !value || typeof value !== "object" || !target.statuses.includes(String(value.status))) return undefined;
-  return `${target.prefix}/${encodeURIComponent(String(value.slug || value.id))}`;
+  const address = target && value && typeof value === "object" && target.address(value);
+  return address ? `${target.prefix}/${encodeURIComponent(String(address))}` : undefined;
 }
 
 /**
