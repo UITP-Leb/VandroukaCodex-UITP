@@ -12,3 +12,12 @@ CREATE TABLE IF NOT EXISTS outgoing_notices (
 CREATE INDEX IF NOT EXISTS outgoing_notices_sender_idx ON outgoing_notices (sender_id, created_at);
 CREATE INDEX IF NOT EXISTS outgoing_notices_recipient_idx ON outgoing_notices (recipient_hash, created_at);
 CREATE INDEX IF NOT EXISTS outgoing_notices_created_idx ON outgoing_notices (created_at);
+
+-- A reminder letter that did not leave is tried again until the event. Reminders created
+-- before this migration have no next attempt: they are finished.
+ALTER TABLE user_notifications
+  ADD COLUMN IF NOT EXISTS email_attempts INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS email_next_attempt_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS user_notifications_email_due_idx
+  ON user_notifications (email_next_attempt_at)
+  WHERE email_next_attempt_at IS NOT NULL;
