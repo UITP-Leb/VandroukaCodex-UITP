@@ -8,6 +8,8 @@ import { defaultVisitDuration } from "@/lib/catalogLocations";
 import { catalogLanguage, catalogLocalizedName, catalogLocalizedDescription, catalogLocalizedMeta, catalogLocalizedCityLabel, citiesMatchingTranslation } from "@/lib/catalogLocalization";
 import styles from "./CatalogScreenClient.module.scss";
 import { CatalogRatingStars } from "@/components/CatalogRatingStars";
+import { Button } from "@/components/ui";
+import { photoNeedsCredit } from "@/lib/catalogPhoto";
 
 type Locale = "ru" | "en" | "be" | "zh";
 
@@ -101,6 +103,18 @@ function dedupeCatalogItems(items: CatalogApiItem[]): CatalogApiItem[] {
 
 const localeCode = catalogLanguage;
 
+/** Author and license of a photo whose license demands them, linked to its source. */
+function PhotoCredit({ photo }: { photo: NonNullable<CatalogApiItem["photo"]> }) {
+  const { t } = useTranslation();
+  const text = `${photo.attribution} · ${photo.license}`;
+  if (!photo.sourceUrl) return <span className={styles.photoCredit}>{text}</span>;
+  return (
+    <a className={styles.photoCredit} href={photo.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={t("catalog.photoCreditAria", { attribution: photo.attribution, license: photo.license })}>
+      {text}
+    </a>
+  );
+}
+
 const CatalogPhoto = memo(function CatalogPhoto({ item, title, onFailure }: { item: CatalogApiItem; title: string; onFailure: () => void }) {
   const [failed, setFailed] = useState(false);
   if (!item.image || !item.photo || failed) return null;
@@ -111,6 +125,7 @@ const CatalogPhoto = memo(function CatalogPhoto({ item, title, onFailure }: { it
     <div className={styles.cardImage}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img data-testid={`catalog-photo-${item.id}`} src={src} alt={title} loading="lazy" decoding="async" onError={() => { setFailed(true); onFailure(); }} />
+      {photoNeedsCredit(item.photo.license) && <PhotoCredit photo={item.photo} />}
     </div>
   );
 });
@@ -159,7 +174,7 @@ export function CatalogScreenClient() {
   const [items, setItems] = useState<CatalogApiItem[]>([]);
   const [cities, setCities] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [category, setCategory] = useState("all");
@@ -167,17 +182,25 @@ export function CatalogScreenClient() {
   const [city, setCity] = useState("");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
+  const [debouncedMinPrice, setDebouncedMinPrice] = useState("");
+  const [debouncedMaxPrice, setDebouncedMaxPrice] = useState("");
   const [unknownPrice, setUnknownPrice] = useState("include");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const requestVersionRef = useRef(0);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setDebouncedMinPrice(minPrice);
+      setDebouncedMaxPrice(maxPrice);
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [maxPrice, minPrice, search]);
+  const invalidPriceRange = Boolean(debouncedMinPrice && debouncedMaxPrice) && Number(debouncedMaxPrice) < Number(debouncedMinPrice);
 
   const buildParams = useCallback((requestedPage: number) => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), page: String(requestedPage), unknownPrice, withPhoto: "1" });
@@ -190,18 +213,24 @@ export function CatalogScreenClient() {
       const cities = citiesMatchingTranslation(debouncedSearch, i18n.language);
       if (cities.length) params.set("matchedCities", cities.join(","));
     }
-    if (minPrice) params.set("minPrice", minPrice);
-    if (maxPrice) params.set("maxPrice", maxPrice);
+    if (debouncedMinPrice) params.set("minPrice", debouncedMinPrice);
+    if (debouncedMaxPrice) params.set("maxPrice", debouncedMaxPrice);
     return params;
-  }, [category, city, debouncedSearch, i18n.language, maxPrice, minPrice, theme, unknownPrice]);
+  }, [category, city, debouncedMaxPrice, debouncedMinPrice, debouncedSearch, i18n.language, theme, unknownPrice]);
 
   useEffect(() => {
     const controller = new AbortController();
     const version = ++requestVersionRef.current;
     const baseUrl = `${getPublicApiBase()}/locations/catalog`;
-    setLoading(true);
     setLoadingMore(false);
-    setError(null);
+    setLoadMoreFailed(false);
+    if (invalidPriceRange) {
+      // Nothing to ask for: the last list stays until the range makes sense again.
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setFailed(false);
     setPage(1);
     fetch(`${baseUrl}?${buildParams(1).toString()}`, { signal: controller.signal })
       .then(async (response) => {
@@ -217,17 +246,18 @@ export function CatalogScreenClient() {
       })
       .catch((caught: Error) => {
         if (caught.name === "AbortError" || requestVersionRef.current !== version) return;
-        setError(t("catalog.loadError"));
+        setFailed(true);
         setLoading(false);
       });
     return () => controller.abort();
-  }, [buildParams, t]);
+  }, [buildParams, invalidPriceRange]);
 
   const loadMore = useCallback(async () => {
-    if (loading || loadingMore || page >= totalPages) return;
+    if (loading || loadingMore || invalidPriceRange || page >= totalPages) return;
     const version = requestVersionRef.current;
     const nextPage = page + 1;
     setLoadingMore(true);
+    setLoadMoreFailed(false);
     try {
       const response = await fetch(`${getPublicApiBase()}/locations/catalog?${buildParams(nextPage).toString()}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -237,22 +267,22 @@ export function CatalogScreenClient() {
       setPage(nextPage);
       setTotalPages(Math.max(nextPage, result.totalPages || nextPage));
     } catch {
-      if (requestVersionRef.current === version) setTotalPages(page);
+      if (requestVersionRef.current === version) setLoadMoreFailed(true);
     } finally {
       if (requestVersionRef.current === version) setLoadingMore(false);
     }
-  }, [buildParams, loading, loadingMore, page, totalPages]);
+  }, [buildParams, invalidPriceRange, loading, loadingMore, page, totalPages]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
-    if (!node || loading || loadingMore || page >= totalPages) return;
+    if (!node || loading || loadingMore || loadMoreFailed || page >= totalPages) return;
     const observer = new IntersectionObserver(
       (entries) => { if (entries.some((entry) => entry.isIntersecting)) void loadMore(); },
       { rootMargin: "480px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [loadMore, loading, loadingMore, page, totalPages]);
+  }, [loadMore, loadMoreFailed, loading, loadingMore, page, totalPages]);
 
   return (
     <div className={styles.page}>
@@ -277,16 +307,23 @@ export function CatalogScreenClient() {
           <label><span>{t("catalog.collectionFilter")}</span><select value={theme} onChange={(event) => setTheme(event.target.value)}><option value="">{t("catalog.allCollections")}</option>{themeCollections.map((item) => <option key={item.value} value={item.value}>{t(item.labelKey)}</option>)}</select></label>
           <label><span>{t("catalog.city")}</span><select value={city} onChange={(event) => setCity(event.target.value)}><option value="">{t("catalog.allCities")}</option>{cities.map((value) => <option key={value} value={value}>{catalogLocalizedCityLabel(value, i18n.language)}</option>)}</select></label>
           <label><span>{t("catalog.minPrice")}</span><input type="number" min="0" max="1000000" step="1" value={minPrice} onChange={(event) => setMinPrice(event.target.value)} /></label>
-          <label><span>{t("catalog.maxPrice")}</span><input type="number" min="0" max="1000000" step="1" value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} /></label>
+          <label><span>{t("catalog.maxPrice")}</span><input type="number" min="0" max="1000000" step="1" value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} aria-invalid={invalidPriceRange || undefined} /></label>
           <label><span>{t("catalog.unknownPrices")}</span><select value={unknownPrice} onChange={(event) => setUnknownPrice(event.target.value)}><option value="include">{t("catalog.unknownInclude")}</option><option value="exclude">{t("catalog.unknownExclude")}</option><option value="only">{t("catalog.unknownOnly")}</option></select></label>
         </div>
+        {invalidPriceRange && <p className={`${styles.pricePolicy} ${styles.error}`} role="alert">{t("tripWorkspace.locations.priceRangeError")}</p>}
         <p className={styles.pricePolicy}>{t("catalog.pricePolicy")}</p>
       </div>
 
       {loading && <div className={styles.state}><div className={styles.spinner} /><p>{t("catalog.loading")}</p></div>}
-      {error && <div className={styles.state}><p className={styles.error}>{error}</p></div>}
-      {!loading && !error && items.length === 0 && <div className={styles.state}><p>{t("catalog.noResults")}</p></div>}
-      {!loading && !error && items.length > 0 && <div className={styles.grid}>{items.map((item) => <CatalogCard key={item.id} item={item} />)}</div>}
+      {failed && <div className={styles.state}><p className={styles.error}>{t("catalog.loadError")}</p></div>}
+      {!loading && !failed && !invalidPriceRange && items.length === 0 && <div className={styles.state}><p>{t("catalog.noResults")}</p></div>}
+      {!loading && !failed && items.length > 0 && <div className={styles.grid}>{items.map((item) => <CatalogCard key={item.id} item={item} />)}</div>}
+      {loadMoreFailed && (
+        <div className={styles.state} role="alert">
+          <p className={styles.error}>{t("catalog.loadError")}</p>
+          <Button size="sm" variant="outline" onClick={() => void loadMore()}>{t("common.retry")}</Button>
+        </div>
+      )}
       <div ref={loadMoreRef} className={styles.loadMoreSentinel} aria-hidden />
     </div>
   );
