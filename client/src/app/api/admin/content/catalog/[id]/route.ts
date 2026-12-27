@@ -139,29 +139,52 @@ const fieldMap = {
   isActive: "is_active",
 } as const;
 
-function validateMergedCatalogRow(row: Record<string, unknown>) {
+const PHOTO_RIGHTS_COLUMNS = [
+  "photo_source_url", "photo_attribution", "photo_license_code", "photo_license_url", "photo_verified_at", "photo_approved",
+] as const;
+
+function comparableRight(column: string, value: unknown): string {
+  if (value === null || value === undefined) return "";
+  return column === "photo_verified_at" ? new Date(value as string | Date).toISOString() : String(value);
+}
+
+const PUBLICATION_REQUIREMENTS = {
+  source: "Для публикации нужен URL или внутренний идентификатор источника",
+  coordinates: "Публичное туристическое место должно находиться в границах Беларуси",
+  photo: "Перед публикацией выберите и подтвердите фотографию с проверенными правами",
+} as const;
+
+/** What a place still lacks before publication: keys of the texts above and codes of empty languages. */
+function publicationGaps(row: Record<string, unknown>): string[] {
+  const gaps: string[] = [];
+  if (!row.source_url && !row.source_reference) gaps.push("source");
+  const lat = Number(row.lat);
+  const lng = Number(row.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 51.2 || lat > 56.3 || lng < 23.1 || lng > 32.8) gaps.push("coordinates");
+  if (!row.photo_approved || typeof row.image !== "string" || !row.image.trim()) gaps.push("photo");
+  const fallbacks = new Set(Array.isArray(row.locale_fallbacks) ? row.locale_fallbacks : []);
+  const texts = {
+    ru: [row.name_ru || row.name, row.description_ru || row.description],
+    en: [row.name_en, row.description_en],
+    be: [row.name_be, row.description_be],
+    zh: [row.name_zh, row.description_zh],
+  };
+  for (const [locale, [name, description]] of Object.entries(texts)) {
+    if ((!name || !description) && !fallbacks.has(locale)) gaps.push(locale);
+  }
+  return gaps;
+}
+
+function validateMergedCatalogRow(row: Record<string, unknown>, before: Record<string, unknown>) {
   if (row.content_status === "published") {
-    if (!row.source_url && !row.source_reference) {
-      throw new AdminHttpError(400, "Для публикации нужен URL или внутренний идентификатор источника");
+    // Imported places are on the site without an approved photo. An edit of such a
+    // place publishes nothing new, so it is refused only for what the edit itself breaks.
+    const known = before.content_status === "published" && before.is_active ? publicationGaps(before) : [];
+    const gaps = publicationGaps(row).filter((gap) => !known.includes(gap));
+    for (const [key, text] of Object.entries(PUBLICATION_REQUIREMENTS)) {
+      if (gaps.includes(key)) throw new AdminHttpError(400, text);
     }
-    const lat = Number(row.lat);
-    const lng = Number(row.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 51.2 || lat > 56.3 || lng < 23.1 || lng > 32.8) {
-      throw new AdminHttpError(400, "Публичное туристическое место должно находиться в границах Беларуси");
-    }
-    if (!row.photo_approved || typeof row.image !== "string" || !row.image.trim()) {
-      throw new AdminHttpError(400, "Перед публикацией выберите и подтвердите фотографию с проверенными правами");
-    }
-    const fallbacks = new Set(Array.isArray(row.locale_fallbacks) ? row.locale_fallbacks : []);
-    const missingLocales = [
-      ["ru", row.name_ru || row.name, row.description_ru || row.description],
-      ["en", row.name_en, row.description_en],
-      ["be", row.name_be, row.description_be],
-      ["zh", row.name_zh, row.description_zh],
-    ].filter(([locale, name, description]) => (!name || !description) && !fallbacks.has(locale));
-    if (missingLocales.length > 0) {
-      throw new AdminHttpError(400, `Не заполнены локали и не указан fallback: ${missingLocales.map(([locale]) => locale).join(", ")}`);
-    }
+    if (gaps.length > 0) throw new AdminHttpError(400, `Не заполнены локали и не указан fallback: ${gaps.join(", ")}`);
   }
   if (row.photo_approved) {
     if (
@@ -213,10 +236,11 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       if (merged.duration_minutes != null && merged.duration_max_minutes != null && Number(merged.duration_max_minutes) < Number(merged.duration_minutes)) {
         throw new AdminHttpError(400, "Окончание длительности раньше начала");
       }
-      validateMergedCatalogRow(merged);
-      const photoRightsTouched = [
-        "photoSourceUrl", "photoAttribution", "photoLicenseCode", "photoLicenseUrl", "photoVerifiedAt", "photoApproved",
-      ].some((key) => Object.prototype.hasOwnProperty.call(body, key));
+      validateMergedCatalogRow(merged, before.rows[0]);
+      // The editor sends the whole card back. The stored photo has its own copy of the
+      // rights, which may be the only one, so only a real change is written to it.
+      const photoRightsTouched = PHOTO_RIGHTS_COLUMNS.some((column) =>
+        comparableRight(column, merged[column]) !== comparableRight(column, before.rows[0][column]));
       const taxonomyTouched = ["themeTags", "aliases", "unescoStatus", "protectedAreaTags", "alesyaEnabled"]
         .some((key) => Object.prototype.hasOwnProperty.call(body, key));
       if (taxonomyTouched) assignments.push("taxonomy_verified_at=now()", "catalog_version=2");
