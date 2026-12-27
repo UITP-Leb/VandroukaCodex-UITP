@@ -240,7 +240,8 @@ assert.ok(wishWordPatterns("a.*(b|c)[ (((замок)))").every((word) => new Reg
     if (url.pathname === "/to") return void res.writeHead(302, { location: url.searchParams.get("url")! }).end();
     const hops = /^\/hops\/(\d+)$/.exec(url.pathname);
     if (hops) return void res.writeHead(302, { location: hops[1] === "1" ? "/photo.png" : `/hops/${Number(hops[1]) - 1}` }).end();
-    // Any other address never answers.
+    // Any other address gives no answer: a download without a limit of its own ends here with another error.
+    setTimeout(() => res.destroy(), 5_000).unref();
   }).listen(0, "127.0.0.1");
   await new Promise((done) => photoServer.once("listening", done));
   const serverPort = (photoServer.address() as AddressInfo).port;

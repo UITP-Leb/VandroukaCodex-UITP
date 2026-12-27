@@ -6,9 +6,7 @@ const tripPath = `/ru/dashboard/trip/${process.env.QA_RESPONSIVE_TRIP_ID}`;
 // Accepted until the design changes: pale captions of the palette, and cards that open as a whole and hold buttons of their own.
 const knownViolations = {
   "/": ["color-contrast"],
-  "/ru/tariffs": ["color-contrast"],
   "/ru/dashboard/trips": ["color-contrast"],
-  "/ru/dashboard/settings": ["color-contrast"],
   [`${tripPath}/route`]: ["nested-interactive"],
   [`${tripPath}/locations`]: ["nested-interactive"],
 };

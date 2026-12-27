@@ -14,6 +14,7 @@ import { useAuthStore } from "../store/authStore";
 import { countUnreadMessages } from "@/lib/tripUnread";
 import { tripDurationText } from "@/lib/tripTravelDates";
 import { useSubscriptionStore } from "../store/subscriptionStore";
+import { subscriptionTierName } from "@/lib/subscriptionI18n";
 import { api } from "@/lib/apiClient";
 import styles from "./NotificationCenter.module.scss";
 
@@ -168,7 +169,7 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
           tier === "FREE"
             ? "notifications.generated.subscriptionFreeMessage"
             : "notifications.generated.subscriptionPaidMessage",
-          { tier },
+          { tier: subscriptionTierName(t, tier) },
         ),
         timestamp: new Date(subscription.startDate).toISOString(),
         read: true,

@@ -579,8 +579,8 @@
       "chatTitle": "New chat message",
       "chatMessage": "“{{trip}}”: {{message}}",
       "subscriptionTitle": "Subscription active",
-      "subscriptionFreeMessage": "{{tier}} is active. Upgrade for group planning.",
-      "subscriptionPaidMessage": "{{tier}} is active. All features are available.",
+      "subscriptionFreeMessage": "The {{tier}} plan is active. Upgrade for group planning.",
+      "subscriptionPaidMessage": "The {{tier}} plan is active. All features are available.",
       "welcomeTitle": "Welcome to BELTRIP!",
       "welcomeMessage": "Create your first trip and ask AI Guide Alesya to plan a route around Belarus."
     }
