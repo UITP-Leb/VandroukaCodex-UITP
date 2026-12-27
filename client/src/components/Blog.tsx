@@ -14,6 +14,7 @@ import { Modal } from "./ui/Modal";
 import { useAuthStore } from "../store/authStore";
 import { useBookmarksStore } from "../store/bookmarksStore";
 import { getAccessToken, tryRefreshTokens } from "../lib/apiClient";
+import { showStockCover } from "../lib/blogCover";
 import { showToast } from "../lib/toast";
 import {
   CATEGORY_LABELS,
@@ -103,10 +104,7 @@ function PostCard({ post, featured, onOpen }: PostCardProps) {
           src={post.coverImage}
           alt={post.title}
           loading="lazy"
-          onError={(e) => {
-            (e.target as HTMLImageElement).src =
-              "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-          }}
+          onError={(e) => showStockCover(e.currentTarget)}
         />
         <div className={styles.cardImageOverlay} aria-hidden="true" />
         <Badge tone={categoryTone(post.category)} size="sm" className={styles.cardCategory}>
@@ -212,10 +210,7 @@ function ArticleView({ post, onBack, related }: { post: BlogPost; onBack: () => 
         <img
           src={post.coverImage}
           alt={post.title}
-          onError={(e) => {
-            (e.target as HTMLImageElement).src =
-              "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-          }}
+          onError={(e) => showStockCover(e.currentTarget)}
         />
         <div className={styles.articleHeroOverlay} aria-hidden="true" />
         <div className={styles.articleHeroContent}>
@@ -280,10 +275,7 @@ function ArticleView({ post, onBack, related }: { post: BlogPost; onBack: () => 
                     src={r.coverImage}
                     alt={r.title}
                     className={styles.relatedImg}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=60";
-                    }}
+                    onError={(e) => showStockCover(e.currentTarget, "w=400&q=60")}
                   />
                   <span className={styles.relatedTitle}>{r.title}</span>
                 </button>
