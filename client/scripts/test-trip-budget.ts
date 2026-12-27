@@ -1,6 +1,8 @@
-/** Budget amounts, the currency of an estimate, the first load of a budget and payments that are kept on the server. */
+/** Budget amounts, the currency of an estimate, the first load of a budget, payments kept on the server and Excel files. */
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { QueryClient } from "@tanstack/react-query";
+import excelJs from "exceljs";
 import { createStore } from "zustand/vanilla";
 import { tripEstimate } from "../src/hooks/useTripEstimateSummary";
 import { prefetchTripWorkspaceSections, tripQueryKeys } from "../src/lib/tripQueryKeys";
@@ -101,4 +103,57 @@ await slow;
 assert.equal(shownLimit(), 100);
 cache.clear();
 
-console.log("trip budget: amounts, estimate currency, first load and saved payments passed");
+// Excel files are in the language of the interface and hold the budget of the person who exports.
+Object.assign(globalThis, { require: createRequire(new URL("../src/i18n/messages.ts", import.meta.url)) });
+const { default: i18n, changeAppLanguage } = await import("../src/i18n/config");
+const { exportActivitiesToExcel, exportRouteToExcel, exportTripRoutePlanToExcel } = await import("../src/lib/pdfExport");
+let file: { name: string; blob: Blob };
+globalThis.document = {
+  createElement: () => ({ click() { file.name = this.download; }, download: "" }),
+} as unknown as Document;
+URL.createObjectURL = (blob) => {
+  file = { name: "", blob: blob as Blob };
+  return "blob:test";
+};
+async function sheets(): Promise<Record<string, unknown[][]>> {
+  const workbook = new excelJs.Workbook();
+  await workbook.xlsx.load(await file.blob.arrayBuffer());
+  return Object.fromEntries(workbook.worksheets.map((sheet) => {
+    const rows: unknown[][] = [];
+    sheet.eachRow((row) => rows.push((row.values as unknown[]).slice(1)));
+    return [sheet.name, rows];
+  }));
+}
+const route = {
+  destination: "Brest", description: "Two days", totalDuration: "2 days",
+  points: [{ name: "Fortress", description: "Memorial", category: "culture", estimatedCost: 80 }],
+  budget: { transport: 120, accommodation: 200, food: 50, activities: 80, total: 450 },
+} as unknown as Parameters<typeof exportRouteToExcel>[0];
+const plan = {
+  tripName: "Brest",
+  stops: [{ day: 1, time: "09:30", name: "Fortress", description: "Memorial" }],
+  legs: [],
+  budget: { currency: "BYN", total_spent: 51, categories: [{ id: "food", spent: 51 }, { id: "transport", spent: 0 }] },
+};
+for (const locale of ["en", "ru", "be", "zh"] as const) {
+  await changeAppLanguage(locale);
+  const text = (key: string) => i18n.t(key);
+  await exportRouteToExcel(route);
+  const [exported] = Object.values(await sheets());
+  assert.deepEqual(exported!.slice(0, 4).map((row) => row[0]), [text("pdf.route"), text("pdf.description"), text("pdf.duration"), "Nr"]);
+  assert.deepEqual(exported!.at(-1), [text("pdf.total"), "", "", "", 450]);
+  assert.equal(file!.name, `Brest_${text("pdf.routeFilename")}.xlsx`);
+  await exportActivitiesToExcel([{ name: "Fortress", category: "culture", price: 80 }], "");
+  assert.deepEqual((await sheets())[text("pdf.activities")]![0], [text("pdf.trip"), text("pdf.activities")]);
+  await exportTripRoutePlanToExcel(plan, locale);
+  assert.deepEqual((await sheets())[text("pdf.budget")], [
+    [text("pdf.category"), text("pdf.cost"), text("pdf.currency")],
+    [text("tripWorkspace.budget.categories.food"), 51, "BYN"],
+    [text("pdf.total"), 51, "BYN"],
+  ]);
+}
+await changeAppLanguage("en");
+await exportRouteToExcel(route);
+assert.doesNotMatch(JSON.stringify(await sheets()), /[А-Яа-я]/);
+
+console.log("trip budget: amounts, estimate currency, first load, saved payments and Excel files passed");
