@@ -83,7 +83,8 @@ function ArticleDetail({ id, known }: { id: string; known: KnownPost }) {
                   return (
                     <ul key={i} className="space-y-4 my-8">
                       {block.items.map((item, j) => {
-                        const [boldPart, ...rest] = item.split(':');
+                        // The bundled lists begin every point with a label; in a text of the CMS a colon may stand in a time or in an address.
+                        const [boldPart, ...rest] = article.fromCms ? [item] : item.split(':');
                         if (rest.length > 0) {
                           return (
                             <li key={j} className="text-black/80 text-lg md:text-xl font-light leading-relaxed flex items-start">
