@@ -22,6 +22,10 @@ type CatalogRow = {
   name_be: string | null;
   name_zh: string | null;
   description: string;
+  description_ru: string | null;
+  description_en: string | null;
+  description_be: string | null;
+  description_zh: string | null;
   category: string;
   rating: string;
   rating_source_url: string | null;
@@ -102,6 +106,18 @@ const DESTINATION_ALIASES: Record<string, string[]> = {
   "mogilev-region": ["могилевская", "могилёвская", "mogilev region", "магілёўская", "莫吉廖夫州"],
 };
 
+/** A trip shows its destination as text, so the import writes a name instead of the code of the planner. */
+const DESTINATION_NAMES: Record<GuestPlannerInput["destination"], Record<GuestPlannerInput["locale"], string>> = {
+  belarus: { ru: "Беларусь", en: "Belarus", be: "Беларусь", zh: "白俄罗斯" },
+  minsk: { ru: "Минск", en: "Minsk", be: "Мінск", zh: "明斯克" },
+  "minsk-region": { ru: "Минская область", en: "Minsk Region", be: "Мінская вобласць", zh: "明斯克州" },
+  "brest-region": { ru: "Брестская область", en: "Brest Region", be: "Брэсцкая вобласць", zh: "布列斯特州" },
+  "grodno-region": { ru: "Гродненская область", en: "Grodno Region", be: "Гродзенская вобласць", zh: "格罗德诺州" },
+  "vitebsk-region": { ru: "Витебская область", en: "Vitebsk Region", be: "Віцебская вобласць", zh: "维捷布斯克州" },
+  "gomel-region": { ru: "Гомельская область", en: "Gomel Region", be: "Гомельская вобласць", zh: "戈梅利州" },
+  "mogilev-region": { ru: "Могилёвская область", en: "Mogilev Region", be: "Магілёўская вобласць", zh: "莫吉廖夫州" },
+};
+
 function plainText(value: string | null | undefined, max = 600): string {
   return String(value ?? "")
     .replace(/<[^>]*>/g, " ")
@@ -128,6 +144,10 @@ function catalogNames(row: CatalogRow): GuestPlannerPlace["names"] {
   };
 }
 
+function catalogDescription(row: CatalogRow, locale: GuestPlannerInput["locale"]): string {
+  return plainText(row[`description_${locale}`] || row.description_ru || row.description);
+}
+
 function mapCatalogRow(row: CatalogRow, locale: GuestPlannerInput["locale"] = "ru"): GuestPlannerPlace {
   const names = catalogNames(row);
   const hasVerifiedPrice = Boolean(row.entry_fee_source_url || row.entry_fee_source_reference);
@@ -143,7 +163,7 @@ function mapCatalogRow(row: CatalogRow, locale: GuestPlannerInput["locale"] = "r
     id: row.id,
     name: names[locale],
     names,
-    description: plainText(row.description),
+    description: catalogDescription(row, locale),
     category: normalizedCategory(row.category),
     rating: publicRating(Number(row.rating)),
     duration: row.duration_source ? plainText(row.duration, 80) || null : null,
@@ -225,7 +245,8 @@ export async function listGuestPlannerCatalog(options: {
   );
   const rows = await query<CatalogRow>(
     `SELECT lc.id, lc.name, lc.name_ru, lc.name_en, lc.name_be, lc.name_zh,
-            lc.description, lc.category, lc.rating, lc.rating_source_url, lc.rating_scale, lc.rating_count,
+            lc.description, lc.description_ru, lc.description_en, lc.description_be, lc.description_zh,
+            lc.category, lc.rating, lc.rating_source_url, lc.rating_scale, lc.rating_count,
             lc.duration, lc.duration_source, lc.lat, lc.lng,
             lc.city, lc.region, lc.entry_fee, lc.price_details, lc.entry_fee_source_url, lc.entry_fee_source_reference,
             (lcp.catalog_id IS NOT NULL) AS photo_stored, lcp.attribution AS photo_attribution,
@@ -235,7 +256,7 @@ export async function listGuestPlannerCatalog(options: {
      FROM location_catalog lc
      LEFT JOIN location_catalog_photos lcp ON lcp.catalog_id = lc.id
      WHERE ${conditions.join(" AND ")}
-     ORDER BY lc.category ASC, COALESCE(lc.city, '') ASC, lc.name ASC, lc.id ASC
+     ORDER BY ROW_NUMBER() OVER (PARTITION BY lc.category ORDER BY COALESCE(lc.city, ''), lc.name, lc.id), lc.category, lc.id
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   );
@@ -253,7 +274,8 @@ export async function listGuestPlannerCatalog(options: {
 export async function loadGuestPlannerPlaces(input: GuestPlannerInput): Promise<GuestPlannerPlace[]> {
   const rows = await query<CatalogRow>(
     `SELECT lc.id, lc.name, lc.name_ru, lc.name_en, lc.name_be, lc.name_zh,
-            lc.description, lc.category, lc.rating, lc.rating_source_url, lc.rating_scale, lc.rating_count,
+            lc.description, lc.description_ru, lc.description_en, lc.description_be, lc.description_zh,
+            lc.category, lc.rating, lc.rating_source_url, lc.rating_scale, lc.rating_count,
             lc.duration, lc.duration_source, lc.lat, lc.lng,
             lc.city, lc.region, lc.entry_fee, lc.price_details, lc.entry_fee_source_url, lc.entry_fee_source_reference,
             (lcp.catalog_id IS NOT NULL) AS photo_stored, lcp.attribution AS photo_attribution,
@@ -362,6 +384,13 @@ function importedTripName(input: GuestPlannerInput, places: GuestPlannerPlace[])
   return `${prefix}: ${places[0]?.city || places[0]?.region || places[0]?.name || "Belarus"}`.slice(0, 160);
 }
 
+/** Only the organizer is a member after the import, so the trip states how many people it is for. */
+function importedTripDescription(input: GuestPlannerInput): string {
+  if (input.travelers < 2) return "";
+  const label = { ru: "Путешественников: ", en: "Travelers: ", be: "Падарожнікаў: ", zh: "旅行人数：" }[input.locale];
+  return `${label}${input.travelers}`;
+}
+
 function routeDay(index: number, input: GuestPlannerInput): number {
   const days = Math.max(1, Math.round((Date.parse(`${input.endDate}T00:00:00Z`) - Date.parse(`${input.startDate}T00:00:00Z`)) / 86_400_000) + 1);
   return Math.min(index + 1, days);
@@ -378,6 +407,7 @@ async function insertImportedTrip(
     onboardingCompleted: true,
     step: "complete",
     tripType: workspaceMode,
+    travelers: input.travelers,
     budgetMode: "use-budget",
     budgetAmount: input.budget,
     budgetCurrency: "BYN",
@@ -412,7 +442,7 @@ async function insertImportedTrip(
     transport: { preferredTransport: input.budget === 0 ? "walk" : "car", segments: [] },
   });
   const routeJson = {
-    destination: input.destination,
+    destination: DESTINATION_NAMES[input.destination][input.locale],
     departure: {
       name: input.departure.label,
       country: input.departure.country,
@@ -427,8 +457,8 @@ async function insertImportedTrip(
   const name = importedTripName(input, places);
   await client.query(
     `INSERT INTO trips (id, owner_id, name, description, note, start_date, end_date, total_budget, currency, workspace_mode, route_json, creation_state_json, created_at, updated_at)
-     VALUES ($1, $2, $3, '', '', $4, $5, $6, 'BYN', $7, $8::jsonb, $9::jsonb, now(), now())`,
-    [input.draftId, userId, name, input.startDate, input.endDate, input.budget, workspaceMode, JSON.stringify(routeJson), JSON.stringify(creationState)],
+     VALUES ($1, $2, $3, $10, '', $4, $5, $6, 'BYN', $7, $8::jsonb, $9::jsonb, now(), now())`,
+    [input.draftId, userId, name, input.startDate, input.endDate, input.budget, workspaceMode, JSON.stringify(routeJson), JSON.stringify(creationState), importedTripDescription(input)],
   );
   const organizerMembership = await client.query<{ membership_id: string }>(
     `INSERT INTO trip_members (trip_id, user_id, role, joined_at, status)

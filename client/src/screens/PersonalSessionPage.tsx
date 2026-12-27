@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/apiClient";
 import { DEFAULT_LOCALE, getLocaleFromPath, stripLocaleFromPath, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeArticle } from "@/i18n/publicContent";
 import { articles as landingArticles, type ArticleContentBlock } from "@/landing/data/articles";
@@ -141,7 +142,7 @@ function formatDateRange(startDate: string | undefined, endDate: string | undefi
   const format = (value: string) => {
     const date = calendarDate(value);
     return date
-      ? new Intl.DateTimeFormat(locale, { month: "short", day: "2-digit" }).format(date)
+      ? formatLocaleDate(date, locale, { month: "short", day: "2-digit" })
       : value;
   };
   if (startDate && endDate) return `${format(startDate)} - ${format(endDate)}`;

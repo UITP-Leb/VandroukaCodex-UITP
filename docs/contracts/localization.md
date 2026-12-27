@@ -1,5 +1,9 @@
 # Localization
 
+## Dates
+
+Browsers based on Chromium have no Belarusian dates: `Intl` answers in the language of the browser. Format every visible date with `formatLocaleDate` / `localeDateParts` (`client/src/i18n/formatDate.ts`), which brings its own Belarusian months and weekdays, and pass date-fns patterns through `datePattern` (`client/src/lib/dateUtils.ts`), which holds the Chinese order. Never join a day and a month by hand.
+
 ## Editorial content
 
 Reader-facing CMS `pages` and `page-blocks` are published only on their exact locale (`ru`, `be`, `en`, `zh`). Do not fall back to a Russian CMS body on non-Russian routes. Built-in legal/about/pricing content continues to use the per-language i18n dictionaries when no matching published CMS page exists; additional dynamic CMS-only pages return 404 until a reviewed translation is published.
@@ -7,6 +11,10 @@ Reader-facing CMS `pages` and `page-blocks` are published only on their exact lo
 CMS site-text/link/media-ALT and SEO overrides must be language-specific: missing non-Russian values fall back to bundled i18n/SEO copy or remain absent, never silently leak `value_ru`, `label_ru`, or `seo_title_ru`. Legal entity names, contact values and explicit photo attributions are factual fields, not automatically translated.
 
 Approved `cms.blog_posts` use `source_locale` plus optional JSON `translations` keyed by target locale. Translated versions require complete title/excerpt/content and `sourceDigest` matching SHA-256 of the current original `[title, excerpt, content, tags, author_role]`. A changed original invalidates stale published translations immediately; articles without reviewed translations are not shown on other language feeds. The app never machine-translates user-submitted text. Additive migration `20261011_080000_blog_localization` must be applied in the standard release process. No changes to moderation, user content, or existing post IDs. Do not publish draft translation fields or change this fail-closed behavior without an explicit product decision.
+
+## Interface dictionaries
+
+The four dictionaries hold the same keys. A text with a number that changes a word is written with all four forms (`_one`, `_few`, `_many`, `_other`) in every language and asked for with `count`; days and nights use `common.dayCount` and `common.nightCount`. `npm run check:i18n` also fails when the code asks for a key that is not written or leaves out a parameter of its text. The length of a trip is counted from its dates for the reader (`tripDurationText`), the text saved with a route keeps the language of its author.
 
 ## E-mails and invitations
 

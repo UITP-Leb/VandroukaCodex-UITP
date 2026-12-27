@@ -34,6 +34,12 @@ interface FetchAiResult {
   savedMessage?: Record<string, unknown>;
 }
 
+/** The server gave no text of its own: the request never arrived, or the reply could not be saved for the group. */
+type AiReply = AlesyaReply & { savedMessage?: Record<string, unknown>; lost?: boolean };
+
+// The system prompt answers these questions with exactly the introduction that is removed below.
+const NAME_QUESTION_RE = /(?:тебя|вас|цябе)\s+(?:зовут|звать|клічуць|завуць)|(?:тво[её]|ваше|тваё|ваша)\s+(?:имя|імя)|(?<!\p{L})(?:кто|хто)\s+(?:ты|вы)(?!\p{L})|your\s+name|who\s+are\s+you|你叫什么|你是谁|你的名字/iu;
+
 function cleanVisibleAlesyaText(text: string, question = ""): string {
   let cleaned = text
     .replace(/<!--\s*ACTION:[\s\S]*?-->/giu, "")
@@ -43,27 +49,13 @@ function cleanVisibleAlesyaText(text: string, question = ""): string {
     .trim();
 
   const greetingQuestion = /^(?:привет|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|hello|hi|hey)[!.,\s]*$/iu.test(question);
-  if (!greetingQuestion) {
+  if (!greetingQuestion && !NAME_QUESTION_RE.test(question)) {
+    // An answer that is nothing but the introduction stays as it is.
     cleaned = cleaned
       .replace(/^(?:Привет[!.]?\s*)?(?:Я\s*[—-]\s*)?Алеся,?\s*(?:AI|ИИ)-гид\s+(?:Vandrouka|BELTRIP)[^\n.!?]*[.!?]?\s*/iu, "")
       .replace(/^Алеся,?\s*(?:AI|ИИ)-гид\s+(?:Vandrouka|BELTRIP),?\s*(?:на связи|готова помочь)?[.!]?\s*/iu, "")
-      .trim();
+      .trim() || cleaned;
   }
-
-  // Never expose internal source coverage as "not in our catalog/database".
-  // The model is already instructed not to do this; this is a final UI guard.
-  const coverageFallback = {
-    ru: "Не удалось подтвердить такую информацию.",
-    be: "Не ўдалося пацвердзіць такую інфармацыю.",
-    en: "I couldn't verify that information.",
-    zh: "未能确认该信息。",
-  }[detectAlesyaLanguage(question, i18n.language)];
-  cleaned = cleaned
-    .replace(/[^.!?\n]*(?:нет|не\s+найден\w*|не\s+содерж\w*|отсутств\w*)[^.!?\n]*(?:в\s+)?(?:наш(?:ем|ей)\s+)?(?:каталог\w*|базе(?:\s+данных)?)[^.!?\n]*[.!?]?/giu, coverageFallback)
-    .replace(/(?:в\s+)?(?:наш(?:ем|ей)\s+)?(?:каталог\w*|базе(?:\s+данных)?)[^.!?\n]*(?:нет|не\s+найден\w*|не\s+содерж\w*|отсутств\w*)[^.!?\n]*[.!?]?/giu, coverageFallback)
-    .replace(/[^.!?\n]*(?:not\s+(?:in|found\s+in)|isn['’]?t\s+in|doesn['’]?t\s+(?:exist\s+in|contain)|has\s+no|no\s+[^.!?\n]{0,40}\s+in)[^.!?\n]*(?:catalog|database)[^.!?\n]*[.!?]?/giu, coverageFallback)
-    .replace(/[^。！？\n]*(?:目录|数据库)[^。！？\n]*(?:没有|未找到|不存在)[^。！？\n]*[。！？]?/gu, coverageFallback)
-    .trim();
 
   return cleaned;
 }
@@ -79,7 +71,12 @@ async function fetchAiText(question: string, aiContext: Record<string, unknown>)
       },
       body: JSON.stringify({ message: question, aiContext }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const { code } = (await res.json().catch(() => ({}))) as { code?: string };
+      if (code?.startsWith("AI_PERSIST_")) return null;
+      const limit = res.status === 429 ? "groupChatExtra.alesyaLimit" : res.status === 402 ? "subscription.alesyaPaidOnly" : null;
+      return { text: limit ? i18n.t(limit) : safeFallbackText(question), webUsed: false, sources: [] };
+    }
     const data = (await res.json()) as {
       reply?: string;
       webUsed?: boolean;
@@ -88,7 +85,7 @@ async function fetchAiText(question: string, aiContext: Record<string, unknown>)
       savedMessage?: Record<string, unknown>;
     };
     const rawText = data.reply?.trim();
-    if (!rawText) return null;
+    if (!rawText) return { text: safeFallbackText(question), webUsed: false, sources: [] };
     return {
       text: cleanVisibleAlesyaText(rawText, question),
       webUsed: Boolean(data.webUsed),
@@ -124,7 +121,7 @@ async function resolveAlesyaResponse(
   sectionTitle?: string,
   currentUserId?: string,
   livePersist = false,
-): Promise<AlesyaReply & { savedMessage?: Record<string, unknown> }> {
+): Promise<AiReply> {
   const aiContext = {
     ...buildDialogueAiContext(trip, recentMessages, currentUserId),
     surface,
@@ -132,7 +129,7 @@ async function resolveAlesyaResponse(
     ...(sectionTitle ? { sectionTitle } : {}),
   };
   const result = await fetchAiText(question, aiContext);
-  if (!result) return { text: safeFallbackText(question) };
+  if (!result) return { text: safeFallbackText(question), lost: true };
   return {
     text: result.text,
     webUsed: result.webUsed,
@@ -143,7 +140,7 @@ async function resolveAlesyaResponse(
 
 async function persistAlesyaResponse(
   tripId: string,
-  response: AlesyaReply & { savedMessage?: Record<string, unknown> },
+  response: AiReply,
   livePersist: boolean,
   addLocalMessage: (message: GroupMessage) => void
 ): Promise<void> {
@@ -158,12 +155,13 @@ async function persistAlesyaResponse(
     void useTripsStore.getState().fetchGroupMessages(tripId);
     return;
   }
-  showToast.error("Ответ Алеси не сохранён для группы");
+  // Without a saved message the asker alone sees why: the server's own words, or that the reply was lost.
+  if (response.lost) showToast.error(i18n.t("groupChatExtra.alesyaNotSaved"));
   addLocalMessage({
     ...createAlesyaMessage(tripId, response),
     id: `ai-persist-failed-${tripId}-${Date.now()}`,
     type: "system",
-    text: "Ответ Алеси не сохранён для группы. Проверьте соединение и повторите запрос.",
+    text: response.lost ? i18n.t("groupChatExtra.alesyaNotSavedHint") : response.text,
     attachments: undefined,
   });
 }

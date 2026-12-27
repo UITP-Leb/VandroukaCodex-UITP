@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { createPortal } from "react-dom";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, Bot, Info, Loader2, Maximize2, MessageCircle, Minimize2, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -73,7 +73,8 @@ export function GroupChat({
   const [fullscreen, setFullscreen] = useState(false);
   const isSearching = query.trim().length > 0;
   const alesya = useAlesyaInChat(room);
-  const scroll = useChatScroll(room, isSearching);
+  const rowOffsetRef = useRef<(messageId: string) => number | undefined>(() => undefined);
+  const scroll = useChatScroll(room, isSearching, rowOffsetRef);
   const composer = useChatComposer(room, scroll, alesya, {
     isOpen,
     onOpen,
@@ -109,8 +110,17 @@ export function GroupChat({
     count: chatMessages.length,
     getScrollElement: () => scroll.messagesContainerRef.current,
     estimateSize: () => 96,
+    // Older messages come before the others: a measured height belongs to its message, not to the number.
+    getItemKey: useCallback((index: number) => chatMessages[index].id, [chatMessages]),
     overscan: 12,
   });
+  useLayoutEffect(() => {
+    rowOffsetRef.current = (messageId) => {
+      if (!useVirtualMessages) return undefined;
+      const index = chatMessages.findIndex((message) => message.id === messageId);
+      return index < 0 ? undefined : messageVirtualizer.getOffsetForIndex(index, "start")?.[0];
+    };
+  }, [chatMessages, messageVirtualizer, useVirtualMessages]);
   const quickMessages = t("groupChatExtra.quickMessages", { returnObjects: true });
   const quickMessageItems = Array.isArray(quickMessages) ? (quickMessages as string[]) : [];
   const alesyaHint = alesyaBranding ? t("tripWorkspace.chat.alesyaHint") : t("groupsMessenger.aiGuideHint");
@@ -201,6 +211,7 @@ export function GroupChat({
       actions={actions}
       delivered={composer.deliveredMessages.has(message.id)}
       onReply={composer.replyTo}
+      onShowMessage={scroll.showMessage}
       onAlesyaPrompt={alesya.ask}
       onCardAction={(label) => void handleCardAction(label)}
     />
@@ -322,6 +333,7 @@ export function GroupChat({
               <div
                 key={chatMessages[virtualItem.index].id}
                 data-index={virtualItem.index}
+                className={styles.virtualRow}
                 ref={messageVirtualizer.measureElement}
                 style={{
                   position: "absolute",

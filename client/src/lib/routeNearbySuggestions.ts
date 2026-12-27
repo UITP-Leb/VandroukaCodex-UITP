@@ -297,8 +297,9 @@ function interestScore(
     if (matched) matchedGoals.push(goal);
   }
 
+  // Chinese has no spaces between words: there a wish is found anywhere in a name.
   const matchedWishTokens = customWishTokens.filter((token) =>
-    (OTHER_WORDS.test(token) ? text : keywordText).includes(` ${token}`)
+    (OTHER_WORDS.test(token) ? text : keywordText).includes(/\p{Script=Han}/u.test(token) ? token : ` ${token}`)
   ).length;
   if (matchedWishTokens > 0) relevanceScore += Math.min(6, matchedWishTokens * 1.5);
 

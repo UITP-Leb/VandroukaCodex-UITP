@@ -20,12 +20,13 @@ import {
   type BlogCategory, type BlogPost,
 } from "../data/blogPosts";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import styles from "./Blog.module.scss";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function formatDate(iso: string, locale: string) {
-  return new Date(iso).toLocaleDateString(locale, {
+  return formatLocaleDate(new Date(iso), locale, {
     day: "numeric", month: "long", year: "numeric",
   });
 }

@@ -19,6 +19,20 @@ export function getDateFnsLocale(locale?: string) {
   return DATE_FNS_LOCALES[normalizeAppLocale(locale)];
 }
 
+/** date-fns keeps the order written in the pattern, and Chinese has its own ("2026年5月5日"). */
+const ZH_DATE_PATTERNS: Record<string, string> = {
+  "d MMMM yyyy": "yyyy年M月d日",
+  "d MMMM yyyy, HH:mm": "yyyy年M月d日 HH:mm",
+  "d MMM yyyy": "yyyy年M月d日",
+  "d MMMM": "M月d日",
+  "EEEE, d MMMM": "M月d日 EEEE",
+  "LLLL yyyy": "yyyy年M月",
+};
+
+export function datePattern(pattern: string, locale?: string): string {
+  return (normalizeAppLocale(locale) === "zh" && ZH_DATE_PATTERNS[pattern]) || pattern;
+}
+
 export function toDateInputValue(value?: string | Date | null): string {
   if (!value) return "";
 
@@ -53,7 +67,7 @@ export function formatDisplayDate(value?: string | null, locale?: string): strin
   const date = new Date(year, month - 1, day);
   if (Number.isNaN(date.getTime())) return null;
 
-  return format(date, "d MMMM yyyy", {
+  return format(date, datePattern("d MMMM yyyy", locale), {
     locale: getDateFnsLocale(locale),
   });
 }

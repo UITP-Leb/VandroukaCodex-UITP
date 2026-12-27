@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { buildCalendarYear, calendarDayIndex } from "./calendar";
+import { formatLocaleDate } from "@/i18n/formatDate";
+import { buildCalendarDays, calendarDayIndex, upcomingMonthIndex } from "./calendar";
 
 export function useLandingCalendar(localeTag: string, initialYear?: number) {
   const [today, setToday] = useState(() => new Date());
   const [year, setYearState] = useState(() => initialYear ?? new Date().getFullYear());
-  const yearDays = useMemo(() => buildCalendarYear(year), [year]);
+  const yearDays = useMemo(() => buildCalendarDays(year), [year]);
   const todayIndex = useMemo(
     () => (year === today.getFullYear() ? calendarDayIndex(yearDays, today) : -1),
     [today, year, yearDays],
@@ -14,7 +15,7 @@ export function useLandingCalendar(localeTag: string, initialYear?: number) {
   const [scrollIndex, setScrollIndex] = useState(() => {
     const initial = new Date();
     const targetYear = initialYear ?? initial.getFullYear();
-    const days = buildCalendarYear(targetYear);
+    const days = buildCalendarDays(targetYear);
     return targetYear === initial.getFullYear() ? calendarDayIndex(days, initial) : 0;
   });
 
@@ -23,14 +24,14 @@ export function useLandingCalendar(localeTag: string, initialYear?: number) {
     setToday(current);
     if (initialYear == null) {
       setYearState(current.getFullYear());
-      setScrollIndex(calendarDayIndex(buildCalendarYear(current.getFullYear()), current));
+      setScrollIndex(calendarDayIndex(buildCalendarDays(current.getFullYear()), current));
     }
   }, [initialYear]);
 
   const setYear = useCallback((nextYear: number) => {
     const safeYear = Math.min(2100, Math.max(2000, Math.trunc(nextYear)));
     const current = new Date();
-    const nextDays = buildCalendarYear(safeYear);
+    const nextDays = buildCalendarDays(safeYear);
     setYearState(safeYear);
     setScrollIndex(
       safeYear === current.getFullYear()
@@ -42,16 +43,14 @@ export function useLandingCalendar(localeTag: string, initialYear?: number) {
   const months = useMemo(
     () =>
       Array.from({ length: 12 }, (_, month) =>
-        new Intl.DateTimeFormat(localeTag, { month: "long" }).format(
-          new Date(year, month, 1, 12, 0, 0, 0),
-        ),
+        formatLocaleDate(new Date(year, month, 1, 12, 0, 0, 0), localeTag, { month: "long" }),
       ),
     [localeTag, year],
   );
 
   const weekday = useCallback(
     (date: Date) =>
-      new Intl.DateTimeFormat(localeTag, { weekday: "short" }).format(date),
+      formatLocaleDate(date, localeTag, { weekday: "short" }),
     [localeTag],
   );
 
@@ -60,10 +59,10 @@ export function useLandingCalendar(localeTag: string, initialYear?: number) {
 
   const scrollToMonth = useCallback(
     (monthIndex: number) => {
-      const firstDayIndex = yearDays.findIndex((day) => day.month === monthIndex);
+      const firstDayIndex = upcomingMonthIndex(yearDays, monthIndex, today);
       if (firstDayIndex >= 0) setScrollIndex(firstDayIndex);
     },
-    [yearDays],
+    [today, yearDays],
   );
 
   return {

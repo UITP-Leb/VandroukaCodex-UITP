@@ -1,7 +1,7 @@
 /** Writing a message: text, mentions, replies and sending. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ALESYA_ID, ALESYA_MENTION, ALESYA_NAME } from "../../lib/alesyaMentions";
+import { ALESYA_ID, ALESYA_NAME, addressesAlesya } from "../../lib/alesyaMentions";
 import { ApiError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { useTripsStore, type GroupMessage } from "../../store/tripsStore";
@@ -43,6 +43,7 @@ export function useChatComposer(
   const [isSending, setIsSending] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState(() => drafts.get(draftKey)?.replyTo ?? null);
+  const pickedAlesya = useRef(false);
   const failedSend = useRef(drafts.get(draftKey)?.failed ?? null);
   const [deliveredMessages, setDeliveredMessages] = useState<Set<string>>(new Set());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -118,7 +119,10 @@ export function useChatComposer(
   const handleInputChange = (value: string) => {
     setInput(value);
     setSendError(null);
-    if (!value.trim()) failedSend.current = null;
+    if (!value.trim()) {
+      failedSend.current = null;
+      pickedAlesya.current = false;
+    }
 
     const cursorPos = textareaRef.current?.selectionStart ?? value.length;
     const textBeforeCursor = value.slice(0, cursorPos);
@@ -134,7 +138,8 @@ export function useChatComposer(
     }
   };
 
-  const handleSelectMention = (name: string) => {
+  const handleSelectMention = (name: string, id: string) => {
+    if (id === ALESYA_ID) pickedAlesya.current = true;
     const cursorPos = textareaRef.current?.selectionStart ?? input.length;
     const textBeforeCursor = input.slice(0, cursorPos);
     const textAfterCursor = input.slice(cursorPos);
@@ -166,16 +171,18 @@ export function useChatComposer(
       showToast.error(t("groupChatExtra.noActiveTrip"));
       return;
     }
-    if (ALESYA_MENTION.test(text) && !canTriggerAlesya) {
+    const picked = textOverride === undefined && pickedAlesya.current;
+    const asksAlesya = addressesAlesya(text, participants.filter(({ id }) => id !== currentUserId), picked);
+    if (asksAlesya && !canTriggerAlesya) {
       showToast.error(t("subscription.alesyaPaidOnly"));
       return;
     }
-    const asksAlesya = canTriggerAlesya && ALESYA_MENTION.test(text);
 
     const replyTarget = replyingTo;
     const content = JSON.stringify([text, replyTarget?.id]);
     const messageKey = sendKey(content, failedSend.current);
     failedSend.current = null;
+    pickedAlesya.current = false;
     setInput("");
     setReplyingTo(null);
     setMentionQuery(null);
@@ -217,6 +224,7 @@ export function useChatComposer(
       // The server may have saved it: the same key keeps a second attempt from posting it twice.
       failedSend.current = { key: messageKey, content };
       drafts.set(draftKey, { text, replyTo: replyTarget, failed: failedSend.current });
+      pickedAlesya.current = picked;
       setInput(text);
       setReplyingTo(replyTarget);
       const planEnded = error instanceof ApiError && error.status === 402;

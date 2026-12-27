@@ -78,7 +78,7 @@ Regex/keyword detection may be used only as a failure fallback/hint, never as th
 
 ### Annual events and live CMS publication
 
-The baseline of 179 annually recurring Belarus events is a source of historic edition facts, not automatic confirmation of future dates. For event-related questions, both Next AI routes fetch current verified public CMS publications on each request and merge them with the 179 baseline events by stable source identity before retrieval. Draft/unverified CMS rows and non-public fields are excluded. If CMS/DB is unavailable, retain the baseline, do not claim a fresh publication check succeeded. A question about the days of the trip or about a month is answered with the events of these days of the year; its words only order them, and an event asked for by name is added even when it is held at another time. Do not send event identities to the POI route mutation mechanism as arbitrary catalog IDs. Express location RAG continues to operate independently. Legacy client-supplied conversation history must never provide system/developer roles and is strictly bounded before forwarding to a model.
+The baseline of 179 annually recurring Belarus events is a source of historic edition facts, not automatic confirmation of future dates. For event-related questions, both Next AI routes fetch current verified public CMS publications on each request and merge them with the 179 baseline events by stable source identity before retrieval. Draft/unverified CMS rows and non-public fields are excluded. A published event with a coming day is presented as confirmed; the year of any other edition comes from its day. If CMS/DB is unavailable, retain the baseline, do not claim a fresh publication check succeeded. A question about the days of the trip or about a month is answered with the events of these days of the year; its words only order them, and an event asked for by name is added even when it is held at another time. Do not send event identities to the POI route mutation mechanism as arbitrary catalog IDs. Express location RAG continues to operate independently. Legacy client-supplied conversation history must never provide system/developer roles and is strictly bounded before forwarding to a model.
 
 ### Retrieval
 
@@ -120,7 +120,7 @@ Required context:
 - the budget the requesting user sees on the budget page: the personal limit when one is set, otherwise the trip's, in the trip currency. No limit is "no limit", never the amount the wizard suggests;
 - the answers of the creation wizard only when they were given: a group made with the button has none, and its default departure, goal and transport are not reported.
 
-Stops come only from the saved route (`route_stops`); an empty route is reported as empty. Up to 200 rows of a list are sent, from the 31st stop on in a short form, and a list that is cut says how many rows are missing. The city lookup runs beside the database reads and is given up after 1.5 seconds. A request that already carries this context asks retrieval for materials only (`includeTripContext: false`), so the trip is not described twice.
+Stops come only from the saved route (`route_stops`); an empty route is reported as empty. Up to 200 rows and 10,000 characters of a list are sent, from the 31st stop on in a short form, and a list that is cut says how many rows are missing: the model request refuses a message above 60,000 characters. The city lookup runs beside the database reads and is given up after 1.5 seconds. A request that already carries this context asks retrieval for materials only (`includeTripContext: false`), so the trip is not described twice.
 
 Participant arrival/return plans and the shared Belarus itinerary are different concepts and must never be merged. Locally calculated participant/route ETA is approximate and is not evidence of a real train/bus timetable. `currentCity` must not be inferred from departure, destination, or the first route point. If reverse geocoding cannot resolve it, it remains `null`/unknown.
 
@@ -145,6 +145,11 @@ Legacy action/live-service modules can remain temporarily for compatibility whil
 
 ## RAG and Truthfulness
 
+- What the words of a question hint at (a city, a theme) only reorders the results of the knowledge search. It never excludes a text, least of all a reference article.
+- The best score of all found texts decides whether the web is asked.
+- A question waits at most 3 seconds for its vector and 5 seconds for the web. Without them the answer is built from the word search and the catalog.
+- Passages of web pages answer the question they were found for and are not stored. `knowledge_chunks` holds only the catalog and the reference articles.
+- An indexing run that leaves texts without vectors is not complete: the worker repeats it, `rag:index`, `rag:pgvector:check` and `catalog:release:validate-rag` end with an error.
 - Canonical catalog records are the source of stable POI recommendations.
 - Web results are fallback enrichment, not a second catalog.
 - Never invent prices, opening hours, transport schedules, availability, coordinates, or confirmed bookings.
@@ -153,7 +158,9 @@ Legacy action/live-service modules can remain temporarily for compatibility whil
 
 ## Conversation and Persistence
 
-Group-chat replies must persist through the normal server chat path and broadcast to the group. Failure to persist must remain visible to the sender rather than pretending success.
+Group-chat replies must persist through the normal server chat path and broadcast to the group. Failure to persist must remain visible to the sender rather than pretending success. A reply that is not persisted on purpose (a refused request, an unavailable provider, a used-up limit) is shown to the asker alone in the words of its reason, in the language of the question or of the interface.
+
+A message calls Alesya by `@Алеся` (in any Russian or Belarusian case), `@Alesya`, `@AI Гид`, `@AI Гід` or `@AI Guide`; every hint of the interface teaches one of these. Members of the chat come first: a mention of a person whose name starts the same way does not call her. A member called exactly «Алеся» keeps this mention, unless the author picked the assistant in the mention list.
 
 Recent dialogue should preserve the latest 10 user turns and 10 Alesya turns when available. The dedicated guide may hold its local conversation separately, but it must send enough recent dialogue for reference resolution and use the same strict semantic pipeline.
 
@@ -177,11 +184,11 @@ Minimum static/runtime checks before release:
 8. Strict Alesya RAG requests do not invoke live transport provider or live-service hotel/restaurant/cafe/fuel/pharmacy widgets.
 
 ## Final grounding hardening (2026-08-16)
-- The current user message determines reply language before UI locale fallback.
+- The current user message determines reply language before UI locale fallback. The words of the sentence decide: names and quoted titles in another alphabet or language do not change it.
 - Semantic analysis marks time-sensitive questions (`freshnessRequired`) so web retrieval is forced for current visa/border/flight/schedule/price/opening-hours/weather facts.
 - Mutation-like requests are reconciled against current trip state; if the requested date/budget already matches, Alesya says so instead of sending the user to settings.
 - User-created route/calendar titles are not evidence of city, address, POI type, or identity. Geography must come from explicit persisted facts.
 - New named POI recommendations must be grounded in confirmed BELTRIP material or already be present in the trip.
-- Alesya must never tell the user that something is "not in the catalog/database". If confirmation is unavailable, use neutral wording without exposing internal coverage.
+- Alesya must never tell the user that something is "not in the catalog/database". If confirmation is unavailable, use neutral wording without exposing internal coverage. `src/lib/alesyaReplyGuard.ts` replaces such a sentence in the endpoint, before the reply is saved, so both surfaces show the same text.
 - When the user asks to simplify/unload an itinerary, do not add unrelated new POIs.
 - Do not append a follow-up question to every answer; ask only when genuinely necessary.

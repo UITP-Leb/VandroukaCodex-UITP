@@ -1,4 +1,5 @@
 @use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
 
 .page {
   max-width: 940px;
@@ -51,6 +52,7 @@
   input, select, textarea {
     width: 100%; box-sizing: border-box; border: 1px solid var(--c-border); border-radius: $radius-control;
     background: var(--c-bg); color: var(--c-text); padding: $space-6 $space-8; font: inherit; outline: none;
+    @include phone-field-text;
     &:focus { border-color: var(--c-brand); box-shadow: 0 0 0 3px var(--c-brand-soft); }
   }
   textarea { resize: vertical; min-height: 120px; }

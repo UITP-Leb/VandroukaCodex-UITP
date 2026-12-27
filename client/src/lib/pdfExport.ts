@@ -8,6 +8,7 @@ import i18n from "../i18n/config";
 import { normalizeAppLocale, type SupportedDateLocale } from "./dateUtils";
 import { buildTripJoinLink } from "./tripInviteLink";
 import { DEFAULT_LOCALE, getLocaleFromPath, readStoredLocale, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { api } from "./apiClient";
 import { copyTextToClipboard } from "./clipboard";
 
@@ -169,7 +170,7 @@ function tripLegModeLabel(mode: TripRoutePlanExport["legs"][number]["mode"], loc
 
 function localizedDate(locale?: PdfExportLocale): string {
   const appLocale = pdfLocale(locale);
-  return new Date().toLocaleDateString(BROWSER_DATE_LOCALES[appLocale], {
+  return formatLocaleDate(new Date(), BROWSER_DATE_LOCALES[appLocale], {
     day: "numeric",
     month: "long",
     year: "numeric",

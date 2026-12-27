@@ -60,6 +60,8 @@ export interface TripCreationState {
   onboardingCompleted?: boolean;
   step: string;
   tripType: string | null;
+  /** How many people the trip is planned for, when it was stated before anybody joined. */
+  travelers?: number;
   selectedFriends: unknown[];
   emailInvites: unknown[];
   budgetMode: string;

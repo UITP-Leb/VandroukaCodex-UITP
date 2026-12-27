@@ -205,6 +205,11 @@
   font-size: 10px;
   font-weight: $fw-semibold;
   white-space: nowrap;
+
+  :global([data-theme="dark"]) & {
+    background: var(--c-success-soft);
+    color: var(--c-success);
+  }
 }
 
 .hotelBadgeSpacer {

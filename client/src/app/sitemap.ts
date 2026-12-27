@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { SUPPORTED_LOCALES } from "@/i18n/locales";
 import { localizedUrl } from "@/lib/seo";
 import { articles } from "@/landing/data/articles";
-import { allEvents } from "@/landing/data/eventsData";
+import { allEvents, isListedEvent } from "@/landing/data/eventsData";
 
 const ROUTES = [
   { path: "/", changeFrequency: "weekly" as const, priority: 1 },
@@ -20,7 +20,7 @@ const ROUTES = [
     changeFrequency: "monthly" as const,
     priority: 0.6,
   })),
-  ...allEvents.map((event) => ({
+  ...allEvents.filter(isListedEvent).map((event) => ({
     path: `/event/${event.id}`,
     changeFrequency: "monthly" as const,
     priority: 0.5,

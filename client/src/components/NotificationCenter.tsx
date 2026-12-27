@@ -12,6 +12,7 @@ import { getDateFnsLocale } from "@/lib/dateUtils";
 import { useTripsStore } from "../store/tripsStore";
 import { useAuthStore } from "../store/authStore";
 import { countUnreadMessages } from "@/lib/tripUnread";
+import { tripDurationText } from "@/lib/tripTravelDates";
 import { useSubscriptionStore } from "../store/subscriptionStore";
 import { api } from "@/lib/apiClient";
 import styles from "./NotificationCenter.module.scss";
@@ -89,7 +90,7 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
           message: t("notifications.generated.routeMessage", {
             destination: trip.route.destination,
             count: trip.route.points?.length ?? 0,
-            duration: trip.route.totalDuration,
+            duration: tripDurationText(trip, t),
           }),
           timestamp: trip.updatedAt,
           read: false,

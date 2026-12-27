@@ -10,6 +10,7 @@ import {
   Route,
   Users,
 } from "lucide-react";
+import { formatDisplayDate } from "../lib/dateUtils";
 import type { OnboardingState } from "./onboardingTypes";
 import styles from "./TripSummaryStep.module.scss";
 
@@ -20,11 +21,8 @@ interface TripSummaryStepProps {
   completionError?: string | null;
 }
 
-function formatDateRange(departureDate: string | null, returnDate: string | null) {
-  if (!departureDate && !returnDate) return "";
-  if (!returnDate) return departureDate ?? "";
-  if (!departureDate) return returnDate;
-  return `${departureDate} - ${returnDate}`;
+function formatDateRange(departureDate: string | null, returnDate: string | null, locale: string) {
+  return [departureDate, returnDate].map((date) => formatDisplayDate(date, locale)).filter(Boolean).join(" — ");
 }
 
 function getTripDays(departureDate: string | null, returnDate: string | null) {
@@ -55,7 +53,7 @@ export function TripSummaryStep({
   isOpeningPlanner = false,
   completionError = null,
 }: TripSummaryStepProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [loadingStep, setLoadingStep] = useState(0);
   const loadingSteps = useMemo(() => getLoadingSteps(t), [t]);
 
@@ -168,14 +166,12 @@ export function TripSummaryStep({
                     {formatDateRange(
                       state.travelDates.departureDate,
                       state.travelDates.returnDate,
+                      i18n.language,
                     ) || t("onboarding.notSpecified")}
                   </strong>
                   {tripDays && (
                     <small>
-                      {t("onboarding.summaryDuration", {
-                        days: tripDays.days,
-                        nights: tripDays.nights,
-                      })}
+                      {`${t("common.dayCount", { count: tripDays.days })}, ${t("common.nightCount", { count: tripDays.nights })}`}
                     </small>
                   )}
                 </div>
