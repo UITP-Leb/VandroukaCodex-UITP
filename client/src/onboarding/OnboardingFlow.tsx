@@ -49,7 +49,7 @@ import {
 import { categoryLimitsFromAllocation } from "@/lib/budgetAllocation";
 import { departureCity } from "@/lib/departureLabel";
 import { saveOnboardingRoute } from "@/lib/materializeOnboardingRoute";
-import { saveTripBudget } from "@/hooks/useTripWorkspaceSections";
+import { saveLocationSelections, saveTripBudget } from "@/hooks/useTripWorkspaceSections";
 import { routePointLimitFromError } from "@/lib/routePointLimit";
 import { tripDurationDays } from "@/lib/tripTravelDates";
 import { RoutePlanningStep } from "./RoutePlanningStep";
@@ -785,6 +785,10 @@ export function OnboardingFlow() {
       }
       lastSavedStateRef.current = JSON.stringify(snapshot);
 
+      if (snapshot.routePlanning.selectedRouteStops.length === 0) {
+        // An unsuccessful attempt may have saved places that were taken out of the route since.
+        await saveLocationSelections(tripId, [], "onboarding");
+      }
       const route = await saveOnboardingRoute(tripId, toCreationState(snapshot), i18n.language);
       if (snapshot.budgetMode === "use-budget" && snapshot.budgetAmount > 0) {
         await saveTripBudget(tripId, {

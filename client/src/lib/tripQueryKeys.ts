@@ -36,9 +36,9 @@ type WorkspacePrefetchResponse = {
 const DEFAULT_WORKSPACE_SECTIONS = "route,budget,bookings,locations";
 
 export async function prefetchTripWorkspaceSections(queryClient: QueryClient, tripId: string) {
+  const startedAt = Date.now();
   const { api } = await import("@/lib/apiClient");
   const sections = DEFAULT_WORKSPACE_SECTIONS;
-  const startedAt = Date.now();
   const data = await api.get<WorkspacePrefetchResponse>(
     `/trips/${tripId}/workspace?sections=${sections}`
   );

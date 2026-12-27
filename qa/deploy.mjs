@@ -232,6 +232,9 @@ const scenarios = {
     const before = { schema: schema(), trips: sql("SELECT count(*) FROM trips"), version: (await about()).version, folders: releaseFolders() };
     const ref = commit({ healthy: false }, { "server/migration.sql": newTables });
     await webhook(ref);
+    // A migration that was cut off can stay in the database and hold a lock.
+    await until("the end of the migrations", () => log().includes("Starting candidate release"));
+    spawn("psql", [databaseUrl, "-Xqc", "BEGIN; LOCK TABLE trips IN ACCESS SHARE MODE; SELECT pg_sleep(600)"], { env, stdio: "ignore" });
     await until("the rollback", () => log().includes("[rollback] Restoring pre-deploy database"));
     for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"]) process.kill(runnerPid(), signal);
     const result = await finished(ref);
@@ -305,6 +308,22 @@ const scenarios = {
     await webhook(ref);
     await until("the refusal", () => status().message === "another deployment is running", 10);
     process.kill(-lock.pid);
+  },
+
+  async "a release that fails at its very end leaves the link on the previous version"() {
+    const active = fs.realpathSync(at("current"));
+    const online = (await about()).version;
+    const lastGood = path.join(state, "last-good-sha");
+    commit();
+    fs.renameSync(lastGood, `${lastGood}.away`);
+    fs.mkdirSync(lastGood); // Cannot be written, and the runner writes it after it has moved the link.
+    const { code, output } = await byHand().closed;
+    fs.rmdirSync(lastGood);
+    fs.renameSync(`${lastGood}.away`, lastGood);
+    assert.notEqual(code, 0, output);
+    assert.equal(status().status, "rolled_back");
+    assert.equal(fs.realpathSync(at("current")), active);
+    assert.equal((await about()).version, online);
   },
 
   async "a rollback to a server that does not answer is a failure"() {

@@ -17,18 +17,15 @@ export function resolveTravelDateString(value: string | null | undefined): strin
   return "";
 }
 
+/** The dates of the trip itself decide; the wizard's copy serves a trip that has none yet. */
 export function resolveTripStartDate(trip: Trip | undefined): string {
-  const fromCreation = resolveTravelDateString(trip?.creationState?.travelDates?.departureDate);
-  if (trip?.creationState?.onboardingCompleted && fromCreation) return fromCreation;
-  const fromColumn = toDateInputValue(trip?.startDate);
-  return fromColumn || fromCreation;
+  return toDateInputValue(trip?.startDate)
+    || resolveTravelDateString(trip?.creationState?.travelDates?.departureDate);
 }
 
 export function resolveTripEndDate(trip: Trip | undefined): string {
-  const fromCreation = resolveTravelDateString(trip?.creationState?.travelDates?.returnDate);
-  if (trip?.creationState?.onboardingCompleted && fromCreation) return fromCreation;
-  const fromColumn = toDateInputValue(trip?.endDate);
-  return fromColumn || fromCreation;
+  return toDateInputValue(trip?.endDate)
+    || resolveTravelDateString(trip?.creationState?.travelDates?.returnDate);
 }
 
 export function tripDurationDays(startDate: string, endDate: string): number {

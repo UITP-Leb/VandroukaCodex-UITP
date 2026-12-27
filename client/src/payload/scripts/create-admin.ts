@@ -25,8 +25,16 @@ async function createAdmin() {
     limit: 1,
   });
 
-  if (existing.totalDocs > 0) {
-    console.log(`Admin user already exists: ${email}`);
+  const account = existing.docs[0];
+  if (account) {
+    console.log(`Admin user already exists: ${email} (role: ${account.role})`);
+    if (account.role === "superadmin") return;
+    if (process.env.ADMIN_RESTORE_SUPERADMIN !== "true") {
+      console.log("Set ADMIN_RESTORE_SUPERADMIN=true to give this account the superadmin role back.");
+      return;
+    }
+    await payload.update({ collection: "admin-users", id: account.id, data: { role: "superadmin" } });
+    console.log("Role: superadmin (restored). The password was not changed.");
     return;
   }
 

@@ -9,6 +9,7 @@ import { formatVisitDuration, visitMinutes } from "@/lib/catalogVisit";
 import AdminRelationshipGroups from "./AdminRelationshipGroups";
 import AdminMessageGroups from "./AdminMessageGroups";
 import AdminAuditGroups from "./AdminAuditGroups";
+import { uploadFailureText } from "../lib/uploadFailureText";
 import { AdminToast, useAdminToast } from "./AdminToast";
 
 const resources: Record<string, { title: string; description: string }> = {
@@ -579,7 +580,7 @@ function EditorFieldControl({ field, editing, setEditing, onError }: { field: Ed
       body.set("file", uploadFile);
       const response = await fetch("/api/admin/content/media-upload", { method: "POST", body });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error ?? "Не удалось загрузить файл");
+      if (!response.ok) throw new Error(payload.error ?? uploadFailureText(response.status));
       setEditing({ ...editing, [field.key]: String(payload.url ?? "") });
       setUploadFile(null);
     } catch (caught) {
@@ -748,7 +749,7 @@ export default function ResourceBrowser() {
   }, [resource, page, submitted, catalogFilters]);
 
   const exportHref = useMemo(() => {
-    const search = new URLSearchParams({ format: "csv", limit: "5000", q: submitted });
+    const search = new URLSearchParams({ format: "csv", q: submitted });
     if (resource === "catalog") {
       Object.entries(catalogFilters).forEach(([key, value]) => {
         if (value) search.set(key, String(value));
@@ -890,9 +891,9 @@ export default function ResourceBrowser() {
           method: "POST",
           body: form,
         });
-        const photoPayload = await photoResponse.json();
+        const photoPayload = await photoResponse.json().catch(() => ({}));
         if (!photoResponse.ok) {
-          setError(`${success} Фото не загрузилось: ${photoPayload.error ?? "ошибка загрузки"}`);
+          setError(`${success} Фото не загрузилось: ${photoPayload.error ?? uploadFailureText(photoResponse.status)}`);
           setPendingRagId(payload.rag === "pending" ? createdId : "");
           if (isNewRecord) { setEditing(null); setCatalogPhotoFile(null); }
           setReload((value) => value + 1);
@@ -970,7 +971,8 @@ export default function ResourceBrowser() {
     const location = [city, region].filter(Boolean).join(" · ") || address || "Местоположение не указано";
     const description = String(row.description ?? "").trim();
     const publication = String(row.content_status ?? "draft");
-    const rag = String(row.rag_status ?? "").trim();
+    // Alesya's index takes only published, active places that are open to her.
+    const rag = publication === "published" && row.is_active && row.alesya_enabled ? String(row.rag_status ?? "").trim() : "none";
     const storedUnesco = String(row.unesco_status ?? "").trim();
     const tags = csvValues(row.theme_tags);
     const unesco = tags.includes(`unesco-${storedUnesco}`) ? storedUnesco : "";
@@ -1009,7 +1011,7 @@ export default function ResourceBrowser() {
         <div className="vandrouka-catalog-card-title-row">
           <h2>{name}</h2>
           <div className="vandrouka-catalog-card-statuses">
-            {rag && <span className={`vandrouka-status-pill ${statusTone(rag)}`}>RAG · {statusLabels[rag] ?? rag}</span>}
+            {rag && <span className={`vandrouka-status-pill ${statusTone(rag)}`}>RAG · {rag === "none" ? "Не участвует" : statusLabels[rag] ?? rag}</span>}
             <span className={`vandrouka-status-pill ${statusTone(publication)}`}>{statusLabels[publication] ?? publication}</span>
           </div>
         </div>
@@ -1081,7 +1083,7 @@ export default function ResourceBrowser() {
         <CatalogFilterSelect label="Фото" value={catalogFilters.photo} onChange={(value) => updateCatalogFilter("photo", value)} options={[{ label: "Есть", value: "yes" }, { label: "Нет", value: "no" }]} />
         <CatalogFilterSelect label="Кандидаты фото" value={catalogFilters.candidates} onChange={(value) => updateCatalogFilter("candidates", value)} options={[{ label: "Есть кандидаты", value: "yes" }, { label: "Нет кандидатов", value: "no" }]} />
         <CatalogFilterSelect label="RAG" value={catalogFilters.rag} onChange={(value) => updateCatalogFilter("rag", value)} options={[
-          { label: "Не задан", value: "none" },
+          { label: "Не участвует", value: "none" },
           ...(filterOptions?.ragStatuses ?? []).map((value) => ({ label: statusLabels[value] ?? value, value })),
         ]} />
       </div>

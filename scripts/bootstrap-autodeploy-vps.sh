@@ -72,5 +72,6 @@ echo "DEPLOY_EXPECTED_REPO=$EXPECTED_REPO"
 
 if [ "$DEPLOY_NOW" -eq 1 ]; then
   echo "Running the current origin/deploy candidate through the transactional runner..."
-  DEPLOY_BRANCH=deploy DEPLOY_REPO="$EXPECTED_REPO" bash "$STATE_DIR/deploy-runner.sh"
+  DEPLOY_BRANCH=deploy DEPLOY_REPO="$EXPECTED_REPO" DEPLOY_EXPECTED_REPO="$EXPECTED_REPO" \
+    bash "$STATE_DIR/deploy-runner.sh"
 fi

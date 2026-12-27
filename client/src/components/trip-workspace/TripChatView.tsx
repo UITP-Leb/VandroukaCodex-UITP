@@ -33,8 +33,7 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
   const fetchGroupMessages = useTripsStore((s) => s.fetchGroupMessages);
   const { user, isGuest, isAuthenticated, isHydrated } = useAuthStore();
-  const { loadTripAccess, canUseForTrip, tripAccess } = useSubscriptionStore();
-  const tripBilling = tripAccess[tripId];
+  const { loadTripAccess, canUseForTrip } = useSubscriptionStore();
   const mobile = useTripWorkspaceMobile();
   const [toolbarPortal, setToolbarPortal] = useState<HTMLElement | null>(null);
   const [participantsOpen, setParticipantsOpen] = useState(false);
@@ -42,7 +41,7 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   useAccessibleOverlay({ open: participantsOpen && Boolean(mobile?.isMobile), containerRef: participantsSheetRef, onClose: () => setParticipantsOpen(false) });
   const [composePrefill, setComposePrefill] = useState<string | null>(null);
   const clearComposePrefill = useCallback(() => setComposePrefill(null), []);
-  const [accessCheckFailed, setAccessCheckFailed] = useState(false);
+  const [accessCheck, setAccessCheck] = useState<"running" | "failed" | "done">("running");
 
   const liveLocations = trip?.liveLocations ?? [];
   const mockMode = isGuest || !isAuthenticated;
@@ -50,8 +49,8 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   const canAccessGroupChat = mockMode || canUseForTrip(tripId, "canAccessGroupChat");
 
   const checkAccess = useCallback(() => {
-    setAccessCheckFailed(false);
-    void loadTripAccess(tripId).catch(() => setAccessCheckFailed(true));
+    setAccessCheck("running");
+    void loadTripAccess(tripId).then(() => setAccessCheck("done"), () => setAccessCheck("failed"));
   }, [tripId, loadTripAccess]);
 
   useEffect(() => {
@@ -187,10 +186,10 @@ export function TripChatView({ tripId }: TripChatViewProps) {
             </div>
           )}
           <div className={messengerStyles.chatArea}>
-            {!canAccessGroupChat && !tripBilling ? (
-              // No answer about the plan yet: only the server may ask to pay.
+            {!canAccessGroupChat && accessCheck !== "done" ? (
+              // Only a fresh answer may ask to pay: an earlier refusal can be from before the payment.
               <div className={styles.paywall}>
-                {accessCheckFailed ? (
+                {accessCheck === "failed" ? (
                   <>
                     <p role="alert">{t("subscription.accessCheckFailed")}</p>
                     <button type="button" onClick={checkAccess}>{t("common.retry")}</button>

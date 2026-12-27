@@ -242,10 +242,13 @@ export async function indexKnowledgeBase(): Promise<{ indexed: number; skipped: 
   const chunks = [...locationChunks, ...allGuideChunks()];
   const result = await indexChunks(chunks);
 
+  // The status follows the index: a place that has left it is not reported as indexed.
   await query(
     `UPDATE location_catalog
-     SET rag_status = 'indexed', rag_indexed_at = now()
-     WHERE is_active = true AND content_status = 'published' AND alesya_enabled = true`
+     SET rag_status = CASE WHEN id = ANY($1::text[]) THEN 'indexed' ELSE 'pending' END,
+         rag_indexed_at = CASE WHEN id = ANY($1::text[]) THEN now() END
+     WHERE id = ANY($1::text[]) OR rag_status = 'indexed'`,
+    [activeSourceIds]
   );
 
   console.log(

@@ -239,15 +239,20 @@ export const createTripsSlice: TripsSlice<
     const currentUserId = getAuthUserId();
 
     if (!getIsGuest()) {
-      if (targetTrip?.ownerId && currentUserId && targetTrip.ownerId !== currentUserId) {
-        await api.delete(`/trips/${tripId}/members/${currentUserId}`);
-      } else {
-        try {
-          await api.delete(`/trips/${tripId}`);
-        } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 403 || !currentUserId) throw error;
+      try {
+        if (targetTrip?.ownerId && currentUserId && targetTrip.ownerId !== currentUserId) {
           await api.delete(`/trips/${tripId}/members/${currentUserId}`);
+        } else {
+          try {
+            await api.delete(`/trips/${tripId}`);
+          } catch (error) {
+            if (!(error instanceof ApiError) || error.status !== 403 || !currentUserId) throw error;
+            await api.delete(`/trips/${tripId}/members/${currentUserId}`);
+          }
         }
+      } catch (error) {
+        // Already deleted or left in another tab: only its card is still here.
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
       }
     }
 
