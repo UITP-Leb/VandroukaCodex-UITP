@@ -1528,7 +1528,6 @@
         "flexibleDates": "Flexible dates",
         "duration": "{{days}} days · {{nights}} nights",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "{{amount}} {{currency}} tracked",
         "alesyaTitle": "What you can ask Alesya",
         "alesyaHint": "Ask Alesya about your route, schedule, sights, local recommendations, and trip logistics.",
         "transportModes": {

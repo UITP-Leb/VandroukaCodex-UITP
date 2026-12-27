@@ -80,7 +80,7 @@ export function changesTripCard(event: TripLiveEvent): boolean {
   return TRIP_CARD_EVENTS.has(event.type);
 }
 
-const UNREAD_EVENTS = new Set([RECONNECTED, "new_message", "message_deleted"]);
+const UNREAD_EVENTS = new Set([RECONNECTED, "new_message", "message_deleted", "message_restored"]);
 
 /** The number of unread messages may be another one now. */
 export function changesUnreadMessages(event: TripLiveEvent): boolean {

@@ -1528,7 +1528,6 @@
         "flexibleDates": "Гнуткія даты",
         "duration": "{{days}} дн. · {{nights}} ноч.",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "{{amount}} {{currency}} у ўліку",
         "alesyaTitle": "Што можна спытаць у Алесі",
         "alesyaHint": "Спытайце Алесю пра маршрут, расклад, славутасці, мясцовыя рэкамендацыі і лагістыку паездкі.",
         "transportModes": {
