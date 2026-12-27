@@ -1,10 +1,5 @@
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "./locales";
-
-const BE_MONTHS = ["студзень", "люты", "сакавік", "красавік", "май", "чэрвень", "ліпень", "жнівень", "верасень", "кастрычнік", "лістапад", "снежань"];
-const BE_MONTHS_OF_DAY = ["студзеня", "лютага", "сакавіка", "красавіка", "мая", "чэрвеня", "ліпеня", "жніўня", "верасня", "кастрычніка", "лістапада", "снежня"];
-const BE_MONTHS_SHORT = ["студз.", "лют.", "сак.", "крас.", "май", "чэрв.", "ліп.", "жн.", "вер.", "кастр.", "ліст.", "снеж."];
-const BE_WEEKDAYS = ["нядзеля", "панядзелак", "аўторак", "серада", "чацвер", "пятніца", "субота"];
-const BE_WEEKDAYS_SHORT = ["нд", "пн", "аў", "ср", "чц", "пт", "сб"];
+import { BE_MONTHS, BE_MONTHS_OF_DAY, BE_MONTHS_SHORT, BE_WEEKDAYS, BE_WEEKDAYS_SHORT } from "./data/belarusianCalendar";
 
 type DatePart = { type: string; value: string };
 
@@ -15,9 +10,13 @@ type DatePart = { type: string; value: string };
  * therefore take the Russian layout and our own names of months and weekdays.
  */
 export function localeDateParts(value: Date, locale: string, options?: Intl.DateTimeFormatOptions): DatePart[] {
-  if (normalizeAppLocale(locale) !== "be") return new Intl.DateTimeFormat(locale, options).formatToParts(value);
+  const belarusian = normalizeAppLocale(locale) === "be";
+  // format() writes ordinary spaces, formatToParts() leaves narrow ones: the texts must be the same.
+  const parts: DatePart[] = new Intl.DateTimeFormat(belarusian ? BROWSER_LOCALE_TAGS.ru : locale, options)
+    .formatToParts(value)
+    .map((part) => ({ type: part.type, value: part.value.replace(/\u202f/g, " ") }));
+  if (!belarusian) return parts;
 
-  const parts: DatePart[] = new Intl.DateTimeFormat(BROWSER_LOCALE_TAGS.ru, options).formatToParts(value);
   const withDay = parts.some((part) => part.type === "day");
   const shortMonth = options?.month === "short" || options?.dateStyle === "medium";
   const month = value.getMonth();
