@@ -254,6 +254,13 @@
   @media (min-width: $breakpoint-lg) {
     grid-template-columns: repeat(3, 1fr);
   }
+
+  // Next to the chat the cards stand in a narrow panel, however wide the window is.
+  @media (min-width: 1025px) {
+    .embedded & {
+      grid-template-columns: 1fr;
+    }
+  }
 }
 
 .memberCard {
