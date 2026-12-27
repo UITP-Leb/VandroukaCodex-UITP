@@ -735,7 +735,7 @@
   .headerActions > * { min-height: 44px; }
   .settingControl, .settingControlWide { min-width: 0; }
   .iconBtn, .pendingRow button, .dangerBtn { min-width: 44px; min-height: 44px; }
-  .settingControl :is(input, textarea, select), .datePair :is(input,select) {
+  .settingControl :is(input, textarea, select), .settingControlWide :is(input, textarea, select), .datePair :is(input,select) {
     min-width: 0; max-width: 100%; font-size: 16px; min-height: 44px;
   }
   .settingInfo, .settingDesc, .contentTitle { overflow-wrap: anywhere; }
