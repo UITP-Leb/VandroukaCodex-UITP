@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatCompletion, isAiConfigured } from "@/lib/aiProvider";
 import { appendRagToSystemPromptWithMeta } from "@/lib/ragContext";
+import { requireSession } from "@/lib/alesyaTripAccess";
 import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 
 type RouteLocale = "ru" | "be" | "en" | "zh";
@@ -288,6 +289,9 @@ function buildRoute(userMessage: string, selectedPlaces: RoutePlace[], context: 
 }
 
 export async function POST(req: NextRequest) {
+  const unauthorized = await requireSession(req);
+  if (unauthorized) return unauthorized;
+
   const fallbackLocale = routeLocale(req.cookies.get("vandrouka.language")?.value ?? req.headers.get("accept-language"));
   try {
     const { userMessage = "", context } = await req.json();

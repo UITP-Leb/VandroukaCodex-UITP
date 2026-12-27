@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button, Avatar } from "./ui";
 import { cn } from "../lib/utils";
+import { ApiError } from "../lib/apiClient";
 import { showToast } from "../lib/toast";
 import { useTripsStore, type TripMember, type PendingInvite, type MemberPreferences } from "../store/tripsStore";
 import { useShallow } from "zustand/react/shallow";
@@ -257,7 +258,7 @@ export function GroupManagement({
         // The others are invited: a repeat must not send them a second letter with a new link.
         setInviteEmails(error.failures.map((failure) => failure.email));
       }
-      showToast.error(t("groupsExtra.inviteError"));
+      showToast.error(error instanceof ApiError && error.status === 429 ? error.message : t("groupsExtra.inviteError"));
     }
   };
 

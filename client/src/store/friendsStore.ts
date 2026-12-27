@@ -109,8 +109,16 @@ export const useFriendsStore = create<FriendsStoreState>()(
           return { friends: state.friends.filter((friend) => friend.id !== friendId) };
         }),
       sendFriendRequest: async (email) => {
-        await api.post("/friends/requests", { email: email.trim().toLowerCase() });
+        const answer = await api.post<{ friend?: FriendModel | null }>("/friends/requests", { email: email.trim().toLowerCase() });
+        const friend = answer?.friend;
         // Do not add the recipient to friends before they explicitly accept.
+        // The answer names a friend only when the same person had already asked first.
+        if (friend) {
+          set((state) => ({
+            friends: addLocalFriend(state.friends, friend),
+            incomingRequests: state.incomingRequests.filter((request) => request.inviterId !== friend.id),
+          }));
+        }
       },
       acceptFriendRequest: async (token) => {
         const response = await api.post<{ friend: FriendModel | null }>(

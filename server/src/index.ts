@@ -26,9 +26,6 @@ async function main() {
   if (process.env.EMAIL_VERIFICATION_TEMPORARY_BYPASS === "true") {
     console.warn("[security] TEMPORARY EMAIL VERIFICATION BYPASS ENABLED; disable after email transport activation");
   }
-  if (email.configured && !(await verifyEmailTransport())) {
-    console.warn("[email] provider configured but connection verification failed");
-  }
 
   const server = http.createServer(createApp(CORS_ORIGIN));
   const wss = attachWebSocketServer(server);
@@ -50,6 +47,10 @@ async function main() {
     console.log(`[server] listening on ${LISTEN_HOST}:${PORT}`);
     console.log(`[server] REST /api/*  WS /ws  CORS ${CORS_ORIGIN.join(", ")}`);
   });
+  // Only a line for the log: a mail provider that does not answer must not keep the site closed.
+  if (email.configured && !(await verifyEmailTransport())) {
+    console.warn("[email] provider configured but connection verification failed");
+  }
 }
 
 main().catch((err) => {

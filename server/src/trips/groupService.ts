@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DbClient } from "../db.js";
 import { query, queryOne, withTransaction } from "../db.js";
 import { uuid } from "../lib/ids.js";
+import { reserveNotice } from "../notifications/outgoingNotices.js";
 
 export const GROUP_MEMBER_LIMIT = 8;
 export const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -11,7 +12,7 @@ export type InviteStatus = "pending" | "accepted" | "declined" | "revoked" | "ex
 
 export class GroupServiceError extends Error {
   constructor(
-    public readonly status: 400 | 403 | 404 | 409,
+    public readonly status: 400 | 403 | 404 | 409 | 429,
     public readonly code: string,
     message: string
   ) {
@@ -168,11 +169,23 @@ export async function currentGroupCapacity(tripId: string) {
 export type CreatedInvite = {
   id: string;
   email: string | null;
-  status: "pending" | "already_member" | "group_full";
+  status: "pending" | "already_member" | "group_full" | "delivery_failed";
   /** Only a new or a renewed invitation has a token, and only that one is delivered. */
   token?: string;
+  /** The counted letter, see reserveNotice. */
+  noticeId?: string;
   expiresAt?: string;
 };
+
+/** Counts the letter before anything changes, so a refusal leaves the link of an earlier letter valid. */
+async function reserveInviteLetter(client: DbClient, actorId: string, email: string): Promise<string | null> {
+  const notice = await reserveNotice(client, { kind: "trip-invite", senderId: actorId, email });
+  return notice.state === "granted" ? notice.id : null;
+}
+
+function inviteLimitError(): GroupServiceError {
+  return new GroupServiceError(429, "INVITE_RATE_LIMITED", "Too many invitations, try again later");
+}
 
 /**
  * Invites every address that still fits into the group and reports the others as `group_full`.
@@ -230,6 +243,11 @@ export async function createGroupInvites(
         results.push({ id: "", email, status: "group_full" });
         continue;
       }
+      const noticeId = email ? await reserveInviteLetter(client, actorId, email) : undefined;
+      if (noticeId === null) {
+        results.push({ id: active?.id ?? "", email, status: "delivery_failed", expiresAt: active?.expires_at });
+        continue;
+      }
 
       const token = generateInviteToken();
       const tokenHash = hashInviteToken(token);
@@ -270,12 +288,13 @@ export async function createGroupInvites(
         });
       }
 
-      results.push({ id, email, status: "pending", token, expiresAt });
+      results.push({ id, email, status: "pending", token, expiresAt, noticeId });
     }
 
     if (results.every((invite) => invite.status === "group_full")) {
       throw new GroupServiceError(409, "GROUP_FULL", "All 8 participant slots are occupied or reserved");
     }
+    if (results.every((invite) => invite.status === "delivery_failed")) throw inviteLimitError();
     await client.query(
       "UPDATE trips SET workspace_mode = 'group', updated_at = now() WHERE id = $1",
       [tripId]
@@ -549,6 +568,8 @@ export async function resendGroupInvite(
       const capacity = await groupCapacity(client, tripId);
       if (capacity.blocked) throw new GroupServiceError(409, "GROUP_FULL", "All 8 participant slots are occupied or reserved");
     }
+    const noticeId = invite.email ? await reserveInviteLetter(client, actorId, invite.email) : undefined;
+    if (noticeId === null) throw inviteLimitError();
     const token = generateInviteToken();
     const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS).toISOString();
     await client.query(
@@ -565,7 +586,7 @@ export async function resendGroupInvite(
       eventType: "invite.resent",
       targetRef: inviteId,
     });
-    return { id: inviteId, email: invite.email, status: "pending", token, expiresAt };
+    return { id: inviteId, email: invite.email, status: "pending", token, expiresAt, noticeId };
   });
 }
 

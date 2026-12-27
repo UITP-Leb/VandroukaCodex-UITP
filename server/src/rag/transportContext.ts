@@ -33,6 +33,8 @@ export class TransportProviderError extends Error {}
 const YANDEX_RASP_URL = "https://api.rasp.yandex.net/v3.0";
 const DEFAULT_TTL = 30 * 60 * 1000;
 const STATIONS_TTL = 24 * 60 * 60 * 1000;
+/** The city names come from people, so only the latest answers stay in memory. */
+const MAX_CACHED_LEGS = 500;
 
 const transportCache = new Map<string, { expiresAt: number; value: TransportLeg }>();
 
@@ -236,7 +238,9 @@ export async function fetchTransportBetween(
     durationMinutes: durations.length ? Math.min(...durations) : 0,
     options,
   };
+  transportCache.delete(cacheKey);
   transportCache.set(cacheKey, { expiresAt: Date.now() + DEFAULT_TTL, value: result });
+  if (transportCache.size > MAX_CACHED_LEGS) transportCache.delete(transportCache.keys().next().value!);
   return result;
 }
 
