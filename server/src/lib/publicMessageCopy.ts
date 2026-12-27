@@ -1,4 +1,4 @@
-/** Recipient-facing transactional copy. User-authored names and trip titles stay verbatim. */
+/** Recipient-facing transactional copy. User-authored names and trip titles are never translated. */
 export type PublicMessageLocale = "ru" | "be" | "en" | "zh";
 
 /** Null when the request names none of the languages of the site. */
@@ -21,6 +21,20 @@ export function escapeMessageHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]!);
+}
+
+/**
+ * A name or a title typed by a person, inside a letter to somebody else: one short line. The only
+ * working link of such a letter is ours, so an address in the text loses the parts that mail
+ * programs turn into a link.
+ */
+export function letterText(value: string, maxLength = 80): string {
+  const line = Array.from(value
+    .replace(/[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ")
+    .replace(/[a-z][a-z0-9+.-]*:\/\/|\bwww\./giu, "")
+    .replace(/\.(?=\p{L}{2})/gu, ". ")
+    .trim());
+  return line.length > maxLength ? `${line.slice(0, maxLength - 1).join("").trimEnd()}…` : line.join("");
 }
 
 type MailCopy = { subject: string; title: string; intro: string; action: string; footer: string };
@@ -59,7 +73,8 @@ export function passwordResetEmailCopy(locale: PublicMessageLocale, url: string)
   return copies[locale];
 }
 
-export function friendRequestEmailCopy(locale: PublicMessageLocale, inviter: string, url: string) {
+export function friendRequestEmailCopy(locale: PublicMessageLocale, inviterName: string, url: string) {
+  const inviter = letterText(inviterName);
   const copies: Record<PublicMessageLocale, { subject: string; intro: string; action: string }> = {
     ru: { subject: `BELTRIP — заявка в друзья от ${inviter}`, intro: `${inviter} хочет добавить вас в друзья в BELTRIP.`, action: "Открыть заявку" },
     be: { subject: `BELTRIP — заяўка ў сябры ад ${inviter}`, intro: `${inviter} хоча дадаць вас у сябры ў BELTRIP.`, action: "Адкрыць заяўку" },
@@ -70,7 +85,9 @@ export function friendRequestEmailCopy(locale: PublicMessageLocale, inviter: str
   return { ...copy, text: `${copy.intro}\n\n${copy.action}: ${url}` };
 }
 
-export function tripInviteEmailCopy(locale: PublicMessageLocale, inviter: string, trip: string, url: string) {
+export function tripInviteEmailCopy(locale: PublicMessageLocale, inviterName: string, tripName: string, url: string) {
+  const inviter = letterText(inviterName);
+  const trip = letterText(tripName);
   const copies: Record<PublicMessageLocale, { subject: string; intro: string; action: string }> = {
     ru: { subject: `Приглашение в поездку «${trip}» на BELTRIP`, intro: `${inviter} приглашает вас в поездку «${trip}» на BELTRIP.`, action: "Посмотреть приглашение" },
     be: { subject: `Запрашэнне ў паездку «${trip}» у BELTRIP`, intro: `${inviter} запрашае вас у паездку «${trip}» у BELTRIP.`, action: "Прагледзець запрашэнне" },

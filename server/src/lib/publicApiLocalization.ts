@@ -513,6 +513,18 @@ const MESSAGES: Readonly<Record<string, Record<PublicMessageLocale, string>>> = 
     "be": "Не ўдалося адправіць заяўку. Паспрабуйце пазней.",
     "en": "Could not send the request. Try again later.",
     "zh": "无法发送申请，请稍后再试。"
+  },
+  "Too many invitations, try again later": {
+    "ru": "Слишком много приглашений. Повторите позже.",
+    "be": "Занадта шмат запрашэнняў. Паўтарыце пазней.",
+    "en": "Too many invitations. Try again later.",
+    "zh": "邀请过于频繁，请稍后再试。"
+  },
+  "Too many friend requests, try again later": {
+    "ru": "Слишком много заявок. Повторите позже.",
+    "be": "Занадта шмат заявак. Паўтарыце пазней.",
+    "en": "Too many requests. Try again later.",
+    "zh": "好友请求过于频繁，请稍后再试。"
   }
 };
 

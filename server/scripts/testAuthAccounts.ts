@@ -22,6 +22,7 @@ process.env.EMAIL_VERIFICATION_REQUIRED = "true";
 process.env.EMAIL_VERIFICATION_TEMPORARY_BYPASS = "false";
 process.env.APP_ENV = "qa";
 process.env.QA_AUTH_ATTEMPTS = "10000";
+process.env.SMTP_RETRY_DELAY_MS = "0";
 
 type Mail = { to: string; subject: string; text: string; replyTo?: string };
 const mails: Mail[] = [];
@@ -498,9 +499,9 @@ try {
     await choose(quiet, { notifications: { friendInvites: false } });
     await choose(noMail, { notifications: { email: false } });
     await choose(hidden, { privacy: { friendDiscovery: false } });
-    const lettersTo = (user: Account) => mails.filter((mail) => mail.to === user.email).length;
+    const lettersOf = (user: Account) => mails.filter((mail) => mail.to === user.email).length;
     const noticesOf = async (user: Account) => (await query("SELECT id FROM user_notifications WHERE user_id = $1", [user.id])).length;
-    const before = [lettersTo(quiet), lettersTo(noMail)];
+    const before = [lettersOf(quiet), lettersOf(noMail)];
 
     const ask = (email: string) => post("/friends/requests", { email }, sender.bearer);
     const unknown = await ask(address("nobody"));
@@ -521,11 +522,115 @@ try {
     const invited = await post(`/trips/${tripId}/invites`, { emails: [quiet.email, noMail.email] }, sender.bearer);
     assert.ok(invited.status < 300, JSON.stringify(invited));
 
-    assert.deepEqual([lettersTo(quiet), lettersTo(noMail)], before, "no letters");
+    assert.deepEqual([lettersOf(quiet), lettersOf(noMail)], before, "no letters");
     assert.deepEqual([await noticesOf(quiet), await noticesOf(noMail)], [0, 2]);
     const incoming = await call("GET", "/friends/requests", undefined, quiet.bearer);
     assert.ok(JSON.stringify(incoming.body).includes(sender.id), "the request itself still waits on the Friends page");
   });
+
+  /** The limits of letters as in production; the suite itself runs with the allowance of QA. */
+  const withRealLimits = async (body: () => Promise<void>) => {
+    const allowance = process.env.QA_AUTH_ATTEMPTS;
+    delete process.env.QA_AUTH_ATTEMPTS;
+    try {
+      await body();
+    } finally {
+      process.env.QA_AUTH_ATTEMPTS = allowance;
+      mailboxRejects = false;
+    }
+  };
+  const lettersTo = (email: string) => mails.filter((mail) => mail.to === email);
+
+  await check("a repeated friend request waits quietly, a declined one pauses", () => withRealLimits(async () => {
+    const [sender, target] = [await account("asking"), await account("asked")];
+    await query("UPDATE users SET name = $1 WHERE id = $2", ["Prize https://shop.example/win\nnow", sender.id]);
+    const ask = () => post("/friends/requests", { email: target.email }, { ...sender.bearer, "accept-language": "en" });
+    const before = lettersTo(target.email).length;
+    const first = await ask();
+    assert.deepEqual([first.status, first.body.emailDelivered], [202, true]);
+    assert.equal(lastSubject(target.email), "BELTRIP — заявка в друзья от Prize shop. example/win now");
+    await query("UPDATE user_notifications SET read_at = now() WHERE user_id = $1", [target.id]);
+    for (const repeated of [await ask(), await ask()]) {
+      assert.deepEqual([repeated.status, repeated.body.token, repeated.body.emailDelivered], [202, first.body.token, false]);
+    }
+    assert.equal(lettersTo(target.email).length, before + 1);
+    const unread = await query("SELECT id FROM user_notifications WHERE user_id = $1 AND read_at IS NULL", [target.id]);
+    assert.equal(unread.length, 0);
+
+    assert.equal((await post(`/friends/requests/${first.body.token}/decline`, {}, target.bearer)).status, 204);
+    const again = await ask();
+    assert.deepEqual([again.status, again.body.code, again.body.error], [429, "FRIEND_REQUEST_LIMIT", "Too many requests. Try again later."]);
+    assert.equal(lettersTo(target.email).length, before + 1);
+    // The person who declined may still ask.
+    assert.equal((await post("/friends/requests", { email: sender.email }, target.bearer)).status, 202);
+  }));
+
+  await check("two people who ask each other become friends and nothing stays waiting", async () => {
+    const [anna, boris] = [await account("anna"), await account("boris")];
+    const waiting = async (user: Account) => (await call("GET", "/friends/requests", undefined, user.bearer)).body.length;
+    const friendsOf = async (user: Account) => (await call("GET", "/friends", undefined, user.bearer)).body.map((friend: { id: string }) => friend.id);
+    const unreadRequests = async (user: Account) => (await query(
+      "SELECT id FROM user_notifications WHERE user_id = $1 AND read_at IS NULL AND id LIKE 'friend-request:%'", [user.id])).length;
+
+    assert.equal((await post("/friends/requests", { email: boris.email }, anna.bearer)).status, 202);
+    const answer = await post("/friends/requests", { email: anna.email }, boris.bearer);
+    assert.deepEqual([answer.status, answer.body.friend?.id], [202, anna.id]);
+    assert.deepEqual([await friendsOf(anna), await friendsOf(boris)], [[boris.id], [anna.id]]);
+    assert.deepEqual([await waiting(anna), await waiting(boris), await unreadRequests(boris)], [0, 0, 0]);
+
+    // Both requests were created at the same moment.
+    const [vera, gleb] = [await account("vera"), await account("gleb")];
+    const crossed = await post("/friends/requests", { email: gleb.email }, vera.bearer);
+    await query(
+      `INSERT INTO friend_invites (token, inviter_id, inviter_email, inviter_name, invitee_email, invitee_id, expires_at)
+       VALUES ($1, $2, $3, 'gleb', $4, $5, now() + interval '30 days')`,
+      [`crossed-${run}`, gleb.id, gleb.email, vera.email, vera.id]);
+    await query("INSERT INTO user_notifications (id, user_id, type, title, message) VALUES ($1, $2, 'group', 'request', 'request')", [`friend-request:crossed-${run}`, vera.id]);
+    assert.deepEqual([await waiting(vera), await waiting(gleb)], [1, 1]);
+    assert.equal((await post(`/friends/requests/${crossed.body.token}/accept`, {}, gleb.bearer)).status, 200);
+    assert.deepEqual([await waiting(vera), await waiting(gleb), await unreadRequests(vera)], [0, 0, 0]);
+  });
+
+  await check("trip invitations by e-mail are bounded and a refusal keeps the last link", () => withRealLimits(async () => {
+    const organizer = await account("inviting");
+    const tripId = `trip-${randomUUID()}`;
+    await query(
+      `INSERT INTO trips (id, owner_id, name, description, workspace_mode, group_status, currency)
+       VALUES ($1, $2, 'Замки www.shop.example', '', 'group', 'active', 'BYN')`,
+      [tripId, organizer.id]
+    );
+    await query("INSERT INTO trip_members (trip_id, user_id, role, status) VALUES ($1, $2, 'organizer', 'ready')", [tripId, organizer.id]);
+    const invite = (email: string) => post(`/trips/${tripId}/invites`, { emails: [email], resend: true }, { ...organizer.bearer, "accept-language": "en" });
+    const guest = address("invited");
+
+    // A letter that did not leave is not one that the person received.
+    mailboxRejects = true;
+    for (let attempt = 0; attempt < 4; attempt += 1) assert.equal((await invite(guest)).body.results[0].status, "delivery_failed");
+    mailboxRejects = false;
+    for (let letter = 0; letter < 3; letter += 1) assert.equal((await invite(guest)).body.results[0].status, "pending");
+    assert.equal(lettersTo(guest).length, 3);
+    assert.equal(lastSubject(guest), "BELTRIP trip invitation: Замки shop. example");
+
+    const tokenHash = async () => (await queryOne<{ token_hash: string }>("SELECT token_hash FROM trip_group_invites WHERE trip_id = $1", [tripId]))!.token_hash;
+    const lastLink = await tokenHash();
+    const refused = await invite(guest);
+    assert.deepEqual([refused.status, refused.body.code, refused.body.error], [429, "INVITE_RATE_LIMITED", "Too many invitations. Try again later."]);
+    const { id } = (await queryOne<{ id: string }>("SELECT id FROM trip_group_invites WHERE trip_id = $1", [tripId]))!;
+    assert.equal((await post(`/trips/${tripId}/invites/${id}/resend`, {}, organizer.bearer)).status, 429);
+    assert.equal(await tokenHash(), lastLink);
+
+    // The others in the same request are invited, the refused address is named.
+    const mixed = await post(`/trips/${tripId}/invites`, { emails: [guest, address("second")], resend: true }, organizer.bearer);
+    assert.deepEqual([mixed.status, mixed.body.results.map((item: { status: string }) => item.status)], [201, ["delivery_failed", "pending"]]);
+
+    // One account cannot write to a long list of strangers either.
+    await query(
+      `INSERT INTO outgoing_notices (id, kind, sender_id, recipient_hash)
+       SELECT 'bulk-' || $1 || n, 'trip-invite', $2, 'other-' || n FROM generate_series(1, 30) AS n`,
+      [run, organizer.id]);
+    assert.equal((await invite(address("third"))).status, 429);
+    assert.equal((await post(`/trips/${tripId}/invite-link`, {}, organizer.bearer)).status, 201, "a link without a letter is not limited");
+  }));
 
   await check("a deleted organizer hands the trip over and leaves no personal data", async () => {
     const [organizer, member] = [await account("leaving"), await account("staying")];

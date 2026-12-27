@@ -282,6 +282,8 @@ function AddFriendModal({
         setRequestStatus(t("personal.friends.userNotFound"));
       } else if (error instanceof ApiError && error.status === 409) {
         setRequestStatus(t("personal.friends.alreadyFriendsShort"));
+      } else if (error instanceof ApiError && error.status === 429) {
+        setRequestStatus(error.message);
       } else {
         setRequestStatus(t("personal.friends.requestFailed"));
       }

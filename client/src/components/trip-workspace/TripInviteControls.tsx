@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Input, Modal } from "@/components/ui";
 import modalStyles from "@/components/ui/Modal.module.scss";
+import { ApiError } from "@/lib/apiClient";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthGate } from "@/hooks/useAuthGate";
@@ -117,7 +118,8 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
         setInviteEmails(error.failures.map((failure) => failure.email));
         setEmailInput("");
       }
-      showToast.error(t("tripWorkspace.group.inviteError"));
+      // The limit of letters: only the server knows that a repeat will not help now.
+      showToast.error(error instanceof ApiError && error.status === 429 ? error.message : t("tripWorkspace.group.inviteError"));
     } finally {
       setSending(false);
     }
