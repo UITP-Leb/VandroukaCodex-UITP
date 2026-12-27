@@ -1,0 +1,59 @@
+/** Behaviour of the admin panel that needs neither a database nor a browser. */
+import assert from "node:assert/strict";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { generateImportMap } from "payload";
+import { formatJsonFieldText, parseJsonFieldText, validateJsonObjectField } from "../src/payload/lib/jsonObjectField";
+
+let passed = 0;
+async function test(name: string, run: () => void | Promise<void>) {
+  await run();
+  passed += 1;
+  console.log(`PASS ${name}`);
+}
+
+async function main() {
+  await test("the committed import map knows every custom component of the admin panel", async () => {
+    const { default: configPromise } = await import("../src/payload/payload.config");
+    const config = await configPromise;
+    const committed = path.resolve("src/app/(payload)/admin/importMap.js");
+    const folder = await mkdtemp(path.join(os.tmpdir(), "beltrip-import-map-"));
+    try {
+      const fresh = path.join(folder, "importMap.js");
+      await copyFile(committed, fresh);
+      config.admin.importMap.importMapFile = fresh;
+      await generateImportMap(config, { force: true, log: false });
+      const components = (text: string) =>
+        [...text.matchAll(/^ {2}"([^"]+)":/gm)].map((match) => match[1]).sort();
+      assert.deepEqual(
+        components(await readFile(committed, "utf8")),
+        components(await readFile(fresh, "utf8")),
+        "Run `npx payload generate:importmap` in client/ and commit the result",
+      );
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  await test("a JSON field keeps broken text on screen and refuses to save it", () => {
+    const versions = { en: { title: "Mir Castle" } };
+    assert.deepEqual(parseJsonFieldText(formatJsonFieldText(versions)), versions);
+    assert.equal(validateJsonObjectField(versions), true);
+
+    const broken = '{ "en": { "title": "Mir Castle" ';
+    assert.equal(formatJsonFieldText(parseJsonFieldText(broken)), broken);
+    assert.equal(typeof validateJsonObjectField(parseJsonFieldText(broken)), "string");
+    assert.equal(typeof validateJsonObjectField(parseJsonFieldText("[1, 2]")), "string");
+
+    assert.equal(parseJsonFieldText("  "), null, "an emptied field clears the value");
+    assert.equal(validateJsonObjectField(null), true);
+  });
+
+  console.log(`admin panel tests: ${passed} passed`);
+}
+
+main().then(() => process.exit(0)).catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
