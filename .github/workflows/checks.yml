@@ -83,7 +83,13 @@ jobs:
       - name: Database tests
         run: npm run qa:db
       - name: Release rehearsal
+        # The dump tools must have the version of the database, as they do on the server.
         run: |
+          # The runner's own packages hold another major version.
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-16
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
           npm install --global pm2@6.0.14
           npm run qa:deploy
       - name: API tests
