@@ -45,7 +45,6 @@ export async function GET(
             and: [
               { slug: { equals: slug } },
               { locale: { equals: requestedLocale } },
-              { status: { equals: "published" } },
             ],
           },
           sort: "-updatedAt",
@@ -67,6 +66,8 @@ export async function GET(
         }),
       ]);
       const page = pageResult.docs[0] as unknown as Record<string, unknown> | undefined;
+      // Blocks keep their own status, but a page taken off the site takes them along.
+      if (page && page.status !== "published") return null;
       const blocks = blocksResult.docs;
       if (!page && blocks.length === 0) return null;
       return publicCmsPage(page ?? {

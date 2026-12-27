@@ -3320,6 +3320,7 @@
     "trips": "Trips",
     "chatMessages": "Chat messages",
     "period": "Period",
+    "periodDays": "{{days}} days",
     "allTime": "All time",
     "platform": "Platform",
     "newForPeriod": "+{{count}} for the period",
@@ -3901,7 +3902,9 @@
     "label": "Theme",
     "light": "Light",
     "system": "System",
-    "dark": "Dark"
+    "dark": "Dark",
+    "toLight": "Switch to the light theme",
+    "toDark": "Switch to the dark theme"
   },
   "errorBoundary": {
     "title": "Something went wrong",

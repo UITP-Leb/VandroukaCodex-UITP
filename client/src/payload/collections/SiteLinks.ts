@@ -2,7 +2,7 @@ import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent } from "./contentAccess";
-import { validateCmsActionHref } from "@/lib/cmsUrl";
+import { validateRequiredCmsActionHref } from "@/lib/cmsUrl";
 
 const LINK_ZONES = [
   { label: "Главное меню", value: "primary" },
@@ -92,7 +92,7 @@ export const SiteLinks: CollectionConfig = {
           type: "text",
           label: "Ссылка",
           required: true,
-          validate: validateCmsActionHref,
+          validate: validateRequiredCmsActionHref,
           admin: { description: "Например /catalog, https://example.by, mailto:hello@example.by или tel:+375..." },
         },
       ],

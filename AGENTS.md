@@ -45,14 +45,14 @@ Do not begin from stale assumptions. `deploy` changes often and multiple agents 
 Expected services:
 
 - Next.js: `127.0.0.1:3000`
-- Express: `0.0.0.0:4000`
+- Express: `127.0.0.1:4000` (`LISTEN_HOST` changes the address)
 - PostgreSQL: `127.0.0.1:5432` in production
 - Nginx: public `80/443`
 - OTP: `127.0.0.1:8080` when transport routing enabled
 
 ### Web process and background worker
 
-- The web process checks e-mail settings, waits until the schema is current (`waitForSchema`), then listens. It never migrates, seeds, indexes or downloads.
+- The web process waits until the schema is current (`waitForSchema`), then listens, and checks the mail connection after that. It never migrates, seeds, indexes or downloads.
 - It starts `worker` as a supervised child process and restarts it with a growing delay. The worker holds a PostgreSQL advisory lock, so with several web processes only one worker is active. It applies migrations, seeds the catalog, syncs photos and the knowledge index, downloads exchange rates and sends reminders (`src/background/tasks.ts`).
 - `BACKGROUND_WORKER=external` stops the web process from starting it; run `npm run start:worker` under a process manager instead. `npm run db:prepare` migrates and seeds once and exits.
 - A worker failure must never stop the web process. `/api/health` describes the web process only.
@@ -120,12 +120,15 @@ Two layers cooperate:
 Required invariants:
 
 - Logout revokes/clears Auth.js session, Express refresh token, cookies, and client state. Never reveal another cached account after logout.
-- Refresh tokens are consumed/rotated; replay and concurrent reuse fail.
+- Refresh tokens are consumed/rotated; replay and concurrent reuse fail in Express. The Next session route repeats the pair it has just received for 30 seconds, so that several tabs of one browser survive a rotation.
+- Tokens carry their kind (`typ`: access or refresh) and are accepted only for that purpose. Refresh and password-reset tokens are stored as SHA-256. A new password ends every other session.
 - Empty session is normal and returns null session semantics, not noisy global failure.
 - A successful password, email-code, or OAuth token exchange completes client hydration and post-auth navigation immediately. Auth pages must not load profile state or apply a saved profile language during that transition; destination screens load remote profile data. Only an explicit authentication rejection (`401`, `403`, or missing user `404`) may revoke the new session, never a transient network or `5xx` failure.
-- Unverified users cannot bypass ownership using re-registration or provider failure. Registering again with an unconfirmed address changes nothing in the account: the new name and password wait in `email_verification_challenges` and are applied when that very code or link is confirmed. Registration and login 403 answers carry `registrationId`, which the client sends back with the code.
+- A new e-mail address of an account counts only after its owner, signed in, opens the link sent to that address (migration `101`). Until then `PATCH /profile` keeps the old address and answers `pendingEmail`.
+- Unverified users cannot bypass ownership using re-registration or provider failure. Registering again with an unconfirmed address changes nothing in the account: the new name and password wait in `email_verification_challenges` and are applied when that very code or link is confirmed. An address confirmed without its registration drops the stored password (`passwordCleared`), and the person sets a new one by mail. Registration and login 403 answers carry `registrationId`, which the client sends back with the code.
 - Login answers `INVALID_CREDENTIALS` for an unknown address and for a wrong password alike. `verification-code` answers `ok` for an unknown address.
 - An account accepts at most 10 wrong six-digit codes per hour from all addresses together, then answers 429 `VERIFICATION_ATTEMPTS_EXCEEDED`.
+- A signed-in person whose profile is not finished sees the remaining profile steps on `/register`.
 - Invite/auth redirect must survive login and accept intended trip membership afterward.
 - Opening localized `/register` with a valid existing non-guest session must not silently enter/redirect as if a new registration occurred. Show the current account and explicit choices to continue to that account or log out and start a new registration; the latter must clear the old local/cookie/Auth.js/Express session before the new account flow owns identity.
 
@@ -150,7 +153,7 @@ Production `NEXTAUTH_URL` and public app URL must use HTTPS domain, never localh
 
 ### Email Verification
 
-Email delivery tries configured providers in this order: SMTP, Resend, then Gmail API. Production may use the existing SMTP/Resend env without Gmail OAuth. Gmail fallback uses server-only `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_REDIRECT_URI`, and `GMAIL_SENDER_EMAIL`.
+Email delivery uses SMTP first and the Gmail API only when the SMTP attempt failed or is not configured. Production may use SMTP without Gmail OAuth. The Gmail fallback uses server-only `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_REDIRECT_URI`, and `GMAIL_SENDER_EMAIL`.
 
 Current verification model:
 
@@ -214,10 +217,11 @@ npm run qa:bundle                  # first-load budget
 npm run qa:db                      # migrations from nothing, transactions, accounts, limits
 npm run qa:api
 npm run qa:e2e -- --project=chromium-1440
+npm run qa:deploy                  # rehearsal of a release and of a rollback
 npm run qa:env:down
 ```
 
-- `.github/workflows/checks.yml` runs all of this for every branch and pull request. Do not merge a red run.
+- `.github/workflows/checks.yml` runs all of this for every branch and pull request, and `deploy.yml` runs it again for the commit it releases. Do not merge a red run.
 - Test behaviour, not wording: a test starts the code or the platform. Do not add scripts that search the sources for strings.
 - A new rule, endpoint or migration comes with a test in one of these suites.
 - `npm run qa:alesya` and `npm run qa:providers` need real provider keys and run only on request.
@@ -249,13 +253,13 @@ Zero P0/P1 release gate. Payment checkout remains known unsupported exception un
 
 ## Production Deployment
 
-Every push to `deploy` releases to production through `.github/workflows/deploy.yml`, `POST /remote-api/deploy` and the runner on the server. The runner builds the commit beside the running version, starts `node qa/run-production-static.mjs`, takes a dump, migrates, switches and rolls back on failure. Files that the runner uses (`deploy.sh`, the release gate, the npm scripts named in it) must keep working offline and keep their names; the runner is one release older than the code it releases.
+Every push to `deploy` releases to production through `.github/workflows/deploy.yml`, which waits for the complete checks, `POST /remote-api/deploy` and the runner on the server. The runner builds the commit beside the running version, starts `node qa/run-production-static.mjs`, takes a dump, migrates, switches and rolls back code and database (schemas `public` and `cms`) on failure. Files that the runner uses (`deploy.sh`, the release gate, the npm scripts named in it) must keep working offline and keep their names; the runner is one release older than the code it releases.
 
 Read `docs/production-deployment-runbook.md` only for an explicitly authorized deploy/release task. Never deploy, access the VPS, or run production migrations from routine development work.
 
 ## Known Risks and Follow-Up
 
-- Email delivery to arbitrary users depends on at least one valid configured SMTP, Resend, or Gmail API transport and a sender identity accepted by that provider.
+- Email delivery to arbitrary users depends on at least one valid configured SMTP or Gmail API transport and a sender identity accepted by that provider.
 - Google OAuth depends on exact production callback plus matching client ID/secret in active Next runtime env.
 - OpenRouter quota, selected-model availability, or provider failure reduces generative quality immediately because no secondary model service is permitted. Deterministic safe fallback must still answer without mutation claims.
 - Some catalog source images return upstream `404`; UI must collapse missing image area rather than show gray placeholder.

@@ -86,6 +86,8 @@ test("a long title of an event stays clear of the category and inside the card",
       const gap = await card.evaluate((element, text) => {
         const heading = element.querySelector("h3");
         heading.textContent = text;
+        // The page takes the system font, and that of a test machine may be wider than any visitor's.
+        heading.style.fontFamily = "Arial, 'Liberation Sans', sans-serif";
         const category = element.querySelector("span.rounded-full");
         return heading.getBoundingClientRect().top - category.getBoundingClientRect().bottom;
       }, title);
@@ -158,6 +160,29 @@ test("the tariffs and the payment page take their facts from the server", async 
   await expect(page.getByText("Push-уведомления")).toHaveCount(0);
   const invites = page.getByRole("row", { name: /Приглашения участников/ }).getByRole("cell").nth(1);
   await expect(invites.locator("svg")).toHaveCount(1);
+});
+
+test("a block added in the CMS stands below the text of a page and does not replace it", async ({ page }) => {
+  test.setTimeout(120_000);
+  await answerCookies(page);
+  const body = { root: { type: "root", children: [{ type: "paragraph", children: [{ type: "text", text: "Текст редактора" }] }] } };
+  let content = {};
+  await page.route("**/api/cms/pages/*?**", (route) => route.fulfill({
+    json: { page: { id: 1, title: "", blocks: [{ id: 1, kind: "callout", title: "Блок редактора" }], ...content } },
+  }));
+  const top = async (locator) => (await locator.boundingBox()).y;
+  const block = page.getByRole("heading", { name: "Блок редактора" });
+  for (const [path, heading] of [["privacy", "6. Ваши права"], ["terms", "9. Контакты"], ["about", "Технологии"]]) {
+    await page.goto(`/ru/${path}`, { waitUntil: "domcontentloaded" });
+    await expect(block, path).toBeVisible();
+    expect(await top(page.getByRole("heading", { name: heading })), path).toBeLessThan(await top(block));
+  }
+  content = { body };
+  for (const path of ["privacy", "terms", "about", "payment-info", "contacts", "cooperation", "faq", "tariffs"]) {
+    await page.goto(`/ru/${path}`, { waitUntil: "domcontentloaded" });
+    await expect(block, path).toBeVisible();
+    expect(await top(page.getByText("Текст редактора")), path).toBeLessThan(await top(block));
+  }
 });
 
 test("the public forms hold back a text that the server would refuse", async ({ page }) => {
