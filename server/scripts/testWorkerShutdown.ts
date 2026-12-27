@@ -2,6 +2,7 @@
  * A stopped background worker ends at once and gives its lock to the next one, whether it works or waits.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 

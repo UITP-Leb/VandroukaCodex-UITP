@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded, tooWide } from "./support.mjs";
 const email=process.env.QA_ADMIN_EMAIL;
 const password=process.env.QA_ADMIN_PASSWORD;
 const widths=[320,360,390,600,768,820,1024,1025];
@@ -11,11 +11,7 @@ async function login(page){
  await page.waitForURL(/\/admin(?:\/|$)/,{timeout:20000});
 }
 async function checkOverflow(page,path,width){
- const value=await page.evaluate(()=>({
-  viewport: document.documentElement.clientWidth,
-  overflow: Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-document.documentElement.clientWidth
- }));
- expect.soft(value.overflow,path+" "+width+"px whole-page overflow").toBeLessThanOrEqual(3);
+ expect.soft(await tooWide(page),path+" "+width+"px horizontal overflow").toEqual([]);
 }
 for(const width of widths){
  test("admin login layout "+width+"px",async({page})=>{
@@ -43,9 +39,8 @@ for(const width of widths){
    "/admin/collections/site-media"
   ];
   for(const path of routes){
-   const response=await page.goto(path,{waitUntil:"domcontentloaded"});
+   const response=await openLoaded(page,path);
    expect.soft(response?.status()??200,path+" HTTP").toBeLessThan(400);
-   await expect(page.locator("body")).not.toBeEmpty();
    await checkOverflow(page,path,width);
   }
  });
@@ -58,7 +53,7 @@ for(const width of [320,390,820,1024]){
   await page.goto("/admin/data?resource=trips",{waitUntil:"domcontentloaded"});
   const json=page.getByRole("button",{name:"JSON",exact:true}).first();
   await expect(page.locator(".vandrouka-pagination")).toBeVisible();
-  test.skip(!(await json.isVisible()),"No visible resource JSON row available for read-only test");
+  await expect(json).toBeVisible();
   await json.click();
   const dialog=page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -94,6 +89,22 @@ test("the sections of the data manager have the menu, the header and the way bac
  await expect(page.locator(".template-default--nav-open")).toHaveCount(0);
  await page.locator(".app-header__mobile-nav-toggler").click();
  await catalog.click({trial:true});
+ // The menu covers the whole screen here, so it closes after the choice.
+ await page.locator(".nav").getByRole("link",{name:"Поездки",exact:true}).click();
+ await expect(page).toHaveURL(/resource=trips/);
+ await expect(page.locator(".template-default--nav-open")).toHaveCount(0);
+});
+test("the names of the places stay readable beside the menu",async({page})=>{
+ test.skip(!email||!password,"Disposable Payload admin login required");
+ await login(page);
+ await page.goto("/admin/data?resource=catalog",{waitUntil:"domcontentloaded"});
+ const names=page.locator(".vandrouka-catalog-card h2");
+ for(const width of [1024,1280,1536]){
+  await page.setViewportSize({width,height:844});
+  await expect(names.first()).toBeVisible();
+  const narrowest=()=>names.evaluateAll((all)=>Math.min(...all.map((name)=>name.getBoundingClientRect().width)));
+  await expect.poll(narrowest,width+"px").toBeGreaterThanOrEqual(100);
+ }
 });
 test("the save buttons of a long form stay below the header",async({page})=>{
  test.skip(!email||!password,"Disposable Payload admin login required");
@@ -134,7 +145,7 @@ test("admin catalog editor supports full-width modal on phone",async({page})=>{
  await page.goto("/admin/data?resource=catalog",{waitUntil:"domcontentloaded"});
  const newCard=page.getByRole("button",{name:"Добавить место"});
  await expect(page.locator(".vandrouka-pagination")).toBeVisible();
- test.skip(!(await newCard.isVisible()),"Content role required");
+ await expect(newCard).toBeVisible();
  await newCard.click();
  const editor=page.getByRole("dialog",{name:"Создание записи"});
  await expect(editor).toBeVisible();

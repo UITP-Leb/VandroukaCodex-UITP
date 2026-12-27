@@ -1,4 +1,5 @@
 import "../src/env.js";
+import "./qaDatabase.js";
 import nodemailer from "nodemailer";
 import { query, queryOne } from "../src/db.js";
 import { dispatchDueTripReminders, buildReminderCopy } from "../src/notifications/tripReminders.js";

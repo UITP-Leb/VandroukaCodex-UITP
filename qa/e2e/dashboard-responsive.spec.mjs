@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded, tooWide } from "./support.mjs";
 
 const email = process.env.QA_ORGANIZER_EMAIL;
 const password = process.env.QA_ORGANIZER_PASSWORD;
@@ -16,9 +16,6 @@ async function login(page) {
  await page.getByRole("button",{name:"Войти",exact:true}).click();
  await page.waitForURL(/\/ru\/(dashboard|onboarding|register)/,{timeout:15000});
 }
-async function overflow(page){
- return page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
-}
 for(const width of [320,360,390,600,768,820,1024,1025]){
  test("dashboard routes are reachable without page overflow at "+width+"px",async({page})=>{
   test.skip(!email||!password,"Disposable QA account required");
@@ -26,10 +23,9 @@ for(const width of [320,360,390,600,768,820,1024,1025]){
   await page.setViewportSize({width,height:850});
   await login(page);
   for(const path of pages){
-   const response=await page.goto(path,{waitUntil:"domcontentloaded"});
+   const response=await openLoaded(page,path);
    expect.soft(response?.status()??200,path+" HTTP").toBeLessThan(400);
-   await expect(page.locator("body")).not.toBeEmpty();
-   expect.soft(await overflow(page),path+" horizontal scroll").toBeLessThanOrEqual(2);
+   expect.soft(await tooWide(page),path+" horizontal scroll").toEqual([]);
   }
  });
 }

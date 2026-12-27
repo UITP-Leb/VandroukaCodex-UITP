@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, tooWide } from "./support.mjs";
 import AxeBuilder from "@axe-core/playwright";
 
 function waitForCatalogResponse(page, expected) {
@@ -116,8 +116,7 @@ test("catalog filters explain unknown prices and remain accessible", async ({ pa
   await expect(page.getByRole("button", { name: "Еда" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("article").first()).toBeVisible();
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, "catalog horizontal overflow").toBeLessThanOrEqual(2);
+  expect(await tooWide(page), "catalog horizontal overflow").toEqual([]);
 
   if (testInfo.project.name.startsWith("chromium")) {
     const accessibility = await new AxeBuilder({ page }).exclude("[data-nextjs-toast]").analyze();

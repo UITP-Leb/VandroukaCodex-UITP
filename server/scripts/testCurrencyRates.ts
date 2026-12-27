@@ -2,6 +2,7 @@
  * One set of exchange rates for the API and the browser.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
@@ -33,7 +34,8 @@ for (const broken of [
   assert.equal(parseCurrencyFeed(broken), null, JSON.stringify(broken));
 }
 
-const saved = await query<{ currency: string }>("SELECT * FROM currency_rates");
+// The date as text: a Date in JSON is UTC midnight and moves by a day east of Greenwich.
+const saved = await query("SELECT currency, rate, rate_date::text, source, fetched_at FROM currency_rates");
 const tripId = randomUUID();
 const userId = randomUUID();
 const server = http.createServer(createApp(["http://localhost:3000"]));
