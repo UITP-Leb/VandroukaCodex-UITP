@@ -12,8 +12,8 @@ export const CATALOG_PROTECTED_AREA_TAGS = ["national-park", "nature-reserve", "
 
 const MAX_PLACE_NAME = 160;
 const TAG_LISTS = [
-  { key: "themeTags", column: "theme_tags", allowed: CATALOG_THEME_TAGS, max: 20, label: "Тематические теги" },
-  { key: "protectedAreaTags", column: "protected_area_tags", allowed: CATALOG_PROTECTED_AREA_TAGS, max: 10, label: "Охраняемые территории" },
+  { key: "themeTags", column: "theme_tags", allowed: CATALOG_THEME_TAGS, max: 20, listName: "Тематические теги" },
+  { key: "protectedAreaTags", column: "protected_area_tags", allowed: CATALOG_PROTECTED_AREA_TAGS, max: 10, listName: "Охраняемые территории" },
 ] as const;
 
 type CatalogChange = {
@@ -46,8 +46,8 @@ export function catalogChangeProblem(change: CatalogChange, stored: Record<strin
     if (!tags) continue;
     const storedTags = Array.isArray(stored[list.column]) ? (stored[list.column] as unknown[]).map(String) : [];
     const unknown = tags.find((tag) => !(list.allowed as readonly string[]).includes(tag) && !storedTags.includes(tag));
-    if (unknown !== undefined) return `${list.label}: неизвестное значение «${unknown}»`;
-    if (tags.length > list.max && tags.length > storedTags.length) return `${list.label}: не больше ${list.max}`;
+    if (unknown !== undefined) return `${list.listName}: неизвестное значение «${unknown}»`;
+    if (tags.length > list.max && tags.length > storedTags.length) return `${list.listName}: не больше ${list.max}`;
   }
   return null;
 }
