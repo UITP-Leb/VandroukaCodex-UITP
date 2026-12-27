@@ -135,7 +135,7 @@ function LocalizedApp({ locale, children }: { locale: AppLocale; children: React
         if (error instanceof Error && error.name === "AbortError") return;
         console.warn("[cms/site-content] fallback to bundled content", error);
         restoreBundledTranslations(globalI18n, locale);
-        startTransition(() => setCmsContent(fallbackContext(locale)));
+        startTransition(() => setCmsContent({ ...fallbackContext(locale), loaded: true }));
         if (instance.language !== locale) return;
         instance.emit("languageChanged", locale);
         globalI18n.emit("languageChanged", locale);

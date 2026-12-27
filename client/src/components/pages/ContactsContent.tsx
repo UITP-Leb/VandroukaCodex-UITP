@@ -134,6 +134,8 @@ export function ContactsContent() {
                 value={form.name}
                 onChange={(e) => setForm((current) => ({ ...current, name: e.target.value }))}
                 required
+                minLength={2}
+                maxLength={80}
               />
             </div>
             <div className={styles.formGroup}>
@@ -158,6 +160,8 @@ export function ContactsContent() {
                 value={form.subject}
                 onChange={(e) => setForm((current) => ({ ...current, subject: e.target.value }))}
                 required
+                minLength={2}
+                maxLength={120}
               />
             </div>
             <div className={styles.formGroup}>
@@ -169,6 +173,8 @@ export function ContactsContent() {
                 value={form.message}
                 onChange={(e) => setForm((current) => ({ ...current, message: e.target.value }))}
                 required
+                minLength={10}
+                maxLength={4000}
               />
             </div>
             {error && <p className={styles.formError}>{error}</p>}
