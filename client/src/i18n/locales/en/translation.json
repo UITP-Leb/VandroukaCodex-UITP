@@ -1338,6 +1338,7 @@
   "blogExtra": {
     "loginRequired": "Sign in to a registered account to submit an article.",
     "fillRequired": "Fill in the title, excerpt and body (at least a couple of paragraphs).",
+    "tooLong": "The text is too long. Limits: title {{title}} characters, description {{excerpt}}, article {{content}}.",
     "submitted": "Article submitted for review",
     "modalTitle": "Write a blog article",
     "modalSub": "Registered users can submit a route, place review or travel note. Content is reviewed before publication.",
@@ -4478,6 +4479,7 @@
     "webpayPendingAction": "Payment setup in progress"
   },
   "publicUi": {
+    "pageNotFound": "Page not found",
     "photoUnavailable": "Photo unavailable",
     "selectTripBeforeEvent": "Select a trip before adding this event to its route.",
     "ratingOutOfFive": "Rating {{rating}} out of 5",

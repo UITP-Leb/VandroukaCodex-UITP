@@ -1338,6 +1338,7 @@
   "blogExtra": {
     "loginRequired": "请登录注册账号后提交文章。",
     "fillRequired": "请填写标题、摘要和正文（至少几段）。",
+    "tooLong": "文字过长：标题最多 {{title}} 个字符，描述最多 {{excerpt}} 个，正文最多 {{content}} 个。",
     "submitted": "文章已提交审核",
     "modalTitle": "撰写博客文章",
     "modalSub": "注册用户可以提交路线、地点评测或旅行笔记。内容在发布前会经过审核。",
@@ -4478,6 +4479,7 @@
     "webpayPendingAction": "支付接入中"
   },
   "publicUi": {
+    "pageNotFound": "页面未找到",
     "photoUnavailable": "暂无照片",
     "selectTripBeforeEvent": "请先选择一个行程，再将此活动添加到路线中。",
     "ratingOutOfFive": "评分：{{rating}} / 5",

@@ -78,6 +78,14 @@ test("an event goes from its public page to the trip of these days", async ({ pa
   await expect(page.getByText(/QA event trip/)).toBeVisible();
   const { stops } = await call("GET", `/trips/${trip.id}/route`, undefined, accessToken);
   expect(stops.map((stop) => [stop.name, stop.day])).toEqual([["Подтверждённый выпуск", 3]]);
+
+  // Each failure names its own reason.
+  await page.getByRole("button", { name: "Добавить в маршрут" }).click();
+  await expect(page.getByText("Уже в маршруте")).toBeVisible();
+  await page.route("**/api/auth/session", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Добавить в маршрут" }).click();
+  await expect(page.getByText("Не удалось добавить место в маршрут")).toBeVisible();
 });
 
 test("the events page of the cabinet fits the screen and speaks the language of the page", async ({ page }, testInfo) => {

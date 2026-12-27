@@ -1,39 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { normalizeAppLocale } from "@/i18n/locales";
-import { mergeArticles } from "@/lib/articleFeed";
+import { CATEGORY_LABELS, type BlogPost } from "@/data/blogPosts";
+import { mergeArticles, postToArticle } from "@/lib/articleFeed";
 import type { Article } from "../data/articles";
 import { curateCalendarEvents, type AppEvent } from "../data/eventsData";
-
-type BlogPost = {
-  id: string;
-  slug: string;
-  title: string;
-  excerpt: string;
-  content: string;
-  category: string;
-  tags: string[];
-  coverImage: string;
-};
-
-function postToArticle(post: BlogPost): Article {
-  const content = String(post.content || "")
-    .split(/\n{2,}/)
-    .map((text) => text.trim())
-    .filter(Boolean)
-    .map((text) => text.startsWith("## ")
-      ? { type: "header" as const, text: text.slice(3).trim() }
-      : { type: "paragraph" as const, text });
-
-  return {
-    id: post.slug || post.id,
-    tag: post.category || post.tags?.[0] || "Журнал",
-    title: post.title,
-    image: post.coverImage,
-    content: content.length ? content : [{ type: "paragraph", text: post.excerpt }],
-    fromCms: true,
-  };
-}
 
 export function useCmsEvents(fallback: AppEvent[]) {
   const [events, setEvents] = useState<AppEvent[]>(fallback);
@@ -54,10 +25,11 @@ export function useCmsEvents(fallback: AppEvent[]) {
   return events;
 }
 
-export function useCmsArticles(fallback: Article[]) {
-  const { i18n } = useTranslation();
+/** The bundled articles with the CMS posts of the visitor's language. `known` is a post that the server has already read. */
+export function useCmsArticles(fallback: Article[], known?: { locale: string; post: BlogPost } | null) {
+  const { t, i18n } = useTranslation();
   const locale = normalizeAppLocale(i18n.resolvedLanguage ?? i18n.language);
-  const [state, setState] = useState<{ locale: string; articles: Article[] } | null>(null);
+  const [state, setState] = useState<{ locale: string; posts: BlogPost[] } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -65,15 +37,20 @@ export function useCmsArticles(fallback: Article[]) {
     fetch(`/api/blog/posts?locale=${locale}`, { cache: "no-store", signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
       .then((payload) => {
-        if (Array.isArray(payload?.posts) && payload.posts.length > 0) {
-          setState({ locale, articles: mergeArticles(payload.posts.map((post: BlogPost) => postToArticle(post)), fallback) });
-        }
+        if (Array.isArray(payload?.posts)) setState({ locale, posts: payload.posts });
       })
       .catch((error) => {
         if (error instanceof Error && error.name !== "AbortError") console.warn("[landing/journal] CMS fallback", error);
       });
     return () => controller.abort();
-  }, [fallback, locale]);
+  }, [locale]);
 
-  return state?.locale === locale ? state.articles : fallback;
+  return useMemo(() => {
+    const listed = state?.locale === locale ? state.posts : [];
+    const posts = known?.locale === locale && !listed.some((post) => post.id === known.post.id) ? [...listed, known.post] : listed;
+    return mergeArticles(posts.map((post) => postToArticle(
+      post,
+      CATEGORY_LABELS[post.category] ? t(`blog.categories.${post.category}`) : t("journal.title"),
+    )), fallback);
+  }, [fallback, known, locale, state, t]);
 }

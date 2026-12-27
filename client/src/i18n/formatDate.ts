@@ -10,6 +10,8 @@ type DatePart = { type: string; value: string };
  * therefore take the Russian layout and our own names of months and weekdays.
  */
 export function localeDateParts(value: Date, locale: string, options?: Intl.DateTimeFormatOptions): DatePart[] {
+  // Unlike toLocaleDateString(), formatToParts() throws on a broken date, and the whole page would fall with it.
+  if (Number.isNaN(value.getTime())) return [];
   const belarusian = normalizeAppLocale(locale) === "be";
   // format() writes ordinary spaces, formatToParts() leaves narrow ones: the texts must be the same.
   const parts: DatePart[] = new Intl.DateTimeFormat(belarusian ? BROWSER_LOCALE_TAGS.ru : locale, options)

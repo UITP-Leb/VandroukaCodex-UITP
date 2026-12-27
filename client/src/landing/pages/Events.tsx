@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { allEvents, categoriesWithEvents, eventsForCalendarSelectionAcrossYears, isAnnualSourceEvent, isListedEvent, eventDateConfirmedForYear, annualEventDateNotice, type EventCategoryId } from "../data/eventsData";
+import { allEvents, categoriesWithEvents, eventsForCalendarSelectionAcrossYears, isListedEvent, annualDateIsOpen, annualEventDateNotice, type EventCategoryId } from "../data/eventsData";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent, localizedEventCategory } from "@/i18n/eventLocalization";
@@ -104,7 +104,7 @@ function Events() {
               {t("events.allTitle")}
             </h1>
 
-            {events.some((event) => isAnnualSourceEvent(event) && !eventDateConfirmedForYear(event, visibleDate.getFullYear())) ? (
+            {events.some((event) => annualDateIsOpen(event, visibleDate.getFullYear())) ? (
               <p className="beltrip-annual-date-notice">{annualEventDateNotice(locale)}</p>
             ) : null}
             <div className="mt-8 flex flex-wrap gap-2 md:gap-3">
