@@ -35,7 +35,7 @@ npm run test:belarus-travel-parser
 npm run catalog:import:belarus-travel -- --dry-run --limit=20 --no-photos
 ```
 
-Inspect `server/.cache/belarus-travel-import-report.json`. The report contains every parsed card in the run plus counts by status/region/locality, unresolved-locality/coordinate quality counters, lodging counts, and explicit failures/skips.
+Inspect `server/.cache/belarus-travel-import-report.json`. The report contains every parsed card in the run plus counts by status/region/locality, unresolved-locality/coordinate quality counters, lodging counts, and explicit failures/skips. Lodging is recognised by the title and the tags of the source; an attraction whose description only mentions a hotel is imported and carries a `check:` reason in the report.
 
 Then run a small real import:
 

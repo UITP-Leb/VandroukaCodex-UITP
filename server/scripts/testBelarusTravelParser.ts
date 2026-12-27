@@ -5,6 +5,7 @@ import {
   extractPrice,
   hasBelarusTravelReuseNotice,
   geocodeBelarusTravelCard,
+  mentionsLodging,
   parseBelarusTravelLandmark,
   regionFromAddress,
   type BelarusTravelCard,
@@ -119,6 +120,37 @@ const sport = parseBelarusTravelLandmark(
   "https://ru.belarus.travel/landmarks/fok-texas",
 );
 assert(sport.category === "entertainment", `sport rubric must map to entertainment: ${sport.category}`);
+
+// Short Cyrillic words and labels end where the word ends.
+const titled = (title: string, text = "На территории замка работает музейная экспозиция") => parseBelarusTravelLandmark(
+  fixture.replaceAll("Исторический центр «Мозырский замок»", title).replace("На территории замка работает музейная экспозиция", text),
+  "https://ru.belarus.travel/landmarks/titled",
+);
+for (const [title, category] of [
+  ["Бар «Огонёк»", "food"], ["ФОК «Старт»", "entertainment"], ["Лес у деревни Проба", "nature"],
+  ["Дворец Радзивилла Барбары", "culture"], ["Лестница в парк", "culture"],
+] as const) assert(titled(title).category === category, `category of "${title}": ${titled(title).category}`);
+assert(titled("Костёл", "За костёлом начинается лес, на первом этаже был бар, рядом").category === "culture", "a word of the text must not set the category");
+const prose = "Вход в замок украшен гербом рода, а сайт раскопок на р. Припять открыт для гостей круглый год без перерыва на обед.";
+const withServiceLines = parseBelarusTravelLandmark(
+  fixture.replace("<h2>Стоимость</h2>", [
+    "Адрес: Гомельская область, г. Мозырь, ул. Гора Комунаров, 8, вход со двора",
+    "Телефон +375 236 25 82 47, звоните заранее, чтобы договориться о визите",
+    "Стоимость посещения для групп: по предварительной договорённости с музеем",
+    "Музей открыт для посетителей вт, ср, чт и в другие дни по предварительной записи",
+    prose,
+  ].map((line) => `<p>${line}</p>`).join("") + "<h2>Стоимость</h2>"),
+  "https://ru.belarus.travel/landmarks/service-lines",
+);
+assert(withServiceLines.description.includes(prose), `a sentence was taken for a contact line: ${withServiceLines.description}`);
+for (const line of ["Адрес:", "Телефон +375", "Стоимость посещения", "вт, ср, чт"]) {
+  assert(!withServiceLines.description.includes(line), `"${line}" leaked into description`);
+}
+
+// The kind comes from the title and the tags; a hotel next to a castle is only mentioned for a check.
+const castleWithHotel = titled("Любчанский замок", "Рядом с замком есть гостиница, а на территории замка работает музейная экспозиция");
+assert(castleWithHotel.objectKind === "attraction" && mentionsLodging(castleWithHotel), "a castle with a hotel next to it is an attraction");
+assert(!mentionsLodging(card) && !mentionsLodging(lodging), "nothing to check");
 
 const culturalRoute = parseBelarusTravelLandmark(
   fixture.replace('<a href="/rubrics/museums">Музеи</a>', '<a href="/rubrics/cultural">Культура</a>')

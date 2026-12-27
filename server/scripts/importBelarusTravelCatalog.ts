@@ -11,6 +11,7 @@ import {
   geocodeBelarusTravelCard,
   getBelarusTravelGeoapifyApiKey,
   hasBelarusTravelReuseNotice,
+  mentionsLodging,
   parseBelarusTravelLandmark,
   stableBelarusTravelId,
   type BelarusTravelCard,
@@ -257,7 +258,8 @@ async function importOne(url: string, args: Args, photoRightsApproved: boolean, 
     if (card.latitude == null || card.longitude == null) {
       return { url, title: card.title, city: card.city, region: card.region, status: "skipped", reason: "coordinates-not-resolved", card };
     }
-    if (args.dryRun) return { url, id: stableBelarusTravelId(url), title: card.title, city: card.city, region: card.region, status: "dry-run", photo: args.photos && card.imageUrl && photoRightsApproved ? "skipped" : undefined, card };
+    const reason = mentionsLodging(card) ? "check: lodging is mentioned in the description" : undefined;
+    if (args.dryRun) return { url, id: stableBelarusTravelId(url), title: card.title, city: card.city, region: card.region, status: "dry-run", photo: args.photos && card.imageUrl && photoRightsApproved ? "skipped" : undefined, card, reason };
 
     const existing = await findExisting(card);
     const id = existing?.id ?? stableBelarusTravelId(url);
@@ -276,7 +278,7 @@ async function importOne(url: string, args: Args, photoRightsApproved: boolean, 
       });
       photo = ok ? "imported" : "failed";
     }
-    return { url, id, title: card.title, city: card.city, region: card.region, status, photo, card };
+    return { url, id, title: card.title, city: card.city, region: card.region, status, photo, card, reason };
   } catch (error) {
     return { url, status: "failed", reason: error instanceof Error ? error.message : String(error) };
   }

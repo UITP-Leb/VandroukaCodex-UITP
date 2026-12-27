@@ -292,18 +292,22 @@ function stripSourceBoilerplate(value: string): string {
     .trim();
 }
 
+// `\b` knows Latin letters only, so the end of a Cyrillic word is written out.
+/** A line of the contact block: «Адрес: …», «Телефон +375 …», «Стоимость посещения: …», but not «Вход в замок украшен …». */
+const SERVICE_LINE = /^(?:адрес|контакты|стоимость|цена|вход|продолжительность|режим работы|время работы|телефон|e-?mail|сайт)(?!\p{L})(?:\s*[:+\d(–—-]|(?:\s+[\p{L}-]+){1,3}\s*:)/iu;
+
 function extractDescription(html: string, title = ""): string {
   const normalizedTitle = normalizeComparableText(title);
   const content = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] ?? html;
   const paragraphs = [...content.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
     .map((match) => stripSourceBoilerplate(plainText(match[1], 1_600)))
     .filter((text) => text.length >= 45)
-    .filter((text) => !/^(адрес|контакты|стоимость|цена|вход|продолжительность|режим работы|время работы|телефон|e-?mail|сайт)\b/i.test(text))
+    .filter((text) => !SERVICE_LINE.test(text))
     .filter((text) => !/belarus\.travel|официальный туристический портал/i.test(text))
     .filter((text) => {
       const compact = text.replace(/\s+/g, " ").trim();
-      const hasSchedule = /(?:\b(?:пн|вт|ср|чт|пт|сб|вс)\b|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|ежедневно|круглосуточно|\b\d{1,2}[:.]\d{2}\s*[-–—]\s*\d{1,2}[:.]\d{2}\b)/i.test(compact);
-      const hasPrice = /(?:\b(?:BYN|бел\.?\s*руб|руб(?:лей|ля|\.)?|р\.|коп\.)\b|\b\d+[,.]?\d*\s*(?:BYN|руб|р\.|коп\.))/i.test(compact);
+      const hasSchedule = /(?:(?<!\p{L})(?:пн|вт|ср|чт|пт|сб|вс)(?!\p{L})|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|ежедневно|круглосуточно|\b\d{1,2}[:.]\d{2}\s*[-–—]\s*\d{1,2}[:.]\d{2}\b)/iu.test(compact);
+      const hasPrice = /\bBYN\b|\d\s*(?:бел\.?\s*)?(?:руб|р\.|коп\.)/i.test(compact);
       return !(hasSchedule || hasPrice);
     });
 
@@ -445,18 +449,27 @@ function categorize(title: string, tags: string[], description: string): { categ
   if (/(?:sport|active|entertainment|adventure)/i.test(tagText)) return { category: "entertainment", sourceCategory };
 
   const text = `${title} ${description.slice(0, 700)}`.toLowerCase();
-  const food = /(ресторан|кафе|бар\b|харчевн|закусочн|кофейн|пиццер|гастроном|кухн|фермер|дегустац|винодель|пивовар|food|restaurant|cafe)/i;
-  const nature = /(заказник|заповедник|национальн(?:ый|ого)\s+парк|озер|водопад|лес\b|болот|экотроп|природ|карьер|родник|питомник|nature|reserve|lake|forest|trail)/i;
-  const entertainment = /(зоопарк|аквапарк|бассейн|физкультур|спорт|фок\b|сдюшор|театр|цирк|кино|картинг|развлеч|активн(?:ый|ого)\s+отдых|сплав|горнолыж|entertainment|active)/i;
-  const category: BelarusTravelCategory = food.test(text) ? "food" : nature.test(text) ? "nature" : entertainment.test(text) ? "entertainment" : "culture";
+  const food = /(ресторан|кафе|харчевн|закусочн|кофейн|пиццер|гастроном|кухн|фермер|дегустац|винодель|пивовар|food|restaurant|cafe)/i;
+  const nature = /(заказник|заповедник|национальн(?:ый|ого)\s+парк|озер|водопад|болот|экотроп|природ|карьер|родник|питомник|nature|reserve|lake|forest|trail)/i;
+  const entertainment = /(зоопарк|аквапарк|бассейн|физкультур|спорт|сдюшор|театр|цирк|кино|картинг|развлеч|активн(?:ый|ого)\s+отдых|сплав|горнолыж|entertainment|active)/i;
+  // Short words count in the title only: a text also speaks of the forest behind the church and of the bar in the hall.
+  const short = title.match(/(?<!\p{L})(?:бар|фок|лес)(?!\p{L})/iu)?.[0].toLowerCase();
+  const category: BelarusTravelCategory = food.test(text) || short === "бар" ? "food"
+    : nature.test(text) || short === "лес" ? "nature"
+      : entertainment.test(text) || short === "фок" ? "entertainment" : "culture";
   return { category, sourceCategory };
 }
 
-function objectKind(title: string, tags: string[], description: string): BelarusTravelObjectKind {
-  const text = `${title} ${tags.join(" ")} ${description.slice(0, 500)}`.toLowerCase();
-  return /(?:гостинич|гостиниц|отел(?:ь|я|и|ей)|мотел|hostel|хостел|санатор|пансионат|дом\s+отдыха|база\s+отдыха|агроусад|апарт[- ]?отел)/i.test(text)
-    ? "lodging"
-    : "attraction";
+const LODGING = /(?:гостинич|гостиниц|отел(?:ь|я|и|ей)|мотел|hostel|хостел|санатор|пансионат|дом\s+отдыха|база\s+отдыха|агроусад|апарт[- ]?отел)/i;
+
+/** A castle with a hotel next to it is still a castle: only the title and the tags of the source tell the kind. */
+function objectKind(title: string, tags: string[]): BelarusTravelObjectKind {
+  return LODGING.test(title) || /hostel|hotel|sanator/i.test(tags.join(" ")) ? "lodging" : "attraction";
+}
+
+/** The description of an attraction speaks of lodging: the reports name such a card for a manual check. */
+export function mentionsLodging(card: Pick<BelarusTravelCard, "objectKind" | "description">): boolean {
+  return card.objectKind === "attraction" && LODGING.test(card.description.slice(0, 500));
 }
 
 function extractDuration(html: string): { minutes: number | null; details: string | null } {
@@ -548,7 +561,7 @@ export function extractPrice(html: string): { entryFee: number | null; priceDeta
 
 function looksLikeOpeningHours(value: string | null | undefined): boolean {
   if (!value) return false;
-  return /(?:\b(?:[01]?\d|2[0-3])[:.]\d{2}\b|ежедневн|круглосуточ|выходн|понедель|вторник|сред[аы]|четверг|пятниц|суббот|воскресен|пн\b|вт\b|ср\b|чт\b|пт\b|сб\b|вс\b)/i.test(value);
+  return /(?:\b(?:[01]?\d|2[0-3])[:.]\d{2}\b|ежедневн|круглосуточ|выходн|понедель|вторник|сред[аы]|четверг|пятниц|суббот|воскресен|(?<!\p{L})(?:пн|вт|ср|чт|пт|сб|вс)(?!\p{L}))/iu.test(value);
 }
 
 function extractWorkingHours(html: string): string | null {
@@ -636,7 +649,7 @@ export function parseBelarusTravelLandmark(html: string, pageUrl: string, fetche
   const address = extractAddress(html);
   const tags = rubricSlugs(html, pageUrl);
   const category = categorize(title, tags, description);
-  const kind = objectKind(title, tags, description);
+  const kind = objectKind(title, tags);
   const price = extractPrice(html);
   const duration = extractDuration(html);
   const embeddedCoords = coordinatesFromJsonLd(html) ?? coordinatesFromHtml(html);
@@ -863,13 +876,14 @@ export async function discoverBelarusTravelLandmarks(options: {
 
 function normalizeAddressForQuery(value: string): string {
   return value
-    .replace(/\bг\.\s*/gi, "")
-    .replace(/\bул\.\s*/gi, "улица ")
-    .replace(/\bпр-т\.?\s*/gi, "проспект ")
-    .replace(/\bпр\.\s*/gi, "проспект ")
-    .replace(/\bпер\.\s*/gi, "переулок ")
-    .replace(/\bаг\.\s*/gi, "агрогородок ")
-    .replace(/\bд\.\s*(?=\d)/gi, "дом ")
+    .replace(/(?<!\p{L})г\.\s*п\.\s*/giu, "")
+    .replace(/(?<!\p{L})г\.\s*/giu, "")
+    .replace(/(?<!\p{L})ул\.\s*/giu, "улица ")
+    .replace(/(?<!\p{L})пр-т\.?\s*/giu, "проспект ")
+    .replace(/(?<!\p{L})пр\.\s*/giu, "проспект ")
+    .replace(/(?<!\p{L})пер\.\s*/giu, "переулок ")
+    .replace(/(?<!\p{L})аг\.\s*/giu, "агрогородок ")
+    .replace(/(?<!\p{L})д\.\s*(?=\d)/giu, "дом ")
     .replace(/\s+/g, " ")
     .replace(/\s+,/g, ",")
     .trim();
@@ -912,7 +926,7 @@ function geocodeQueryVariants(card: BelarusTravelCard): string[] {
       .split(",")
       .map((part) => part.trim())
       .filter(Boolean)
-      .filter((part) => !/\b(?:район|сельсовет)\b/i.test(part))
+      .filter((part) => !/(?<!\p{L})(?:район|сельсовет)(?!\p{L})/iu.test(part))
       .filter((part) => !REGION_MAP.some(([pattern]) => pattern.test(part)));
     add(`${compact.join(", ")}, ${card.city}, ${card.region ?? "Беларусь"}`);
   }
@@ -1218,7 +1232,7 @@ function addressEvidence(card: BelarusTravelCard, row: NominatimRow): GeocodeEvi
 
   const rawParts = (card.address ?? "").split(",").map((part) => part.trim()).filter(Boolean);
   const streetSegment = rawParts.find((part) => /(?:ул\.|улиц|просп|пр-т|переул|пер\.|шоссе|тракт|площад)/i.test(part)) ?? null;
-  const ruralSegments = rawParts.filter((part) => /(?:сельсовет|деревня|агрогородок|пос[её]лок|\bаг\.)/i.test(part));
+  const ruralSegments = rawParts.filter((part) => /(?:сельсовет|деревня|агрогородок|пос[её]лок|(?<!\p{L})аг\.)/iu.test(part));
   const streetMatches = tokenMatchesFromSegment(streetSegment, haystack);
   const ruralMatches = ruralSegments.reduce((sum, segment) => sum + tokenMatchesFromSegment(segment, haystack), 0);
   score += Math.min(4, streetMatches * 2) + Math.min(4, ruralMatches * 2);

@@ -9,6 +9,7 @@ import {
   geocodeBelarusTravelCard,
   getBelarusTravelGeoapifyApiKey,
   hasBelarusTravelReuseNotice,
+  mentionsLodging,
   parseBelarusTravelLandmark,
   stableBelarusTravelId,
   type BelarusTravelCard,
@@ -130,7 +131,8 @@ async function main() {
         url,
         id,
         status,
-        reason: status === "needs-geocode" ? "coordinates-not-resolved" : status === "lodging" ? "lodging-owned-by-live-provider" : undefined,
+        reason: status === "needs-geocode" ? "coordinates-not-resolved" : status === "lodging" ? "lodging-owned-by-live-provider"
+          : mentionsLodging(card) ? "check: lodging is mentioned in the description" : undefined,
         card,
         localPhoto,
         photoError,
