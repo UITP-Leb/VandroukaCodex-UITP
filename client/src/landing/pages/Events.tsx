@@ -281,7 +281,7 @@ function Events() {
                       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
 
                       <div className="absolute left-4 top-4 right-4 z-10 md:left-5 md:top-5 md:right-5">
-                        <span className="inline-flex max-w-full rounded-full border border-white/40 bg-white/20 px-4 py-1.5 text-[10px] font-medium uppercase tracking-wider text-white backdrop-blur-md md:text-xs">
+                        <span className="inline-flex max-w-full rounded-full border border-white/40 bg-black/55 px-4 py-1.5 text-[10px] font-medium uppercase tracking-wider text-white backdrop-blur-md md:text-xs">
                           {event.category}
                         </span>
 
