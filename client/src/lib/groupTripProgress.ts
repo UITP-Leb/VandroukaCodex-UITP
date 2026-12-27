@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import type { Trip } from "@/store/tripsStore";
 import { toDateInputValue } from "@/lib/dateUtils";
-import { isTripSummarySystemMessage } from "@/lib/tripSummarySystemMessage";
+import { isTripSummarySystemMessage, systemNoticeText } from "@/lib/tripSummarySystemMessage";
 
 export type TripProgressStep = "invite" | "places" | "route" | "budget" | "book";
 
@@ -51,14 +52,14 @@ export function getTripProgress(trip: Trip | null): TripProgress {
   };
 }
 
-export function getLastChatPreview(trip: Trip): string | null {
+export function getLastChatPreview(trip: Trip, t: TFunction): string | null {
   const messages = trip.groupMessages ?? [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.deleted || isTripSummarySystemMessage(m)) continue;
     if (m.type === "poll" && m.poll?.question) return `📊 ${m.poll.question}`;
     if (m.type === "ai") return m.text?.slice(0, 60) ?? null;
-    if (m.text?.trim()) return m.text.trim().slice(0, 72);
+    if (m.text?.trim()) return systemNoticeText(m, t).trim().slice(0, 72);
   }
   return null;
 }

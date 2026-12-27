@@ -1,7 +1,12 @@
 import "../src/env.js";
 import "./qaDatabase.js";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import express from "express";
 import nodemailer from "nodemailer";
+import { signAccess } from "../src/auth/jwt.js";
 import { query, queryOne } from "../src/db.js";
+import { notificationsRouter } from "../src/notifications/routes.js";
 import { dispatchDueTripReminders, buildReminderCopy } from "../src/notifications/tripReminders.js";
 import { uuid } from "../src/lib/ids.js";
 
@@ -27,7 +32,10 @@ Object.assign(nodemailer, {
   }),
 });
 
+const server = http.createServer(express().use("/notifications", notificationsRouter));
+
 async function main() {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const userId = uuid();
   const tripId = uuid();
   const eventId = `reminder-test-${uuid()}`;
@@ -189,6 +197,38 @@ async function main() {
     release();
     assert(totals(await pass) === "12,12,0", "all letters leave afterwards");
 
+    // A reminder the person deleted stays deleted, and its letter does not leave any more.
+    const center = async (method: string, path = "") => {
+      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/notifications${path}`, {
+        method,
+        headers: { authorization: `Bearer ${signAccess({ sub: userId, email, name: "Reminder Test" })}` },
+      });
+      const body = response.status === 204 ? null : await response.json();
+      return { status: response.status, body: body as { items: { id: string; eventAt: string }[]; count: number } };
+    };
+    const listed = async () => (await center("GET")).body.items.filter((item) => new Date(item.eventAt).getTime() === soon.getTime());
+    await query("DELETE FROM user_notifications WHERE user_id = $1", [userId]);
+    await query("DELETE FROM calendar_events WHERE trip_id = $1", [tripId]);
+    const soon = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 55 * 60_000);
+    await query(
+      `INSERT INTO calendar_events (id, trip_id, date, start_time, type, title, lines_json, position)
+       SELECT $1, $2, local.at::date, local.at::time, 'activity', 'Reminder Test Event', '[]'::jsonb, 0
+       FROM (SELECT timezone('Europe/Minsk', $3::timestamptz) AS at) AS local`,
+      [`${eventId}-deleted`, tripId, soon.toISOString()],
+    );
+    mailbox.accepts = async () => false;
+    const now = { timeZone: "Europe/Minsk" };
+    assert(totals(await dispatchDueTripReminders(now)) === "1,0,1", "the reminder an hour before is not there");
+    const [reminder] = await listed();
+    assert(reminder, "the reminder is missing in the list");
+    assert((await center("DELETE", `/${reminder.id}`)).status === 204, "the reminder was not deleted");
+    mailbox.accepts = async () => true;
+    const later = await dispatchDueTripReminders({ ...now, now: new Date(Date.now() + 3 * 60_000) });
+    assert(totals(later) === "0,0,0", `a deleted reminder came back: ${totals(later)}`);
+    assert((await listed()).length === 0, "a deleted reminder is still listed");
+    assert((await center("GET", "/unread-count")).body.count === 0, "a deleted reminder still counts as unread");
+    assert((await center("DELETE", `/${reminder.id}`)).status === 404, "a deleted reminder is found again");
+
     console.log("PASS 24-hour reminder created once");
     console.log("PASS 1-hour reminder created once");
     console.log("PASS duplicate scheduler runs are idempotent");
@@ -197,8 +237,11 @@ async function main() {
     console.log("PASS an event written again does not repeat its reminder");
     console.log("PASS a letter that did not leave is tried again until the event");
     console.log("PASS a slow mail server does not hold back the reminders in the app");
-    console.log("8/8 trip reminder integration checks passed");
+    console.log("PASS a deleted reminder does not come back");
+    console.log("9/9 trip reminder integration checks passed");
   } finally {
+    server.closeAllConnections();
+    server.close();
     await query("DELETE FROM user_notifications WHERE user_id = $1", [userId]).catch(() => undefined);
     await query("DELETE FROM calendar_events WHERE trip_id = $1", [tripId]).catch(() => undefined);
     await query("DELETE FROM trips WHERE id = $1", [tripId]).catch(() => undefined);

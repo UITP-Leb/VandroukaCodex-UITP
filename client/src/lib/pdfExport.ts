@@ -381,7 +381,8 @@ async function captureMapImage(mapEl?: HTMLElement | null): Promise<MapImage | u
       onclone: prepareMapCopy,
       ignoreElements: (el) =>
         el.hasAttribute("data-export-ignore") ||
-        el.classList?.contains("leaflet-control-container") ||
+        // The buttons stay out of the picture, the source of the map may not.
+        el.matches(".leaflet-control:not(.leaflet-control-attribution)") ||
         Boolean(el.closest?.("[data-export-ignore]")),
     }), MAP_TIMEOUT_MS);
     const dataUrl = canvas.toDataURL("image/png");

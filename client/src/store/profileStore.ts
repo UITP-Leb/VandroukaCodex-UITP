@@ -307,7 +307,6 @@ export const useProfileStore = create<ProfileStoreState>()(
       },
       markDeleted: () => {
         const deletedAt = new Date().toISOString();
-        syncRemote({ ...defaults, deletedAt });
         set({ ...defaults, deletedAt });
       },
     }),

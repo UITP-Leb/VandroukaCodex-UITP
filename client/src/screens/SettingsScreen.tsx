@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Button, Switch } from "../components/ui";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "../i18n/locales";
-import { useAuthStore } from "../store/authStore";
+import { forgetRecentAccount, useAuthStore } from "../store/authStore";
 import { useProfileStore } from "../store/profileStore";
 import { ACCENT_OPTIONS, useTheme, type AccentPreference } from "../contexts/ThemeContext";
 import { showToast } from "../lib/toast";
@@ -296,6 +296,7 @@ export function SettingsScreen() {
     setDeletingAccount(true);
     try {
       await api.delete("/auth/me");
+      if (user) forgetRecentAccount(user.id);
       await logout();
       router.push(withLocale("/", locale));
     } catch (err) {

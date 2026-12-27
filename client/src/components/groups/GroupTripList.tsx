@@ -160,7 +160,7 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                 {activeTrips.map((trip) => {
                   const memberCount = trip.members?.length ?? 0;
                   const isActive = trip.id === activeTrip;
-                  const preview = getLastChatPreview(trip);
+                  const preview = getLastChatPreview(trip, t);
                   const progress = getTripProgress(trip);
                   const avatars = [
                     { id: user?.id ?? "me", name: user?.name ?? "", avatar: user?.avatar },
@@ -250,7 +250,7 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                 {pastTrips.map((trip) => {
                   const memberCount = trip.members?.length ?? 0;
                   const isActive = trip.id === activeTrip;
-                  const preview = getLastChatPreview(trip);
+                  const preview = getLastChatPreview(trip, t);
                   const progress = getTripProgress(trip);
                   const avatars = [
                     { id: user?.id ?? "me", name: user?.name ?? "", avatar: user?.avatar },

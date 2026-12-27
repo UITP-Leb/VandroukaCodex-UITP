@@ -501,6 +501,20 @@ test("a refusal from before the payment is not shown again while the access is c
   // The page may ask again by itself, and then the button is gone before the click.
   await retry.click({ timeout: 5_000 }).catch(() => undefined);
   await expect(page.locator("textarea").last()).toBeVisible({ timeout: 30_000 });
+
+  // The same on the page of the groups, which keeps a refusal of its own visit.
+  answer = "refused";
+  await page.goto(`/ru/dashboard/groups?trip=${talkTrip}`, { waitUntil: "domcontentloaded" });
+  await expect(wall).toBeVisible({ timeout: 30_000 });
+  await page.locator('a[href$="/dashboard/saved"]').first().click();
+  await expect(wall).toHaveCount(0);
+  answer = "down";
+  await page.locator('a[href$="/dashboard/groups"]').first().click();
+  await expect(retry).toBeVisible({ timeout: 30_000 });
+  await expect(wall).toHaveCount(0);
+  answer = "paid";
+  await retry.click();
+  await expect(page.locator("textarea").last()).toBeVisible({ timeout: 30_000 });
 });
 
 test("the summary shows the saved route and the budget of its reader, not the defaults of the form", async ({ page }) => {
@@ -522,6 +536,27 @@ test("the summary shows the saved route and the budget of its reader, not the de
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(row("Маршрут")).toContainText("Мирский замок → Налибокская пуща", { timeout: 30_000 });
     await expect(row("Бюджет")).toContainText("~250 EUR");
+  } finally {
+    await api(people.organizer, "DELETE", `/trips/${tripId}`).catch(() => undefined);
+  }
+});
+
+test("a chat opens on its last message when the trip summary gets its rows later", async ({ page }) => {
+  const tripId = await createGroup("QA chat: late summary");
+  try {
+    for (const place of ["mir-culture", "naliboki-nature", "brest-entertainment", "minsk-food"]) {
+      await api(people.organizer, "POST", `/trips/${tripId}/locations/selections`, { catalogLocationId: `qa-poi-${place}` });
+    }
+    for (const text of ["первое", "второе", "третье", "четвёртое", "последнее"]) await say(people.member, tripId, text);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.route(new RegExp(`/trips/${tripId}/(route|budget)$`), async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await route.continue();
+    });
+    await enter(page, people.organizer, `/ru/dashboard/groups?trip=${tripId}`);
+    await expect(chat(page).getByText("последнее", { exact: true })).toBeInViewport({ timeout: 30_000 });
+    await expect(chat(page)).toContainText("Налибокская пуща", { timeout: 30_000 });
+    await expect.poll(() => chat(page).evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(4);
   } finally {
     await api(people.organizer, "DELETE", `/trips/${tripId}`).catch(() => undefined);
   }
