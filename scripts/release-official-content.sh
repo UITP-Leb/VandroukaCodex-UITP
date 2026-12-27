@@ -71,7 +71,9 @@ const assertItems = (name, min = 1) => {
     if (!item.id || !item.name || !Array.isArray(item.coordinates) || item.coordinates.length !== 2) {
       throw new Error(`${name}: public card is missing id/name/coordinates`);
     }
-    if (!item.image || item.hasStoredPhoto !== true) {
+    // The catalog also shows the pictures that the project itself supplied: they lie beside the site, not in the photo table.
+    const suppliedPicture = String(item.image || '').startsWith('/catalog-static/');
+    if (!item.image || (item.hasStoredPhoto !== true && !suppliedPicture)) {
       throw new Error(`${name}: public card is missing a rights-approved stored photo`);
     }
     const [lat, lng] = item.coordinates.map(Number);
