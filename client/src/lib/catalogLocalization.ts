@@ -46,9 +46,8 @@ const labels = new Map(
 );
 
 function termLabel(field: TermField, value: string, locale: string): string {
-  const lang = catalogLanguage(locale);
-  if (lang === "ru" || !value) return value;
-  return labels.get(`${field}:${normalize(value)}`)?.[lang] || value;
+  // Terms are stored in Russian; a few came in English from a partner file and have a Russian label too.
+  return labels.get(`${field}:${normalize(value)}`)?.[catalogLanguage(locale)] || value;
 }
 
 export function catalogLocalizedName(place: CatalogTextRow, locale: string): string {

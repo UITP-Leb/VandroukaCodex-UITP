@@ -205,6 +205,9 @@ await test("durations and cities of the catalog have labels in every language", 
   }
   assert.equal(catalogLocalizedMeta(place, "duration", "ru"), "2-3 часа");
   assert.equal(catalogLocalizedCityLabel("Коссово", "zh"), "科萨瓦");
+  const hours = (locale: string) => catalogLocalizedMeta({ id: "x", workingHours: "24/7 hotel reception" }, "workingHours", locale);
+  assert.equal(hours("ru"), "Круглосуточная стойка регистрации отеля", "a term stored in English");
+  assert.equal(hours("en"), "24/7 hotel reception");
 });
 
 console.log(`Content: ${passed} checks passed`);
