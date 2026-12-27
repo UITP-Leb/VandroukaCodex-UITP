@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from "react";
 
 interface AccessibleOverlayOptions {
   open: boolean;
@@ -84,4 +84,20 @@ export function useAccessibleOverlay({
       if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
     };
   }, [open, closeOnEscape, containerRef]);
+}
+
+/**
+ * Closing by a click beside the dialog. The browser also reports a click on the overlay when text
+ * was selected in a field and the button was released outside: only a press that began there counts.
+ */
+export function useOverlayClick(onClose: () => void) {
+  const pressedHere = useRef(false);
+  return {
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      pressedHere.current = event.target === event.currentTarget;
+    },
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      if (pressedHere.current && event.target === event.currentTarget) onClose();
+    },
+  };
 }
