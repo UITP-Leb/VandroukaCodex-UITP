@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
 } from "react";
 import dynamic from "next/dynamic";
 import { useTranslation } from "react-i18next";
@@ -107,6 +108,15 @@ function routeBasisOf(goals: TripGoal[], wish: string, start: [number, number] |
   const place = start ? start.map((value) => value.toFixed(1)).join(",") : label.slice(0, 200);
   return [[...goals].sort().join(","), wish.trim(), place].join("|");
 }
+
+/** From here the step builds the route again. */
+const withoutRoute = (planning: RoutePlanningState): RoutePlanningState => ({
+  ...planning,
+  routeInitialized: false,
+  selectedRouteStops: [],
+  recommendedPlaceIds: [],
+  routeBasis: "",
+});
 
 interface RoutePlanningStepProps {
   departureLocation: DepartureLocation;
@@ -466,12 +476,12 @@ export function RoutePlanningStep({
       }];
     }).map((stop, order) => ({ ...stop, order }));
     if (!changed) return;
-    onRoutePlanningChange((current) => ({
+    onRoutePlanningChange((current) => current.selectedRouteStops !== savedStops ? current : {
       ...current,
       selectedRouteStops: hydrated,
       servicePlaceIds: [],
       selectedServiceStops: [],
-    }));
+    });
   }, [catalogById, locale, onRoutePlanningChange, routePlanning, savedStops]);
 
   const startDate = resolveTravelDateString(travelDates.departureDate ?? travelDates.startDate);
@@ -603,15 +613,7 @@ export function RoutePlanningStep({
         // Food and lodging are not stops of the route.
         const suggestions = places.filter((place) => catalogServiceKind(place) == null);
         if (suggestions.length === 0) {
-          if (isRouteReplaced) {
-            onRoutePlanningChange((current) => ({
-              ...current,
-              routeInitialized: false,
-              selectedRouteStops: [],
-              recommendedPlaceIds: [],
-              routeBasis: "",
-            }));
-          }
+          if (isRouteReplaced) onRoutePlanningChange(withoutRoute);
           return;
         }
         mergeCatalogPlaces(suggestions);
@@ -741,6 +743,15 @@ export function RoutePlanningStep({
     budgetAllocation,
     locale,
   ]);
+
+  // Whoever leaves while another route is being built has not seen the earlier one again: it must not become the trip.
+  const isEarlierRouteHiddenRef = useRef(false);
+  useEffect(() => {
+    isEarlierRouteHiddenRef.current = showRouteLoading && isRouteReplaced;
+  }, [isRouteReplaced, showRouteLoading]);
+  useEffect(() => () => {
+    if (isEarlierRouteHiddenRef.current) onRoutePlanningChange(withoutRoute);
+  }, [onRoutePlanningChange]);
 
   const handleLocate = useCallback(() => {
     setActiveMapStopId(originStop?.id ?? ORIGIN_STOP_ID);
