@@ -372,6 +372,8 @@ test("a month counts only when it is a word of its own", () => {
   const september = { startDate: "2027-09-10", endDate: "2027-09-14", events: fairs, limit: 1 };
   assert.deepEqual([...months("Какая самая интересная ярмарка?", september)], [9], "the dates of the trip decide");
   assert.deepEqual([...months("Какая ярмарка бывает в мае?", september)], [5], "a named month decides");
+  const spring = ["2024-04-11", "2024-07-14"].map((eventDate) => ({ ...base, id: eventDate, title: "Кірмаш майстроў", eventDate, eventEndDate: undefined }));
+  assert.deepEqual([...months("Які кірмаш у ліпені для красавіцы?", { events: spring })], [7], "«красавіца» is not April");
   for (const question of ["Какие мероприятия в июле?", "Абсолютно любые мероприятия в июле", "Мероприятия в июле для самых красивых снежинок", "Which events may be interesting in July?", "Які конкурс будзе ў ліпені, што ён мае?"]) {
     assert.ok(months(question).has(7), question);
     assert.ok(![2, 4, 5, 12].some((month) => months(question).has(month)), question);
@@ -379,7 +381,7 @@ test("a month counts only when it is a word of its own", () => {
   for (const [question, month] of [
     ["Мероприятия в мае", 5], ["праздники мая", 5], ["Events in May", 5], ["Які конкурс ідзе ў траўні?", 5],
     ["Фестивали в феврале", 2], ["Які конкурс будзе ў лютым?", 2], ["Мероприятия в декабре", 12], ["Конкурс у снежні", 12],
-    ["Концерты в апреле", 4], ["Концерты в августе", 8], ["Конкурс у жніўні", 8], ["Концерты в сентябре", 9], ["Конкурс у верасні", 9],
+    ["Концерты в апреле", 4], ["Конкурс у красавіку", 4], ["Концерты в августе", 8], ["Конкурс у жніўні", 8], ["Концерты в сентябре", 9], ["Конкурс у верасні", 9],
   ] as const) {
     assert.ok(months(question).has(month), question);
   }
@@ -406,6 +408,25 @@ test("a question about the days of a trip is answered with the events of these d
     for (const event of events) {
       assert.ok(event.eventDate! <= "2024-07-15" && (event.eventEndDate || event.eventDate!) >= "2024-07-10", `${question} ${event.title}`);
     }
+  }
+});
+test("other ways to ask about the days of a trip give the events of these days first", () => {
+  for (const question of ["Есть ли ярмарки или концерты, пока мы здесь?", "Are there any festivals while we are in Belarus?", "Ці ёсць святы ў гэтыя дні?", "Куда сходить на праздник в Гродно?"]) {
+    const [first] = found(question, "2027-07-10", "2027-07-15");
+    assert.ok(first && first.eventDate! <= "2024-07-15" && (first.eventEndDate || first.eventDate!) >= "2024-07-10", `${question} ${first?.title}`);
+  }
+});
+test("a month is understood in every language and in every form", () => {
+  for (const [question, month] of [
+    ["Какие фестивали проходят в мае?", "05"], ["Якія падзеі будуць у маі?", "05"], ["Which festivals are in May?", "05"],
+    ["Якія падзеі будуць у жніўні?", "08"], ["七月有什么节日？", "07"], ["11月有什么活动？", "11"], ["十二月有什么活动？", "12"],
+  ] as const) {
+    const events = found(question, "2027-02-01", "2027-02-05");
+    assert.equal(events.length, 5, question);
+    for (const event of events) if (event.eventDate) assert.ok(event.eventDate.slice(5, 7) <= month && (event.eventEndDate || event.eventDate).slice(5, 7) >= month, `${question} ${event.title}`);
+  }
+  for (const question of ["Which festivals may we visit during our trip?", "Какие праздники абсолютно бесплатны во время поездки?"]) {
+    assert.match(found(question, "2027-07-10", "2027-07-15")[0]!.eventDate!, /-07-/, question);
   }
 });
 test("the words of the question order the events of a period", () => {

@@ -31,8 +31,8 @@ const IGNORED_QUERY_WORDS = new Set([
 /** Words of any question about events: they say that an event is meant, not which one. */
 const GENERIC_STEMS = /^(?:беларус|белорус|фестивал|фестывал|мероприят|мерапрыемств|событи|падзе[іяй]|культурн|проход|происход|состо[ия]|адбыва|поездк|паездк|путешеств|падарож|врем[яе]|час(?:у|ом)?$|наш|ваш|групп|ежегодн|belarus|trip|travel|during|take|place|happen|our)/iu;
 
-const EVENT_INTENT = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов|ь|і)?(?!\p{L})|выставк|календар|афиш|event|festival|concert|фестывал|фэст|мерапрыемств|падзе[іяй]|кірмаш|节日|节庆|活动)/iu;
-const TRIP_WORDS = /поездк|путешеств|паездк|падарож|наш\p{L}*\s+дат|в\s+эти\s+(?:дни|дат)|trip|travel|journey|our\s+dates|旅行|旅程|行程/iu;
+const EVENT_INTENT = /(?:событи|мероприят|фестивал|праздник|концерт|ярмарк|обряд|форум|конкурс|(?<!\p{L})бал(?:а|у|ы|ом|е|ов|ь|і)?(?!\p{L})|выставк|календар|афиш|event|festival|concert|фестывал|фэст|мерапрыемств|падзе[іяй]|кірмаш|канцэрт|(?<!\p{L})свят(?:а|ы|аў|ах)(?!\p{L})|节日|节庆|活动)/iu;
+const TRIP_WORDS = /поездк|путешеств|паездк|падарож|наш\p{L}*\s+дат|в\s+эти\s+(?:дни|дат)|(?:пока|пакуль)\s+мы|у\s+гэтыя\s+(?:дні|дат)|trip|travel|journey|(?:our|these|those)\s+(?:dates|days)|while\s+we|旅行|旅程|行程/iu;
 
 function normalized(value: string): string {
   return value.normalize("NFKC").toLocaleLowerCase("ru").replace(/ё/g, "е")
@@ -54,11 +54,11 @@ function tokenMatches(haystack: string[], needle: string): boolean {
 }
 
 // Every name starts a word: «самая» is not May, «абсолютно» is not February, «красавица» is not April.
-// «Мае» counts only after «в», because in Belarusian it means "has".
+// «Мае» counts only after «в», «и», «или», because in Belarusian it means "has"; "we may" is not the month either.
 const MONTHS: Array<[RegExp, number]> = [
   [/(?<!\p{L})(?:январ|студз|januar)/iu, 1], [/(?<!\p{L})(?:феврал|лют(?:ы|ага|ым)(?!\p{L})|februar)/iu, 2],
-  [/(?<!\p{L})(?:март|сакав|march)/iu, 3], [/(?<!\p{L})(?:апрел|красаві|april)/iu, 4],
-  [/(?<!\p{L})(?:ма[йяі](?!\p{L})|(?<=(?<!\p{L})в\s)мае(?!\p{L})|майск|травен|траўн|may(?!\p{L}|\s+(?:i|we|be|not|have)\b))/iu, 5], [/(?<!\p{L})(?:июн|чэрвен|june)/iu, 6],
+  [/(?<!\p{L})(?:март|сакав|march)/iu, 3], [/(?<!\p{L})(?:апрел|красавік|april)/iu, 4],
+  [/(?<!\p{L})(?:ма[йяі](?!\p{L})|(?<=(?<!\p{L})(?:в|и|или)\s)мае(?!\p{L})|майск|травен|траўн|(?<!(?:i|we|you|they|that)\s)may(?!\p{L}|\s+(?:i|we|be|not|have)\b))/iu, 5], [/(?<!\p{L})(?:июн|чэрвен|june)/iu, 6],
   [/(?<!\p{L})(?:июл|ліпен|july)/iu, 7], [/(?<!\p{L})(?:август(?!овск\p{L}*\s+канал)|жні(?:вен|ўн)|august)/iu, 8],
   [/(?<!\p{L})(?:сентябр|верас(?:ен|н)|september)/iu, 9], [/(?<!\p{L})(?:октябр|кастрыч|october)/iu, 10],
   [/(?<!\p{L})(?:ноябр|лістапад|november)/iu, 11], [/(?<!\p{L})(?:декабр|снеж(?:ан|ня|ні)|december)/iu, 12],
@@ -68,6 +68,10 @@ function queryMonths(question: string): Set<number> {
   const result = new Set<number>();
   for (const [pattern, month] of MONTHS) {
     if (pattern.test(question)) result.add(month);
+  }
+  for (const [, month] of question.matchAll(/(十[一二]?|[一二三四五六七八九]|(?<!\d)(?:1[0-2]|0?[1-9]))月/gu)) {
+    // 十一 is ten and one.
+    result.add(Number(month) || [...month!].reduce((sum, digit) => sum + "一二三四五六七八九十".indexOf(digit) + 1, 0));
   }
   return result;
 }
@@ -131,7 +135,7 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
   const otherMonths = [...requestedMonths].filter((month) => !monthsOfTrip.has(month));
   const asksAboutTrip = requestedMonths.size === 0
     || (TRIP_WORDS.test(question) && otherMonths.length < requestedMonths.size);
-  const duringTrip = new Set(isPeriodQuestion && monthsOfTrip.size ? events.filter((event) => isDuringTrip(event, options)) : []);
+  const duringTrip = new Set(EVENT_INTENT.test(question) && monthsOfTrip.size ? events.filter((event) => isDuringTrip(event, options)) : []);
   const isInPeriod = (event: AppEvent) => {
     const months = eventMonths(event);
     if (otherMonths.some((month) => months.has(month))) return true;
@@ -143,7 +147,7 @@ export function findAnnualEventMatches(question: string, options: AnnualEventSea
   const isRare = (word: string, tokensOf: (event: AppEvent) => string[]) =>
     events.filter((event) => tokenMatches(tokensOf(event), word)).length <= 2;
   const names = isPeriodQuestion
-    ? words.filter((word) => !EVENT_INTENT.test(word) && !queryMonths(word).size
+    ? words.filter((word) => word.length > 3 && !EVENT_INTENT.test(word) && !queryMonths(word).size
       && isRare(word, titleTokensOf) && isRare(word, (event) => significantTokens(event.location ?? "")))
     : [];
   const isNamed = (event: AppEvent) => names.some((word) => tokenMatches(titleTokensOf(event), word));

@@ -190,7 +190,7 @@ const SECTION_HELP_PATTERN =
   /(где кнопк|как добавить|как приглас|как изменить|что здесь|как работает|покажи где|где найти|как открыть|как пользоваться|highlight|show me where)/i;
 
 const ROUTE_ACTION_PATTERN =
-  /(?<!\p{L})(?:добавь|добавить|дадай|дадаць|включи|включить|уключы|закинь|убери|убрать|прыбяры|прыбраць|удали|удалить|выдалі|выдаліць|замени|заменить|замяні|замяніць|перестрой|переделай|перарабі|rebuild|add|remove|include)(?!\p{L})/iu;
+  /(?<!\p{L})(?:(?:добавь|дадай|включи|уключы|закинь|убери|прыбяры|удали|выдалі|замени|замяні|перестрой|переделай|перарабі)(?:те|це)?|добавить|дадаць|включить|убрать|прыбраць|удалить|выдаліць|заменить|замяніць|rebuild|add|remove|include)(?!\p{L})/iu;
 
 const ROUTE_CONTEXT_PATTERN =
   /(?<!\p{L})(?:туда|сюда|туды|маршрут|точк|пункт|локац|лакац|мест|месц|поездк|паездк)|\b(?:route|stop|trip)\b/iu;
@@ -304,7 +304,7 @@ ${surfaceScopeHint(surface)}`;
   if (trip?.memberCount) prompt += `\nУчастников: ${trip.memberCount}`;
   if (trip?.startDate) prompt += `\nДаты: ${trip.startDate}${trip.endDate ? ` — ${trip.endDate}` : ""}`;
   if (trip?.currentCity !== undefined) prompt += `\nТекущий город пользователя: ${trip.currentCity ?? "не определён"}`;
-  if (trip?.destination) prompt += `\nМаршрут: ${trip.destination}`;
+  if (trip?.destination) prompt += `\nНаправление поездки: ${trip.destination}`;
   if (trip?.departure) prompt += `\nОтправление: ${trip.departure}`;
   if (trip?.memberNames?.length) prompt += `\nУчастники: ${trip.memberNames.join(", ")}`;
   if (trip?.tripGoal) prompt += `\nЦель поездки: ${trip.tripGoal}`;

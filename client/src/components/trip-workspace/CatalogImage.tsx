@@ -18,8 +18,9 @@ type CatalogImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "alt"
 
 export function CatalogImage({ place, alt, ...props }: CatalogImageProps) {
   const usesStoredPhoto = Boolean(place.hasStoredPhoto) || isStoredCatalogPhotoRef(place.image, place.id);
+  const photoUrl = catalogPhotoApiUrl(place.id, place.image);
   const initial = usesStoredPhoto
-    ? peekCatalogPhotoObjectUrl(place.id) ?? catalogPhotoApiUrl(place.id)
+    ? peekCatalogPhotoObjectUrl(photoUrl) ?? photoUrl
     : resolveCatalogImageSrc(place);
   const [src, setSrc] = useState(initial);
   const [failed, setFailed] = useState(false);
@@ -30,17 +31,17 @@ export function CatalogImage({ place, alt, ...props }: CatalogImageProps) {
       setSrc(resolveCatalogImageSrc(place));
       return;
     }
-    const cached = peekCatalogPhotoObjectUrl(place.id);
+    const cached = peekCatalogPhotoObjectUrl(photoUrl);
     if (cached) {
       setSrc(cached);
       return;
     }
     let cancelled = false;
-    void loadCatalogPhotoObjectUrl(place.id).then((next) => {
+    void loadCatalogPhotoObjectUrl(photoUrl).then((next) => {
       if (!cancelled) setSrc(next);
     });
     return () => { cancelled = true; };
-  }, [place, usesStoredPhoto]);
+  }, [photoUrl, place, usesStoredPhoto]);
 
   if (!src || failed) return null;
   return (

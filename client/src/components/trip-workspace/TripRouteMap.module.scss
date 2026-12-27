@@ -189,9 +189,9 @@
   backdrop-filter: blur(8px);
 }
 
-// Participant panels take the bottom edge of the map.
+// Participant panels take the bottom of the map, above the source of its data.
 .routeStatusRaised {
-  bottom: 62px;
+  bottom: 68px;
 }
 
 .routeStatusSpinner {
@@ -411,7 +411,7 @@
 .participantTextAlternative {
   position: absolute;
   right: 14px;
-  bottom: 14px;
+  bottom: 20px;
   z-index: 500;
   width: min(420px, calc(100% - 28px));
   max-height: 45%;
@@ -461,18 +461,18 @@
     max-width: calc(100% - 16px);
   }
   .routeStatusRaised {
-    bottom: calc(34% + 60px);
+    bottom: calc(34% + 72px);
   }
   .participantLegend {
     top: auto;
-    bottom: 52px;
+    bottom: 64px;
     left: 8px;
     width: calc(100% - 16px);
     max-height: 34%;
   }
   .participantTextAlternative {
     right: 8px;
-    bottom: 8px;
+    bottom: 20px;
     width: calc(100% - 16px);
   }
   .participantTextAlternative[open] {

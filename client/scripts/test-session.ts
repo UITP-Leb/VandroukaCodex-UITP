@@ -67,6 +67,16 @@ assert.equal(sent("/trips")[0]!.authorization, "Bearer token-anna");
 sent("/trips")[0]!.answer(200, []);
 await trips;
 
+// A request that the page no longer needs ends at once and is not repeated.
+const unneeded = new AbortController();
+const search = api.get("/locations/catalog", { skipAuth: true, signal: unneeded.signal });
+await tick();
+unneeded.abort();
+await assert.rejects(search);
+assert.equal(sent("/locations/catalog")[0]!.signal!.aborted, true);
+await tick(450);
+assert.equal(sent("/locations/catalog").length, 1);
+
 // A request to a person who had asked first is an accepted one: the friend appears without a reload.
 const waiting = { token: "t", inviterId: "f", inviterName: "Friend", inviterEmail: "friend@example.test" };
 useFriendsStore.setState({ incomingRequests: [waiting] as never });

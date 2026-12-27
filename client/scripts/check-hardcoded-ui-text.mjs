@@ -9,7 +9,7 @@ const ignoredSegments = new Set(["api", "payload", "dev", "data"]);
 const ignoredFiles = new Set([
   "lib/busTransportNodes.ts", // provider station/place names
   "lib/seo.ts", // locale-indexed server metadata, audited separately
-  "app/(app)/opengraph-image.tsx", // branded OG metadata
+  "app/opengraph-image.tsx", // branded OG metadata
   "app/(payload)/layout.tsx", // Payload CMS admin chrome
   "app/admin-login/layout.tsx", // the admin panel is in Russian only
   "server/yandexTransport/yandexTransportMapper.ts", // server-side Yandex response mapper

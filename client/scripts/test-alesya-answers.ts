@@ -74,6 +74,8 @@ for (const text of ["поставь бюджет 500 BYN", "бюджет 500 б�
 }
 assert.equal(asksForCurrentBudget("бюджет 500 рублей", { amount: 500, currency: "BYN" }), true);
 assert.equal(asksForCurrentBudget("бюджет 500 рублей", { amount: 500, currency: "RUB" }), true);
+for (const text of ["пастаў бюджэт 500 долараў", "把预算设为500美元"]) assert.equal(asksForCurrentBudget(text, usd), true, text);
+for (const text of ["пастаў бюджэт 500 еўра", "把预算设为500欧元", "预算500元", "бюджет 500 злотых"]) assert.equal(asksForCurrentBudget(text, usd), false, text);
 
 // ── The summary card ──
 const root = i18n.getFixedT("ru") as TFunction;
@@ -85,6 +87,7 @@ const planned = card(trip());
 assert.equal(planned.goal, "По замкам, Природа и релакс, Гастро-тур");
 assert.equal(planned.budget, "~900 EUR");
 assert.equal(planned.route, "Мирский замок → Несвиж → Брестская крепость и ещё 2");
+assert.match(root("tripWorkspace.chat.tripSummary.routeMore", { lng: "zh", route: "A", count: 2 }), /还有 2 个$/, "two more, not two in all");
 const doubled = trip({
   route: { destination: "Замки", points: [{ name: "Замок Мир" }, { name: "Несвижский дворец" }, { name: "Брест" }, { name: "Вежа" }, { name: "Гродна" }] } as unknown as Trip["route"],
 });
@@ -96,12 +99,14 @@ assert.equal(card(trip(), { budget: { amount: 0, currency: "EUR" } }).budget, un
 const quick = card(quickGroup);
 assert.equal(quick.budget, undefined);
 assert.deepEqual([quick.departure, quick.transport, quick.goal], Array(3).fill("Пока не указано"));
+const castles = card(trip({ creationState: { ...DEFAULT_TRIP_CREATION_STATE, selectedTripGoal: "castles", selectedTripGoals: ["castles"] } }));
+assert.deepEqual([castles.goal, castles.transport], ["По замкам", "Авто"], "a chosen goal is an answer also without a route");
 
 // ── What the browser sends along with a question ──
 const context = buildDialogueAiContext(doubled, []);
 assert.deepEqual([context.budgetPlanned, context.budgetCurrency, context.tripGoal], [900, "EUR", "castles, nature, gastro"]);
 assert.equal(context.places.length, 5);
-assert.doesNotMatch(context.tripBrief, /3500|Точки маршрута|Бюджет \(/);
+assert.doesNotMatch(context.tripBrief, /3500|Точки маршрута|Маршрут|Бюджет \(/);
 assert.match(context.tripBrief, /замки и усадьбы, природа, еда и гастрономия/);
 const quickContext = buildDialogueAiContext(quickGroup, []);
 assert.deepEqual([quickContext.budgetPlanned, quickContext.departure, quickContext.tripGoal, quickContext.preferredTransport], Array(4).fill(undefined));
