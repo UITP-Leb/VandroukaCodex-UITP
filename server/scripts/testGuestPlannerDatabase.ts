@@ -97,6 +97,19 @@ try {
     assert.equal(new Set(pages.flatMap(({ items }) => items.map((item) => item.id))).size, 12);
   });
 
+  await check("a search finds the places of a city or a region by its translated name", async () => {
+    const found = async (terms: { matchedCities?: string[]; matchedRegions?: string[] }) => {
+      const { items } = await listGuestPlannerCatalog({
+        destination: "belarus", categories: [], q: "Lelchytsy", city: "", freeOnly: false, page: 1, limit: 24, locale: "en", ...terms,
+      });
+      return items.filter((item) => item.id.startsWith(`guest-${tag}-`)).map((item) => item.id);
+    };
+    await query("UPDATE location_catalog SET city = 'Лельчицы', region = 'Гомельская область' WHERE id = $1", [place("culture-3")]);
+    assert.deepEqual(await found({}), []);
+    assert.deepEqual(await found({ matchedCities: ["Лельчицы"] }), [place("culture-3")]);
+    assert.deepEqual(await found({ matchedRegions: ["Гомельская область"] }), [place("culture-3")]);
+  });
+
   await check("an imported trip states how many people it is planned for", async () => {
     const saved = async (patch: Partial<GuestPlannerInput>) =>
       queryOne<{ travelers: number; description: string; workspace_mode: string }>(

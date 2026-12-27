@@ -35,11 +35,16 @@ const catalogLimit = limiter(60);
 const previewLimit = limiter(20);
 const importLimit = limiter(10);
 
+const catalogTerms = z.string().max(4_000).optional().default("")
+  .transform((value) => [...new Set(value.split(",").map((term) => term.trim()).filter(Boolean))].slice(0, 20));
+
 const catalogQuerySchema = z.object({
   destination: z.enum(guestPlannerDestinations).default("belarus"),
   categories: z.string().trim().max(80).optional().default(""),
   q: z.string().trim().max(80).optional().default(""),
   city: z.string().trim().max(120).optional().default(""),
+  matchedCities: catalogTerms,
+  matchedRegions: catalogTerms,
   freeOnly: z.enum(["0", "1"]).optional().default("0"),
   page: z.coerce.number().int().min(1).max(20).default(1),
   limit: z.coerce.number().int().min(1).max(24).default(12),
@@ -71,6 +76,8 @@ guestPlannerRouter.get("/catalog", catalogLimit, async (req, res) => {
       categories,
       q: parsed.data.q,
       city: parsed.data.city,
+      matchedCities: parsed.data.matchedCities,
+      matchedRegions: parsed.data.matchedRegions,
       freeOnly: parsed.data.freeOnly === "1",
       page: parsed.data.page,
       limit: parsed.data.limit,

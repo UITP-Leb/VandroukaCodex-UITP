@@ -176,6 +176,16 @@ test("guest planner never shows an empty step after leaving the page and going b
   await expect(page.getByTestId("guest-preview")).toBeVisible();
 });
 
+test("guest planner finds a city by its name in the language of the page", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
+  await openPlaces(page);
+  await page.goto("/en/planner", { waitUntil: "domcontentloaded" });
+  await expect(page.locator('[data-testid^="guest-place-"]').nth(5)).toBeVisible();
+  await page.getByRole("searchbox").fill("brest");
+  await expect(page.getByTestId("guest-place-qa-poi-mir-culture")).toHaveCount(0);
+  await expect(page.getByTestId("guest-place-qa-poi-brest-entertainment")).toBeVisible();
+});
+
 test("guest planner keeps the chosen places while the search and the budget change", async ({ page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
   await openPlaces(page);

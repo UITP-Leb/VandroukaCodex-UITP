@@ -195,6 +195,9 @@ export async function listGuestPlannerCatalog(options: {
   categories: string[];
   q: string;
   city: string;
+  /** Russian names of the cities and regions whose translated name holds the search text. */
+  matchedCities?: string[];
+  matchedRegions?: string[];
   freeOnly: boolean;
   page: number;
   limit: number;
@@ -229,7 +232,8 @@ export async function listGuestPlannerCatalog(options: {
   if (options.q) {
     params.push(`%${options.q.replace(/[%_\\]/g, "")}%`);
     const index = params.length;
-    conditions.push(`(lc.name ILIKE $${index} OR lc.name_ru ILIKE $${index} OR lc.name_en ILIKE $${index} OR lc.name_be ILIKE $${index} OR lc.name_zh ILIKE $${index} OR lc.city ILIKE $${index} OR lc.region ILIKE $${index})`);
+    params.push(options.matchedCities ?? [], options.matchedRegions ?? []);
+    conditions.push(`(lc.city = ANY($${index + 1}::text[]) OR lc.region = ANY($${index + 2}::text[]) OR lc.name ILIKE $${index} OR lc.name_ru ILIKE $${index} OR lc.name_en ILIKE $${index} OR lc.name_be ILIKE $${index} OR lc.name_zh ILIKE $${index} OR lc.city ILIKE $${index} OR lc.region ILIKE $${index})`);
   }
 
   const offset = (options.page - 1) * options.limit;
