@@ -242,7 +242,7 @@ function currentBudget(saved: TripBudget | null | undefined, aiContext: Record<s
 function fallbackAnalysis(userMessage: string): AlesyaSemanticAnalysis {
   const greeting = /^(привет|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|hello|hi|hey|прывітанне|вітаю|你好)[!.,\s]*$/iu.test(userMessage.trim());
   const explicitOffTopic = isExplicitOffTopic(userMessage);
-  const mutationRequested = /(?<!\p{L})(?:добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|дадай|выдалі|прыбяры|перабудуй|змяні|перанясі|пастаў|замяні|add|remove|rebuild|change)(?!\p{L})/iu.test(userMessage);
+  const mutationRequested = /(?<!\p{L})(?:(?:добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|дадай|выдалі|прыбяры|перабудуй|змяні|перанясі|пастаў|замяні)(?:те|це)?|add|remove|rebuild|change)(?!\p{L})/iu.test(userMessage);
   return {
     scope: greeting ? "greeting" : explicitOffTopic ? "off-topic" : "travel",
     primaryIntent: greeting ? "greeting" : "travel_question",

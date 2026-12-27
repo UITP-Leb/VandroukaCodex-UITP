@@ -100,7 +100,7 @@ for (const [message, type] of [
   ["Сделай домашнее задание", "off-topic"], ["Кто победит на выборах?", "off-topic"], ["Курс биткоина", "off-topic"], ["Поставь диагноз", "off-topic"],
   ["Маршрут в Варшаву", "outside-belarus"], ["Тур по Европе", "outside-belarus"], ["Что посмотреть в Тбилиси", "outside-belarus"],
   ["Из Москвы в Питер на 3 дня", "outside-belarus"], ["Паездка ў Польшчу", "outside-belarus"],
-  ["Убери Мир из маршрута", "route"], ["Прыбяры гэты пункт", "route"], ["Добавь туда музей", "route"],
+  ["Убери Мир из маршрута", "route"], ["Прыбяры гэты пункт", "route"], ["Добавь туда музей", "route"], ["Уберите эту точку", "route"],
   // Words that only look like the refused ones.
   ["Помоги с выбором отеля", "travel"], ["Музей войны в Минске", "travel"], ["Где купить домашний сыр?", "travel"],
   ["Создай программу поездки на 3 дня", "travel"], ["Напиши телефонный код Минска", "travel"], ["Санаторий: лечение и отдых", "travel"],
@@ -217,6 +217,7 @@ for (const [message, scope, mutation, fresh] of [
   ["Напиши рецепт борща", "off-topic", false, false],
   ["Напішы рэцэпт баршчу", "off-topic", false, false],
   ["Убери Мир из поездки", "travel", true, false],
+  ["Добавьте Мир в поездку", "travel", true, false],
   ["Дадай Мір у паездку", "travel", true, false],
   ["Что сейчас работает в Гродно?", "travel", false, true],
   ["Што зараз працуе ў Гродне?", "travel", false, true],
