@@ -75,6 +75,7 @@ function MessengerConnected({
   const chatCtx = useOptionalGroupChatState();
   const connected = chatCtx?.connected ?? false;
   const onlineUsers = chatCtx?.onlineUsers ?? [];
+  const canInvite = activeTrip.permissions?.can_invite ?? true;
   const estimate = useTripEstimateSummary(activeTrip);
   const progress = useMemo(() => getTripProgress(activeTrip), [activeTrip]);
   const pointCount = activeTrip.route?.points?.length ?? activeTrip.routePoints?.length ?? 0;
@@ -174,15 +175,17 @@ function MessengerConnected({
         </div>
         <div className={styles.headerActions}>
           <div className={styles.headerToolbarSlot} ref={setToolbarPortal} />
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={() => ensureAuth(onInvite)}
-            title={t("groupsExtra.invite")}
-          >
-            <Plus size={18} />
-            <span className={styles.actionLabel}>{t("groupsExtra.invite")}</span>
-          </button>
+          {canInvite && (
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => ensureAuth(onInvite)}
+              title={t("groupsExtra.invite")}
+            >
+              <Plus size={18} />
+              <span className={styles.actionLabel}>{t("groupsExtra.invite")}</span>
+            </button>
+          )}
           <button
             type="button"
             className={cn(styles.actionBtn, styles.contextBtn)}

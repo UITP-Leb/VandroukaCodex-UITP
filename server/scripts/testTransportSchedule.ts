@@ -48,7 +48,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return Response.json({ segments });
 }) as typeof fetch;
 
-const app = express().use("/api/transport", transportRouter);
+const app = express().set("trust proxy", 1).use("/api/transport", transportRouter);
 const server = app.listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/transport/yandex/route`;
@@ -97,6 +97,15 @@ try {
   const context = formatTransportContext([(await fetchTransportBetween("Moscow", "Minsk", "2027-05-10"))!]);
   assert.match(context, /08:00–16:00, train, 480 мин, 3500 RUB/);
   assert.doesNotMatch(context, /BYN/);
+
+  // One visitor gets a part of the quota, and a very long name does not reach the provider.
+  const from = (visitor: string, params: Record<string, string>) =>
+    realFetch(`${base}?${new URLSearchParams(params)}`, { headers: { "x-forwarded-for": visitor } }).then(({ status }) => status);
+  assert.equal(await from("192.0.2.1", { from: "Минск", to: "Б".repeat(200) }), 400);
+  const statuses = await Promise.all(Array.from({ length: 25 }, (_, index) => from("192.0.2.2", { from: `City ${index}`, to: "Минск" })));
+  assert.equal(statuses.filter((status) => status === 429).length, 5);
+  assert.equal(await from("192.0.2.3", { from: "Moscow", to: "Minsk" }), 200, "another visitor is served");
+  assert.equal(stationDownloads, 1, "new names need no new download");
 } finally {
   server.close();
   globalThis.fetch = realFetch;

@@ -1,17 +1,12 @@
 import { mapYandexSearchResponse } from "./yandexTransportMapper";
 import { resolveYandexStationCode, searchYandexStations } from "./yandexStationResolver";
-import { searchYandexSegments } from "./yandexTransportClient";
+import { cleanLang, searchYandexSegments } from "./yandexTransportClient";
 import {
   NormalizedYandexRouteResponse,
   YandexTransportError,
 } from "./yandexTransportTypes";
 
 export { searchYandexStations, YandexTransportError };
-
-function cleanLang(lang: string | null): string {
-  if (lang === "en_US" || lang === "be_BY" || lang === "tr_TR" || lang === "uk_UA") return lang;
-  return "ru_RU";
-}
 
 function cleanDate(date: string | null): string {
   if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;

@@ -193,6 +193,17 @@ export function parseCreationState(raw: unknown): TripCreationState | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** Whom the organizer invited in the wizard is the organizer's to know: everybody else gets only the number of people. */
+export function creationStateForRole(state: TripCreationState, role: string | undefined): TripCreationState {
+  if (role === "organizer") return state;
+  const withoutDetails = (people: unknown[]) => people.map(() => ({}));
+  return {
+    ...state,
+    selectedFriends: withoutDetails(state.selectedFriends),
+    emailInvites: withoutDetails(state.emailInvites),
+  };
+}
+
 /** Load creation state; initialize default JSON when column is null. */
 export async function ensureTripCreationState(tripId: string): Promise<TripCreationState> {
   const row = await queryOne<{ creation_state_json: unknown }>(

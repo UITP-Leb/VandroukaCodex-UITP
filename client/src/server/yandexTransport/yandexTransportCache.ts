@@ -1,21 +1,25 @@
-type CacheEntry<T> = {
+type CacheEntry = {
   expiresAt: number;
-  value: T;
+  value: Promise<unknown>;
 };
 
-const cache = new Map<string, CacheEntry<unknown>>();
+/** The keys come from requests of visitors, so only the most recently used answers stay. */
+const MAX_ENTRIES = 200;
+const cache = new Map<string, CacheEntry>();
 
-export function getCached<T>(key: string): T | null {
-  const entry = cache.get(key);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    cache.delete(key);
-    return null;
+/** Equal requests share one download, also while it is still running. A failed one is not kept. */
+export function cachedLoad<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const known = cache.get(key);
+  cache.delete(key);
+  const entry = known && known.expiresAt > Date.now()
+    ? known
+    : { value: load(), expiresAt: Date.now() + ttlMs };
+  cache.set(key, entry);
+  if (entry !== known) {
+    entry.value.catch(() => {
+      if (cache.get(key) === entry) cache.delete(key);
+    });
+    if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
   }
-  return entry.value as T;
-}
-
-export function setCached<T>(key: string, value: T, ttlMs: number): T {
-  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
-  return value;
+  return entry.value as Promise<T>;
 }

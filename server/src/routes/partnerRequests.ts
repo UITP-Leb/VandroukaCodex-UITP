@@ -5,6 +5,7 @@ import multer from "multer";
 import sharp from "sharp";
 import { z } from "zod";
 
+import { publicFormLimit } from "../auth/rateLimit.js";
 import { query } from "../db.js";
 import { emailSupportAddress, isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 import { clientErrorStatus } from "../lib/httpErrors.js";
@@ -97,7 +98,7 @@ async function notifyPartnerRequest(params: {
   if (!sent) console.warn(`[partner-request] email delivery failed for ${params.id}`);
 }
 
-partnerRequestsRouter.post("/", (req: Request, res: Response) => {
+partnerRequestsRouter.post("/", publicFormLimit(), (req: Request, res: Response) => {
   upload.single("photo")(req, res, async (uploadError) => {
     if (uploadError) {
       if (uploadError instanceof multer.MulterError && uploadError.code === "LIMIT_FILE_SIZE") {

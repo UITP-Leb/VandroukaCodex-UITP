@@ -8,6 +8,7 @@ import {
   widgetForIntent,
 } from "@/lib/alesyaDialogue";
 import type { GroupMessage, Trip } from "@/store/tripsStore";
+import { requireSession } from "@/lib/alesyaTripAccess";
 
 const VALID_INTENTS: AlesyaIntent[] = [
   "greeting",
@@ -24,6 +25,9 @@ const VALID_INTENTS: AlesyaIntent[] = [
 ];
 
 export async function POST(req: NextRequest) {
+  const unauthorized = await requireSession(req);
+  if (unauthorized) return unauthorized;
+
   try {
     const { message, trip, recentMessages } = (await req.json()) as {
       message?: string;

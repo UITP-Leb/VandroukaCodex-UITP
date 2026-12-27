@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { ACCESS_COOKIE } from "@/lib/authCookies";
-import { clientIpHeaders } from "@/lib/backendClientIp";
 import { getBackendApiUrl } from "@/lib/backendUrl";
+import { visitorHeaders } from "@/lib/backendVisitorHeaders";
 
 const BACKEND_API_URL = getBackendApiUrl();
 
@@ -22,13 +22,14 @@ export async function POST(req: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         ...(hasEmail ? {} : authHeader(req)),
-        ...clientIpHeaders(req),
+        ...visitorHeaders(req),
       },
       body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.status });
   } catch {
-    return NextResponse.json({ error: "Could not send verification code" }, { status: 500 });
+    // Without a text the page shows its own one, in the language of the visitor.
+    return NextResponse.json({ code: "VERIFICATION_CODE_UNAVAILABLE" }, { status: 500 });
   }
 }

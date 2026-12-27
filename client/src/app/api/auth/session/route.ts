@@ -5,7 +5,7 @@ import {
   attachAuthCookies,
   clearAuthCookies,
 } from "@/lib/authCookies";
-import { clientIpHeaders } from "@/lib/backendClientIp";
+import { visitorHeaders } from "@/lib/backendVisitorHeaders";
 import { readJsonObject } from "@/lib/requestBody";
 
 const BACKEND = (process.env.BACKEND_URL ?? "http://localhost:4000").replace(/\/$/, "");
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
   try {
     const result = await backendJson(`${BACKEND}/api/auth/${action}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...clientIpHeaders(req) },
+      headers: { "Content-Type": "application/json", ...visitorHeaders(req) },
       body: JSON.stringify(payload),
     });
     return responseWithCookies(result.body, result.response.status);
