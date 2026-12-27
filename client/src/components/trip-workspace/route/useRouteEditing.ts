@@ -12,6 +12,7 @@ import {
   formatRouteDistance,
   formatRouteDuration,
 } from "@/lib/routeLegRouting";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { showToast } from "@/lib/toast";
 import { estimateTransportMetrics } from "@/lib/transportEstimator";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
@@ -78,12 +79,12 @@ export function useRouteEditing(route: TripRouteData) {
         await Promise.all([refetch(), refetchLocations()]);
       }
       showToast.success(t("tripWorkspace.route.orderSaved"));
-    } catch {
+    } catch (error) {
       setStops(previousStops);
       setLegs(previousLegs);
       setDisplayLegs(previousLegs);
       setStopTimes(Object.fromEntries(previousStops.map((stop) => [stop.id, stop.time])));
-      showToast.error(t("tripWorkspace.route.orderSaveError"));
+      showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.orderSaveError"));
       if (!isGuest) void refetch();
     } finally {
       setReorderingStops(false);
@@ -159,10 +160,10 @@ export function useRouteEditing(route: TripRouteData) {
         await refetch();
       }
       showToast.success(t("tripWorkspace.route.transportUpdated"));
-    } catch {
+    } catch (error) {
       setLegs(legs);
       setDisplayLegs(displayLegs);
-      showToast.error(t("tripWorkspace.route.transportUpdateError"));
+      showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.transportUpdateError"));
       if (!isGuest) void refetch();
     } finally {
       setUpdatingLegMode(false);
@@ -221,10 +222,10 @@ export function useRouteEditing(route: TripRouteData) {
       dispatchItineraryUpdated(tripId);
       void refetch();
       showToast.success(t("tripWorkspace.route.timeSaved"));
-    } catch {
+    } catch (error) {
       setStops(previousStops);
       setStopTimes((prev) => ({ ...prev, [editTimeStop.id]: previousTime }));
-      showToast.error(t("tripWorkspace.route.timeSaveError"));
+      showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.timeSaveError"));
       void refetch();
     }
   };

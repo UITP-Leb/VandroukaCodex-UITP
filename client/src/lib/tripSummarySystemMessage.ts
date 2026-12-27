@@ -189,7 +189,7 @@ function formatGoal(trip: Trip, tRoot: TFunction): string {
 
 function formatBudget(trip: Trip, t: TripSummaryT): string | null {
   const cs = trip.creationState;
-  if (cs?.budgetMode === "no-budget") return null;
+  if (cs?.budgetMode === "no-limit") return null;
   if (cs?.budgetAmount && cs.budgetAmount > 0) {
     return t("budgetValue", {
       amount: cs.budgetAmount.toLocaleString(),

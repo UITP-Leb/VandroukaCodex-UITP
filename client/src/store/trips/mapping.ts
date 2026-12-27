@@ -120,6 +120,7 @@ export function mapApiTrip(apiTrip: any): Trip {
       expiresAt: i.expiresAt ?? i.expires_at,
       createdAt: i.createdAt ?? i.created_at,
       updatedAt: i.updatedAt ?? i.updated_at,
+      deliveryFailed: i.deliveryFailed === true,
     })),
     tasks: [],
     liveLocations: [],

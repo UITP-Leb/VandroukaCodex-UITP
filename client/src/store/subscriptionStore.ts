@@ -14,6 +14,8 @@ import type {
 interface SubscriptionState {
   subscription: BillingSubscription | null;
   tier: SubscriptionTier;
+  /** false until the server has answered: the tier above is then only a safe default. */
+  isLoaded: boolean;
   features: FeatureAccess;
   isLoading: boolean;
   tester: boolean;
@@ -34,6 +36,7 @@ interface SubscriptionState {
 const initial = {
   subscription: null,
   tier: SubscriptionTier.FREE,
+  isLoaded: false,
   features: getFeatureAccess(SubscriptionTier.FREE),
   isLoading: false,
   tester: false,
@@ -43,6 +46,9 @@ const initial = {
   plans: [] as BillingPlan[],
   tripAccess: {} as Record<string, TripBillingAccess>,
 };
+
+/** The parts of an opened chat ask for the same access at once: they share one request. */
+const accessRequests = new Map<string, Promise<TripBillingAccess>>();
 
 export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
   ...initial,
@@ -78,16 +84,28 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
         payments: data.payments ?? [],
         plans: data.plans ?? [],
         isLoading: false,
+        isLoaded: true,
       });
     } catch (error) {
       set({ isLoading: false });
       throw error;
     }
   },
-  loadTripAccess: async (tripId) => {
-    const access = await api.get<TripBillingAccess>(`/billing/access/${encodeURIComponent(tripId)}`);
-    set((state) => ({ tripAccess: { ...state.tripAccess, [tripId]: access } }));
-    return access;
+  loadTripAccess: (tripId) => {
+    const pending = accessRequests.get(tripId);
+    if (pending) return pending;
+    const account = accountEpoch();
+    const request = api
+      .get<TripBillingAccess>(`/billing/access/${encodeURIComponent(tripId)}`)
+      .then((access) => {
+        if (account === accountEpoch()) set((state) => ({ tripAccess: { ...state.tripAccess, [tripId]: access } }));
+        return access;
+      })
+      .finally(() => {
+        if (account === accountEpoch()) accessRequests.delete(tripId);
+      });
+    accessRequests.set(tripId, request);
+    return request;
   },
   refreshPayment: async (paymentId) => {
     try {
@@ -103,4 +121,7 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
   reset: () => set(initial),
 }));
 
-onAccountChange(() => useSubscriptionStore.getState().reset());
+onAccountChange(() => {
+  accessRequests.clear();
+  useSubscriptionStore.getState().reset();
+});

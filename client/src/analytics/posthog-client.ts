@@ -1,7 +1,7 @@
 "use client";
 
 import type { AnalyticsEventMap, AnalyticsEventName, AnalyticsUserProperties } from "./events";
-import { addressHoldsSecret, safeUrl, sanitizeAnalyticsProperties } from "./privacy";
+import { addressHoldsSecret, sanitizeAnalyticsProperties } from "./privacy";
 
 type Client = typeof import("posthog-js").default;
 let client: Client | null = null;
@@ -12,9 +12,11 @@ let optedOut = false;
 /** The choice from the privacy settings of the signed-in account; it adds to the cookie consent of the browser. */
 export function setAnalyticsOptOut(value: boolean) { optedOut = value; }
 
+export function analyticsConfigured() {
+  return process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_POSTHOG_ENABLED === "true" && Boolean(process.env.NEXT_PUBLIC_POSTHOG_KEY);
+}
 function enabled() {
-  return process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_POSTHOG_ENABLED === "true" &&
-    Boolean(process.env.NEXT_PUBLIC_POSTHOG_KEY) && typeof window !== "undefined" && localStorage.getItem(CONSENT_KEY) === "accepted" &&
+  return analyticsConfigured() && typeof window !== "undefined" && localStorage.getItem(CONSENT_KEY) === "accepted" &&
     !optedOut && !addressHoldsSecret(window.location.href);
 }
 export async function startAnalytics(): Promise<Client | null> {
@@ -35,7 +37,6 @@ export async function startAnalytics(): Promise<Client | null> {
       before_send: (event) => {
         if (!event) return null;
         event.properties = sanitizeAnalyticsProperties(event.properties as Record<string, unknown>);
-        for (const key of ["$current_url", "$initial_current_url", "$session_entry_url", "$referrer"]) if (key in event.properties) event.properties[key] = safeUrl(event.properties[key]) as never;
         if (event.$set) event.$set = sanitizeAnalyticsProperties(event.$set);
         if (event.$set_once) event.$set_once = sanitizeAnalyticsProperties(event.$set_once);
         return event;

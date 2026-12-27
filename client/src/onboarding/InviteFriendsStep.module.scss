@@ -90,6 +90,14 @@
   text-align: center;
 }
 
+.inviteLinkText {
+  display: block;
+  margin-top: $space-1;
+  color: var(--c-text);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .section {
   display: flex;
   flex-direction: column;

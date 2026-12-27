@@ -28,6 +28,7 @@ import {
   type VerificationChallenge,
 } from "./emailVerification.js";
 import { publicFrontendUrl } from "../lib/publicUrl.js";
+import { FORMER_MEMBER_SOURCE } from "../trips/budgetAllocations.js";
 import { releaseMemberPlacesInTx } from "../trips/selectionChanges.js";
 import { hub } from "../ws/hub.js";
 import { isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
@@ -699,8 +700,13 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
 
   const changedTripIds: string[] = [];
   await runInTransaction(async (client) => {
+    // Every trip is locked first, like in any other change of a trip.
     const memberships = await client.query<{ trip_id: string; membership_id: string }>(
-      "SELECT trip_id::text AS trip_id, membership_id FROM trip_members WHERE user_id = $1",
+      `SELECT member.trip_id::text AS trip_id, member.membership_id
+       FROM trip_members AS member JOIN trips AS trip ON trip.id = member.trip_id
+       WHERE member.user_id = $1
+       ORDER BY trip.id
+       FOR UPDATE OF trip`,
       [user.id],
     );
     const ownedTrips = await client.query<{ id: string }>(
@@ -748,15 +754,17 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
 
     // Shared trips survive account deletion. Legacy schemas contain several
     // non-cascading user references, so move financial/activity ownership to
-    // the surviving trip owner before deleting the user row.
+    // the surviving trip owner before deleting the user row. The new payer did
+    // not spend this money, so their personal budget leaves the costs out.
     await client.query(
       `UPDATE budget_expenses AS expense
-       SET paid_by = trip.owner_id
+       SET paid_by = trip.owner_id,
+           source = CASE WHEN expense.source_kind = 'manual' THEN $2 ELSE expense.source END
        FROM trips AS trip
        WHERE expense.trip_id = trip.id
          AND expense.paid_by = $1
          AND trip.owner_id <> $1`,
-      [user.id],
+      [user.id, FORMER_MEMBER_SOURCE],
     );
     await client.query(
       `UPDATE trip_bookings AS booking

@@ -9,7 +9,7 @@ import {
   syncRouteEntryFeesToBudget,
 } from "./budgetSync.js";
 import { safeJSON, tripMembers } from "./mapper.js";
-import { ensureBudgetAllocationsInTx } from "./budgetAllocations.js";
+import { ensureBudgetAllocationsInTx, FORMER_MEMBER_SOURCE } from "./budgetAllocations.js";
 import { inBudgetCurrency, recalculateBudgetCategoriesInTx } from "./budgetCurrency.js";
 import type { TripRole } from "./access.js";
 
@@ -333,7 +333,7 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
     const member = memberById.get(id);
     return member ?? { id, name: id === userId ? "You" : "Traveler", avatar: undefined };
   });
-  const totalSpent = allocations.reduce((sum, allocation) => sum + allocation.budgetAmount, 0);
+  const totalSpent = Math.round(allocations.reduce((sum, allocation) => sum + allocation.budgetAmount, 0) * 100) / 100;
   const categoryIds = [...new Set(expenses.map((expense) => expense.category_id))];
   const participantTotals = [...participantIds].map((participantUserId) => {
     const member = memberById.get(participantUserId);
@@ -469,7 +469,8 @@ async function personalBudget(
   const own = budget.expenses.flatMap((expense) => {
     const money = { amount: expense.amount, currency: expense.currency, normalized_amount_byn: expense.normalizedAmountByn };
     if (expense.sourceKind === "manual") {
-      return expense.paid_by === userId ? [{ expense, spent: inBudgetCurrency(money, budget.currency) }] : [];
+      const isOwn = expense.paid_by === userId && expense.source !== FORMER_MEMBER_SOURCE;
+      return isOwn ? [{ expense, spent: inBudgetCurrency(money, budget.currency) }] : [];
     }
     const share = expense.allocations.find((allocation) => allocation.userId === userId);
     if (!share) return [];
