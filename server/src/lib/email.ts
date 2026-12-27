@@ -3,8 +3,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { google } from "googleapis";
 import nodemailer, { type Transporter } from "nodemailer";
 
-/** Google's client has no time limit of its own. */
+/** Google's client has no time limit of its own. After a silent SMTP server less of the time is left. */
 const GMAIL_TIMEOUT_MS = 10_000;
+const GMAIL_MIN_TIMEOUT_MS = 4_000;
+/** The browser waits 15 seconds for the answer to an invitation. */
+const LETTER_BUDGET_MS = 14_000;
 /** A second attempt helps after a broken connection. After a silent server it only doubles the wait of the person. */
 const RETRY_AFTER_FAILURE_WITHIN_MS = 3_000;
 const DEFAULT_GMAIL_SENDER_EMAIL = "spotifayfree999@gmail.com";
@@ -236,8 +239,8 @@ function getGmailClient(settings: GmailSettings) {
 }
 
 /** Limits the whole call, token refresh included. An aborted letter is not sent later. */
-async function withinGmailTime<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const signal = AbortSignal.timeout(GMAIL_TIMEOUT_MS);
+async function withinGmailTime<T>(call: (signal: AbortSignal) => Promise<T>, limitMs = GMAIL_TIMEOUT_MS): Promise<T> {
+  const signal = AbortSignal.timeout(limitMs);
   const expired = new Promise<never>((_, reject) => {
     signal.addEventListener("abort", () => reject(new Error("Gmail API did not answer in time")), { once: true });
   });
@@ -282,7 +285,7 @@ async function sendWithSmtp(params: SendEmailParams): Promise<void> {
   }
 }
 
-async function sendWithGmail(params: SendEmailParams): Promise<void> {
+async function sendWithGmail(params: SendEmailParams, deadline: number): Promise<void> {
   const settings = gmailSettings();
   assertGmailConfigured(settings);
 
@@ -291,7 +294,7 @@ async function sendWithGmail(params: SendEmailParams): Promise<void> {
     await withinGmailTime((signal) => getGmailClient(settings).users.messages.send({
       userId: "me",
       requestBody: { raw },
-    }, { signal }));
+    }, { signal }), Math.min(GMAIL_TIMEOUT_MS, Math.max(GMAIL_MIN_TIMEOUT_MS, deadline - Date.now())));
   };
 
   // Retry once after invalidating the cached client to recover from
@@ -388,9 +391,10 @@ export async function sendEmail(params: SendEmailParams): Promise<void> {
     throw new EmailServiceError("EMAIL_CONFIGURATION_ERROR", "Email transport is not configured");
   }
 
+  const deadline = Date.now() + LETTER_BUDGET_MS;
   const attempts: Array<[string, boolean, () => Promise<void>]> = [
     ["SMTP", smtpConfigured(), () => sendWithSmtp(params)],
-    ["Gmail API", gmailConfigured(), () => sendWithGmail(params)],
+    ["Gmail API", gmailConfigured(), () => sendWithGmail(params, deadline)],
   ];
   let lastError: unknown;
   for (const [provider, configured, send] of attempts) {
