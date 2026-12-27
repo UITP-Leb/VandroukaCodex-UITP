@@ -69,6 +69,14 @@ test("a new account goes from registration through its profile to the page it ca
     await page.goto(`/ru/register?redirect=${encodeURIComponent("/ru/dashboard/friends")}`, { waitUntil: "domcontentloaded" });
 
     await city.fill("Минск");
+    // The profile is loaded again after a new picture: what was typed so far stays.
+    const picture = "/beltrip-logo.png";
+    await page.route(/\/uploads\/avatar$/, (route) => route.fulfill({ json: { avatar: picture, url: picture } }));
+    const loadedAgain = page.waitForResponse((response) => response.request().method() === "GET" && /\/remote-api\/profile$/.test(response.url()));
+    await page.locator('input[type="file"]').setInputFiles({ name: "me.png", mimeType: "image/png", buffer: Buffer.from("picture") });
+    await loadedAgain;
+    await page.waitForTimeout(300);
+    await expect(city).toHaveValue("Минск");
     const next = page.getByRole("button", { name: "Далее", exact: true });
     await next.click();
     await expect(page.getByRole("heading", { name: "Уведомления и приватность" })).toBeVisible();
@@ -113,6 +121,18 @@ test("a page asks for the session once", async ({ page }) => {
     if (request.method() === "GET" && request.url().endsWith("/api/auth/session")) requests += 1;
   });
   await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
+  await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(requests).toBeLessThanOrEqual(1);
+
+  await dismissCookieConsent(page);
+  await signIn(page, process.env.QA_MEMBER_EMAIL, process.env.QA_MEMBER_PASSWORD);
+  await expect(page).toHaveURL(/\/ru\/dashboard\/trips$/, { timeout: 20_000 });
+  await page.goto("/ru/dashboard/settings", { waitUntil: "load" });
+  await page.waitForTimeout(1_000);
+  requests = 0;
+  await page.getByRole("button", { name: "Выйти", exact: true }).last().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Выйти" }).click();
   await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible();
   await page.waitForTimeout(1_000);
   expect(requests).toBeLessThanOrEqual(1);
