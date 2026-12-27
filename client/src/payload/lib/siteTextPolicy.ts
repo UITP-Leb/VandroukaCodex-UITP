@@ -110,6 +110,9 @@ export function isOutdatedBundledCopy(row: Record<string, unknown>, bundled: Rec
 
 /** Names that earlier releases gave to one document. A seeded link keeps its copy of such a name. */
 const RETIRED_LINK_LABELS: Record<string, Record<string, readonly string[]>> = {
+  "/privacy": {
+    label_be: ["Палітыка прыватнасці"],
+  },
   "/terms": {
     label_ru: ["Правила пользования", "Пользовательское соглашение"],
     label_be: ["Правілы карыстання"],

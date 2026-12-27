@@ -150,6 +150,13 @@ await test("a link of the CMS follows the new name of its page unless an editor 
   assert.deepEqual(renamedLinkLabels({ ...seeded, ...bundled }, bundled), {});
   assert.deepEqual(renamedLinkLabels({ ...seeded, label_ru: "Наши правила" }, bundled), { label_en: "Terms of Service" });
   assert.deepEqual(renamedLinkLabels({ ...seeded, href: "/privacy" }, bundled), {});
+  assert.deepEqual(
+    renamedLinkLabels(
+      { href: "/privacy", label_ru: "Политика конфиденциальности", label_be: "Палітыка прыватнасці" },
+      { label_ru: "Политика конфиденциальности", label_be: "Палітыка канфідэнцыяльнасці" },
+    ),
+    { label_be: "Палітыка канфідэнцыяльнасці" },
+  );
 });
 await test("a default record is offered once", async () => {
   const stored = new Set<string>(["link:header:/planner"]);
