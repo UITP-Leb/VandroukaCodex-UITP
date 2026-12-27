@@ -1,27 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, CalendarDays, ExternalLink, Mail, MapPin, Phone, Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Footer from "../components/Footer";
 import Header from "../components/Header";
-import { allEvents, isAnnualSourceEvent, annualEventDateNotice } from "../data/eventsData";
+import { allEvents, isAnnualSourceEvent, eventDateConfirmedForYear, eventYear, annualEventDateNotice } from "../data/eventsData";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent } from "@/i18n/eventLocalization";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { formatEventDate } from "../lib/calendar";
+import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
-import { addCalendarEventToTrip, eventHasRouteCoordinates } from "@/lib/calendarEventRoute";
-import { showToast } from "@/lib/toast";
+import { addCalendarEventToTrip, canAddEventToRoute, eventHasRouteCoordinates, tripForEvent } from "@/lib/calendarEventRoute";
+import { getListedTrips } from "@/lib/tripList";
+import { showToast, Toaster } from "@/lib/toast";
+
+/** The public pages do not load the colours of the app that the messages are painted with. */
+const TOASTER_STYLE = {
+  "--c-surface-raised": "#FFFFFF",
+  "--c-text": "#171717",
+  "--c-text-faint": "#A2A29E",
+  "--c-border": "#E8E8E5",
+  "--c-success": "#2F8B68",
+  "--c-success-soft": "#E6F2EA",
+  "--c-danger": "#C94A3A",
+  "--c-danger-soft": "#FDEDEA",
+  "--shadow-md": "0 4px 12px rgba(23, 23, 23, 0.07), 0 2px 4px rgba(23, 23, 23, 0.04)",
+} as CSSProperties;
 
 function EventDetail({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
   const locale = normalizeAppLocale(i18n.language);
   const cmsEvents = useCmsEvents(allEvents);
-  const activeTripId = useTripsStore((state) => state.activeTrip);
+  const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [tinyImage, setTinyImage] = useState(false);
+  // A few source photos are thumbnails: enlarged more than twice they are only a blur, so there they keep their size.
+  const measureImage = useCallback((image: HTMLImageElement | null) => {
+    if (!image?.complete || !image.naturalWidth || !image.naturalHeight) return;
+    const enlarged = Math.max(image.clientWidth / image.naturalWidth, image.clientHeight / image.naturalHeight);
+    setTinyImage(image.naturalWidth < 400 && enlarged > 2);
+  }, []);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -30,29 +53,42 @@ function EventDetail({ id }: { id: string }) {
   const sourceEvent = id ? cmsEvents.find((item) => item.id === id) : null;
   const event = sourceEvent ? localizeEvent(sourceEvent, locale) : null;
   const formattedDate = event ? formatEventDate(event, BROWSER_LOCALE_TAGS[locale]) : "";
+  const currentYear = new Date().getFullYear();
+  const dateOpen = sourceEvent != null && isAnnualSourceEvent(sourceEvent)
+    && !eventDateConfirmedForYear(sourceEvent, Math.max(currentYear, eventYear(sourceEvent) ?? 0));
   const officialLink = event?.link && /^https?:\/\//i.test(event.link) ? event.link : null;
   const mapLink = eventHasRouteCoordinates(sourceEvent)
     ? `https://yandex.ru/maps/?pt=${event.longitude},${event.latitude}&z=14&l=map`
     : null;
 
   const addToRoute = async () => {
-    if (!sourceEvent || !eventHasRouteCoordinates(sourceEvent) || adding) {
-      return;
-    }
-    if (!activeTripId) {
-      showToast.info(t("publicUi.selectTripBeforeEvent"));
-      return;
-    }
+    if (!canAddEventToRoute(sourceEvent) || adding) return;
 
     setAdding(true);
     try {
-      await addCalendarEventToTrip(sourceEvent, activeTripId);
-      showToast.success(
-        t("tripWorkspace.route.nearbySuggestion.added", { name: event?.title ?? sourceEvent.title }),
-      );
+      // Public pages do not load the account: the first press finds out who it is and which trips they have.
+      await useAuthStore.getState().initializeAuth();
+      const { isAuthenticated, isGuest } = useAuthStore.getState();
+      if (!isAuthenticated || isGuest) {
+        router.push(`${withLocale("/auth", locale)}?redirect=${encodeURIComponent(withLocale(`/event/${sourceEvent.id}`, locale))}`);
+        return;
+      }
+      await useTripsStore.getState().fetchTrips();
+      const { trips, activeTrip } = useTripsStore.getState();
+      const tripId = tripForEvent(sourceEvent, getListedTrips(trips), activeTrip);
+      if (!tripId) {
+        showToast.info(t("publicUi.selectTripBeforeEvent"));
+        return;
+      }
+      await addCalendarEventToTrip(sourceEvent, tripId);
+      const added = t("tripWorkspace.route.nearbySuggestion.added", { name: event?.title ?? sourceEvent.title });
+      const tripName = trips.find((trip) => trip.id === tripId)?.name;
+      showToast.success(tripName ? `${added} · ${tripName}` : added);
     } catch (error) {
       if (error instanceof Error && error.message === "EVENT_OUTSIDE_TRIP") {
         showToast.info(t("publicUi.eventDateOutsideTrip"));
+      } else if (error instanceof Error && error.message === "EVENT_DATE_MISSING") {
+        showToast.info(t("onboarding.transportReasonSelectDate"));
       } else {
         showToast.error(t("tripWorkspace.route.nearbySuggestion.addError"));
       }
@@ -79,9 +115,12 @@ function EventDetail({ id }: { id: string }) {
         <div className="w-full h-[50vh] min-h-[400px] relative">
           {event.image ? (
             <img
+              ref={measureImage}
               src={event.image}
               alt={event.title}
+              onLoad={(loaded) => measureImage(loaded.currentTarget)}
               className="w-full h-full object-cover"
+              style={tinyImage ? { objectFit: "scale-down" } : undefined}
             />
           ) : (
             <div className="absolute inset-0 bg-black" role="img" aria-label={t("publicUi.photoUnavailable")} />
@@ -103,7 +142,7 @@ function EventDetail({ id }: { id: string }) {
                   <span className="bg-transparent border border-black/10 text-black/80 text-[10px] md:text-xs font-bold px-4 py-1.5 rounded-full uppercase tracking-wider inline-block">
                     {event.category}
                   </span>
-                  {isAnnualSourceEvent(sourceEvent) ? (
+                  {dateOpen ? (
                     <span className="bg-neutral-100 border border-black/10 text-black/60 text-[10px] md:text-xs font-bold px-4 py-1.5 rounded-full uppercase tracking-wider inline-block">
                       {annualEventDateNotice(locale)}
                     </span>
@@ -117,7 +156,7 @@ function EventDetail({ id }: { id: string }) {
                   {event.title}
                 </h1>
               </div>
-              {sourceEvent && eventHasRouteCoordinates(sourceEvent) ? (
+              {canAddEventToRoute(sourceEvent) ? (
                 <button
                   type="button"
                   onClick={() => void addToRoute()}
@@ -201,6 +240,7 @@ function EventDetail({ id }: { id: string }) {
       </main>
 
       <Footer />
+      <Toaster containerStyle={TOASTER_STYLE} />
     </div>
   );
 }

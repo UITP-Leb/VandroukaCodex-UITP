@@ -19,6 +19,9 @@ export interface AlesyaTripContextSnapshot {
   routeStopsComplete: boolean;
 }
 
+/** Older routes also hold placeholders for a free day or a place to choose, which no page shows as stops. */
+const REAL_STOP = "rs.stop_type <> 'free-day' AND rs.requires_user_choice = false";
+
 interface TripContextOptions {
   currentUserId: string;
   currentLocation?: AlesyaCurrentLocation;
@@ -30,11 +33,17 @@ const CITY_WAIT_MS = 1_500;
 /** A route up to this long is described in full, a longer one by the day, time and name of every stop. */
 const DETAILED_STOPS = 30;
 const MAX_ROWS = 200;
+/** Characters. A prompt that is too long as a whole is refused, and then there is no answer at all. */
+const MAX_DETAILS_LENGTH = 20_000;
+const MAX_LIST_LENGTH = 10_000;
 
-/** The model takes a list for complete unless it is told otherwise. */
-function notShown(rows: Array<{ total: number }>, what: string): string {
-  const missing = (rows[0]?.total ?? 0) - rows.length;
-  return missing > 0 ? `; ещё ${what} не показано: ${missing}. Список неполный, не делай выводов о том, чего в нём нет` : "";
+/** The rows that fit. The model takes a list for complete unless it is told otherwise. */
+function listRows(rows: string[], total: number, what: string): string {
+  let length = 0;
+  const shown = rows.filter((row) => (length += row.length + 2) <= MAX_LIST_LENGTH);
+  const missing = total - shown.length;
+  if (missing <= 0) return shown.join("; ");
+  return [...shown, `ещё ${what} не показано: ${missing}. Список неполный, не делай выводов о том, чего в нём нет`].join("; ");
 }
 
 function cityFromAddress(address?: Record<string, string>): string | null {
@@ -54,16 +63,22 @@ async function resolveCurrentCity(location?: AlesyaCurrentLocation): Promise<str
   return Promise.race([city, late]).finally(() => clearTimeout(timer));
 }
 
+const DEFAULT_GOAL = "culture";
+
 /** A group made without the wizard keeps the defaults of its form: nobody chose them. */
 function hasWizardAnswers(state: Record<string, unknown>): boolean {
   const departure = state.departureLocation as { source?: unknown } | undefined;
+  const goals = Array.isArray(state.selectedTripGoals) ? state.selectedTripGoals : [];
   const planning = state.routePlanning as
     | { routeInitialized?: unknown; routeBasis?: unknown; selectedRouteStops?: unknown[] }
     | undefined;
   return departure?.source !== "default"
     || planning?.routeInitialized === true
     || planning?.routeBasis !== undefined
-    || Boolean(planning?.selectedRouteStops?.length);
+    || Boolean(planning?.selectedRouteStops?.length)
+    || goals.length > 1
+    || (state.selectedTripGoal || DEFAULT_GOAL) !== DEFAULT_GOAL
+    || Boolean(state.customTripGoal);
 }
 
 /** The same amounts as on the budget page. Without them the rest of the trip is still worth an answer. */
@@ -208,15 +223,14 @@ async function buildTripContext(
             COUNT(*) OVER ()::int AS total
      FROM route_stops rs
      LEFT JOIN location_catalog lc ON lc.id = rs.place_id
-     WHERE rs.trip_id = $1
+     WHERE rs.trip_id = $1 AND ${REAL_STOP}
      ORDER BY rs.day, rs.position
      LIMIT ${MAX_ROWS}`,
     [tripId]
   );
   if (stops.length) {
-    const isDetailed = stops.length <= DETAILED_STOPS;
-    parts.push(
-      `Остановки (по дням): ${stops.map((stop) => {
+    const describeStops = (isDetailed: boolean) =>
+      stops.map((stop) => {
         const time = stop.time ? ` ${String(stop.time).slice(0, 5)}` : "";
         if (!isDetailed) {
           const origin = stop.place_id
@@ -235,8 +249,12 @@ async function buildTripContext(
         if (stop.lat && stop.lng) details.push(`координаты: ${stop.lat}, ${stop.lng}`);
         if (stop.stop_type) details.push(`тип маршрута: ${stop.stop_type}`);
         return `День ${stop.day}${time} — ${stop.name}${stop.description ? ` (${stop.description})` : ""} [${details.join("; ")}]`;
-      }).join("; ")}${notShown(stops, "остановок")}`
-    );
+      });
+    const details = stops.length <= DETAILED_STOPS ? describeStops(true).join("; ") : "";
+    const list = details && details.length <= MAX_DETAILS_LENGTH
+      ? details
+      : listRows(describeStops(false), stops[0]!.total, "остановок");
+    parts.push(`Остановки (по дням): ${list}`);
   } else {
     parts.push("Остановки: маршрут пока пуст");
   }
@@ -264,7 +282,7 @@ async function buildTripContext(
   );
   if (calendarEvents.length) {
     parts.push(
-      `Расписание активностей: ${calendarEvents.map((event) => {
+      `Расписание активностей: ${listRows(calendarEvents.map((event) => {
         const time = event.start_time ? String(event.start_time).slice(0, 5) : "время не указано";
         const tag = event.tag ? `, ${event.tag}` : "";
         const linkedStop = stopByCalendarEventId.get(event.id);
@@ -274,7 +292,7 @@ async function buildTripContext(
             : "связано с пользовательской точкой; географию не выводить только из названия"
           : "пользовательское/служебное событие; география не подтверждена названием";
         return `${event.date} ${time} — ${event.title}${tag} [${grounding}]`;
-      }).join("; ")}${notShown(calendarEvents, "событий")}`
+      }), calendarEvents[0]!.total, "событий")}`
     );
   } else {
     parts.push("Расписание активностей: пока пусто");
@@ -298,7 +316,7 @@ async function buildTripContext(
   );
   if (legs.length) {
     parts.push(
-      `Переезды внутри поездки (ETA локальные и ориентировочные, это не расписание рейсов): ${legs.map((l) => {
+      `Переезды внутри поездки (ETA локальные и ориентировочные, это не расписание рейсов): ${listRows(legs.map((l) => {
         const estimate = estimateLocalTransportBetweenCoordinates(
           { lat: Number(l.from_lat), lon: Number(l.from_lng) },
           { lat: Number(l.to_lat), lon: Number(l.to_lng) },
@@ -307,7 +325,7 @@ async function buildTripContext(
         if (!estimate) return `${l.from_stop} → ${l.to_stop}: ${l.mode}, ${l.duration}, ${l.distance}`;
         const via = estimate.via.length ? `, через ${estimate.via.join(" → ")}` : "";
         return `${l.from_stop} → ${l.to_stop}: ${l.mode}, ≈ ${conciseDuration(estimate.durationMinutes)}, ≈ ${Math.round(estimate.distanceKm)} км${via}, источник ${estimate.source}`;
-      }).join("; ")}${notShown(legs, "переездов")}`
+      }), legs[0]!.total, "переездов")}`
     );
   }
 
@@ -375,7 +393,8 @@ async function buildTripContext(
   }
 
   // budget categories
-  if (budget?.categories.length) {
+  const budgetCategories = budget?.categories.filter(({ limit, spent }) => limit > 0 || spent > 0) ?? [];
+  if (budget && budgetCategories.length) {
     const categoryNames: Record<string, string> = {
       transport: "Транспорт",
       accommodation: "Проживание",
@@ -388,7 +407,7 @@ async function buildTripContext(
       other: "Прочее",
     };
     parts.push(
-      `Бюджет по категориям: ${budget.categories.map((b) => `${categoryNames[b.id] ?? b.id}: ${b.spent}/${b.limit} ${budget.currency}`).join(", ")}`
+      `Бюджет по категориям: ${budgetCategories.map((b) => `${categoryNames[b.id] ?? b.id}: ${b.spent}${b.limit > 0 ? `/${b.limit} ${budget.currency}` : ` ${budget.currency}, лимит не задан`}`).join("; ")}`
     );
   }
 
@@ -441,7 +460,7 @@ async function buildTripContext(
   );
   if (selections.length) {
     parts.push(
-      `Выбранные места: ${selections.map((s) => `${s.name}${s.description ? ` — ${s.description}` : ""}`).join("; ")}${notShown(selections, "мест")}`
+      `Выбранные места: ${listRows(selections.map((s) => `${s.name}${s.description ? ` — ${s.description}` : ""}`), selections[0]!.total, "мест")}`
     );
   }
 
@@ -466,8 +485,8 @@ export async function fetchTripContextSnapshot(
   const stopRows = await query<{
     id: string; name: string; day: number; time: string | null;
   }>(
-    `SELECT id::text, name, day, time::text FROM route_stops
-     WHERE trip_id = $1 ORDER BY day, position LIMIT 101`,
+    `SELECT rs.id::text, rs.name, rs.day, rs.time::text FROM route_stops rs
+     WHERE rs.trip_id = $1 AND ${REAL_STOP} ORDER BY rs.day, rs.position LIMIT 101`,
     [tripId]
   );
   return {

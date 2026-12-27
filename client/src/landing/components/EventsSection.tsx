@@ -4,11 +4,12 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { ChevronUp, ChevronDown, ChevronDown as ChevronDropdown } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import Link from "next/link";
-import { allEvents, eventsForCalendarSelectionAcrossYears, isAnnualSourceEvent, eventDateConfirmedForYear, annualEventDateNotice } from "../data/eventsData";
+import { allEvents, eventsForCalendarSelectionAcrossYears, isAnnualSourceEvent, isListedEvent, eventDateConfirmedForYear, annualEventDateNotice } from "../data/eventsData";
 import { useTranslation } from "react-i18next";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent } from "@/i18n/eventLocalization";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { useLandingCalendar } from "../lib/useLandingCalendar";
 import { useLandingDateSwipe } from "../lib/useLandingDateSwipe";
@@ -66,10 +67,10 @@ function EventsSection() {
     setIsDropdownOpen(false);
   };
 
-  // The visible calendar follows the current year, while historical source events
+  // The visible calendar runs from the current year into the next one, while historical source events
   // are matched by month/day so the UI does not need a year/archive switch.
   const visibleDate = yearDays[scrollIndex]?.value ?? new Date();
-  const sourceEvents = cmsEvents.filter((event) => event.status !== "draft");
+  const sourceEvents = cmsEvents.filter(isListedEvent);
   const selection = eventsForCalendarSelectionAcrossYears(sourceEvents, visibleDate, [], 3);
   const events = selection.events.map((event) => localizeEvent(event, locale));
 
@@ -181,7 +182,7 @@ function EventsSection() {
                         className="absolute left-0 right-0 flex h-[100px] cursor-pointer flex-col items-center justify-center font-medium"
                         role="button"
                         tabIndex={isActive ? 0 : -1}
-                        aria-label={day.value.toLocaleDateString(localeTag, { day: "numeric", month: "long" })}
+                        aria-label={formatLocaleDate(day.value, localeTag, { day: "numeric", month: "long" })}
                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setScrollIndex(day.index); } }}
                         onClick={() => setScrollIndex(day.index)}
                         aria-current={day.index === todayIndex ? "date" : undefined}
@@ -224,7 +225,7 @@ function EventsSection() {
                     <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
 
                     <div className="absolute left-4 top-4 z-10 md:left-5 md:top-5">
-                      <span className="rounded-full border border-white/40 bg-white/20 px-4 py-1.5 text-[10px] font-medium uppercase tracking-wider text-white backdrop-blur-md md:text-xs">
+                      <span className="rounded-full border border-white/40 bg-black/55 px-4 py-1.5 text-[10px] font-medium uppercase tracking-wider text-white backdrop-blur-md md:text-xs">
                         {event.category}
                       </span>
 

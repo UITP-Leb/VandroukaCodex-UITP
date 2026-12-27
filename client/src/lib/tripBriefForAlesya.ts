@@ -66,9 +66,6 @@ export function buildTripBriefForAlesya(trip: Trip): string {
     lines.push(`Отправление / база: ${departure}${coords}`);
   }
 
-  const destination = trip.route?.destination?.trim();
-  if (destination) lines.push(`Маршрут (итог): ${destination}`);
-
   const goals = goalLabels(trip);
   const customGoal = cs?.customTripGoal?.trim();
   if (goals) lines.push(`Интересы и категории поездки: ${goals}`);

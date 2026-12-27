@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CreditCard, Headphones, Landmark, Loader2, ShieldCheck, Users, UserRound } from "lucide-react";
 import { api, ApiError } from "@/lib/apiClient";
 import { getLocaleFromPath, DEFAULT_LOCALE, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { subscriptionTierName } from "@/lib/subscriptionI18n";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { SubscriptionTier } from "@/types/subscription";
@@ -19,7 +20,7 @@ function formatDate(value: string | null | undefined, locale: string) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" });
+  return formatLocaleDate(date, locale, { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 function paymentLabel(payment: BillingPayment) {
