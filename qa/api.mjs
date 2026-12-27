@@ -200,8 +200,10 @@ await report.check("forged OAuth exchange is rejected", async () => {
 await report.check("guest planner catalog is bounded and public-safe", async () => {
   const { response, body } = await request("/api/guest-planner/catalog?destination=belarus&limit=24&page=1&locale=en");
   assert(response.status === 200 && Array.isArray(body?.items) && body.items.length > 0 && body.items.length <= 24, `guest catalog ${response.status}`);
-  const allowed = new Set(["id", "name", "names", "description", "category", "rating", "duration", "coordinates", "city", "region", "entryFee", "priceDetails", "isFree", "image"]);
+  const allowed = new Set(["id", "name", "names", "description", "category", "rating", "duration", "coordinates", "city", "region", "entryFee", "priceDetails", "isFree", "image", "photoCredit"]);
   assert(body.items.every((item) => Object.keys(item).every((key) => allowed.has(key))), "guest catalog exposed internal fields");
+  // What a CC BY photo has to be shown with, and nothing else about its rights.
+  assert(body.items.every((item) => Object.keys(item.photoCredit ?? {}).every((key) => ["attribution", "license", "sourceUrl"].includes(key))), "guest catalog exposed photo fields");
   assert(body.items.every((item) => item.coordinates[0] >= 51.2 && item.coordinates[0] <= 56.2 && item.coordinates[1] >= 23.1 && item.coordinates[1] <= 32.9), "guest catalog exposed foreign POI");
 });
 await report.check("guest planner builds one and five POI previews", async () => {
