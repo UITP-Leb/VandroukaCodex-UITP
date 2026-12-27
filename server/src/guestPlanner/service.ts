@@ -382,7 +382,9 @@ export async function buildGuestRoutePreview(
 
 function importedTripName(input: GuestPlannerInput, places: GuestPlannerPlace[]): string {
   const prefix = { ru: "Маршрут", en: "Route", be: "Маршрут", zh: "路线" }[input.locale];
-  return `${prefix}: ${places[0]?.city || places[0]?.region || places[0]?.name || "Belarus"}`.slice(0, 160);
+  // The catalog stores cities and regions in Russian only, the names of places are translated.
+  const russianArea = input.locale === "ru" ? places[0]?.city || places[0]?.region : null;
+  return `${prefix}: ${russianArea || places[0]?.name || "Belarus"}`.slice(0, 160);
 }
 
 /** Only the organizer is a member after the import, so the trip states how many people it is for. */

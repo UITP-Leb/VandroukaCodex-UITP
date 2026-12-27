@@ -112,6 +112,14 @@ try {
     assert.equal(await destination(await importPlan({ destination: "minsk-region", locale: "en" })), "Minsk Region");
   });
 
+  await check("the name of an imported trip holds no Russian city in another language", async () => {
+    const name = async (locale: GuestPlannerInput["locale"]) =>
+      (await queryOne<{ name: string }>("SELECT name FROM trips WHERE id = $1", [await importPlan({ locale })]))!.name;
+    assert.equal(await name("ru"), "Маршрут: Минск");
+    assert.equal(await name("en"), `Route: ${place("culture-0")}`);
+    assert.equal(await name("zh"), `路线: ${place("culture-0")}`);
+  });
+
   await check("trips imported earlier get the name, other destinations stay", async () => {
     const [russian, english, renamed, own] = [
       await importPlan({ destination: "minsk-region" }),
