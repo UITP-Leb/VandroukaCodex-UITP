@@ -539,4 +539,5 @@
   .logo { width: min(108px, 34vw); }
   .menuButton { width: 44px; height: 44px; }
 }
-.footerInner, .footerPayments, .main { min-width: 0; max-width: 100%; }
+.footerInner, .footerPayments, .main { min-width: 0; }
+.footerPayments, .main { max-width: 100%; }

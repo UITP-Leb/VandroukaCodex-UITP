@@ -646,7 +646,9 @@
 }
 
 .hero, .comparisonSection, .faqSection, .bottomCta,
-.pricingGrid, .pricingCard { min-width: 0; max-width: 100%; }
+.pricingGrid, .pricingCard { min-width: 0; }
+// The plans on a tablet, the comparison and the questions keep their own reading width.
+.hero, .bottomCta, .pricingCard { max-width: 100%; }
 .heroTitle, .cardDesc, .featureItem, .bottomCtaTitle { overflow-wrap: anywhere; }
 @media (max-width: $bp-md) {
   .billingToggle { max-width: calc(100vw - 24px); }

@@ -1111,8 +1111,11 @@
 
 .page, .pageFull, .prose, .cmsRichText, .cmsBlock, .section,
 .paymentPartnerCard, .sampleReceipt, .contactGrid, .requisitesGrid {
-  min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+  min-width: 0; overflow-wrap: anywhere;
 }
+// The pages and the sample receipt keep their own reading width.
+.prose, .cmsRichText, .cmsBlock, .section,
+.paymentPartnerCard, .contactGrid, .requisitesGrid { max-width: 100%; }
 .prose, .cmsRichText {
   img, video, iframe { max-width: 100%; height: auto; }
   table { display: block; max-width: 100%; overflow-x: auto; }
