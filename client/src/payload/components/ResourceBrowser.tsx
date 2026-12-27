@@ -749,7 +749,7 @@ export default function ResourceBrowser() {
   }, [resource, page, submitted, catalogFilters]);
 
   const exportHref = useMemo(() => {
-    const search = new URLSearchParams({ format: "csv", limit: "5000", q: submitted });
+    const search = new URLSearchParams({ format: "csv", q: submitted });
     if (resource === "catalog") {
       Object.entries(catalogFilters).forEach(([key, value]) => {
         if (value) search.set(key, String(value));

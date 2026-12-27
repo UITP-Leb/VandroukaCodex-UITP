@@ -7,6 +7,7 @@ import { ZodError } from "zod";
 import config from "@payload-config";
 import { requireServerEnv } from "@/lib/env";
 import { adminIpAllowed } from "@/middleware";
+import { csvLine } from "./csv";
 import { ADMIN_ROLES, isAdminRole, type AdminRole } from "./rolePolicy";
 
 export { ADMIN_ROLES, type AdminRole } from "./rolePolicy";
@@ -147,22 +148,49 @@ export function adminErrorResponse(error: unknown): Response {
   return Response.json({ error: "Не удалось выполнить запрос" }, { status: 500 });
 }
 
-export function csvResponse(rows: QueryResultRow[], filename: string): Response {
-  if (rows.length === 0) {
-    return new Response("", {
-      headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename=\"${filename}\"` },
-    });
-  }
-  const columns = Object.keys(rows[0]);
-  const escape = (value: unknown) => {
-    const raw = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-    // Prevent spreadsheet formula execution when an exported user-controlled
-    // cell is opened in Excel or Google Sheets.
-    const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
-    return `\"${safe.replaceAll('"', '""')}\"`;
+const CSV_CHUNK_ROWS = 1000;
+
+/** Streams the whole result of a query: a cursor keeps the memory of a long export constant. */
+export async function csvResponse(sql: string, params: unknown[], filename: string): Promise<Response> {
+  const client = await adminPool().connect();
+  let open = true;
+  const close = async () => {
+    if (!open) return;
+    open = false;
+    await client.query("ROLLBACK").then(() => client.release(), (error: Error) => client.release(error));
   };
-  const body = [columns.map(escape).join(","), ...rows.map((row) => columns.map((key) => escape(row[key])).join(","))].join("\n");
-  return new Response(`\uFEFF${body}`, {
-    headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename=\"${filename}\"` },
-  });
+  const next = () => client.query<QueryResultRow>(`FETCH ${CSV_CHUNK_ROWS} FROM admin_export`);
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query(`DECLARE admin_export NO SCROLL CURSOR FOR ${sql}`, params);
+    let chunk = await next();
+    const columns = chunk.fields.map((field) => field.name);
+    const encoder = new TextEncoder();
+    let header = `\uFEFF${csvLine(columns)}`;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const lines = chunk.rows.map((row) => `\n${csvLine(columns.map((column) => row[column]))}`);
+          controller.enqueue(encoder.encode(header + lines.join("")));
+          header = "";
+          if (chunk.rows.length < CSV_CHUNK_ROWS) {
+            await close();
+            controller.close();
+            return;
+          }
+          chunk = await next();
+        } catch (error) {
+          await close();
+          controller.error(error);
+        }
+      },
+      cancel: close,
+    });
+    return new Response(body, {
+      headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${filename}"` },
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }

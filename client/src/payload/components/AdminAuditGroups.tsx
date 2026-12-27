@@ -3,27 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import { createPortal } from "react-dom";
+import { adminRoleLabel } from "@/admin/rolePolicy";
+import { auditActionLabel, auditSectionLabel } from "../lib/auditLabels";
 import { AdminToast, useAdminToast } from "./AdminToast";
 
 type AdminGroup = { id: string; title: string; subtitle: string; count: number; last_action_at: string };
 type AuditEvent = { id: string; admin_email: string; action: string; resource: string; resource_id: string; before_json: Record<string, unknown> | null; after_json: Record<string, unknown> | null; created_at: string };
 type Page<T> = { rows: T[]; total: number; page: number; limit: number };
 
-const actions: Record<string, string> = {
-  "trip.update": "Изменил поездку", "trip.organizer.transfer": "Передал роль организатора",
-  "user.update": "Изменил профиль пользователя", "news.update": "Изменил новость", "news.create": "Создал новость",
-  "catalog.update": "Изменил карточку места", "catalog.create": "Добавил место в каталог",
-  "catalog.photo.upload": "Загрузил фотографию места", "catalog.photo.rollback": "Восстановил фотографию места",
-  "catalog.rag-reindex": "Запустил обновление данных Алеси", "message.hide": "Скрыл сообщение",
-  "message.restore": "Восстановил сообщение", "escort.status": "Изменил статус заявки",
-  "curator.update": "Изменил куратора поездки", "curator.assign": "Назначил куратора поездки",
-  "curator.revoke": "Отозвал куратора поездки", "media.upload": "Загрузил файл",
-};
-const sections: Record<string, string> = {
-  users: "пользователя", trips: "поездки", members: "участников поездки",
-  location_catalog: "места", catalog: "места", news_articles: "новости",
-  messages: "сообщения", escort_requests: "заявки сопровождения",
-};
 const fields: Record<string, string> = {
   name: "Название / имя", title: "Заголовок", description: "Описание",
   start_date: "Дата начала", end_date: "Дата окончания", workspace_mode: "Тип поездки",
@@ -99,7 +86,7 @@ export default function AdminAuditGroups({ search }: { search: string }) {
       <button type="button" className="vandrouka-relationship-trigger" aria-expanded={expanded === group.id}
         aria-controls={`vandrouka-audit-${group.id}`} onClick={() => toggle(group.id)}>
         <span className={`vandrouka-relationship-arrow ${expanded === group.id ? "is-open" : ""}`} aria-hidden="true">›</span>
-        <span className="vandrouka-relationship-headline"><strong>{group.title || "Администратор без email"}</strong><small>{group.subtitle === "superadmin" ? "Суперадминистратор" : "Администратор"} · Последнее действие: {dateTime(group.last_action_at)}</small></span>
+        <span className="vandrouka-relationship-headline"><strong>{group.title || "Администратор без email"}</strong><small>{adminRoleLabel(group.subtitle)} · Последнее действие: {dateTime(group.last_action_at)}</small></span>
         <span className="vandrouka-relationship-count">{group.count} действий</span>
       </button>
       {expanded === group.id && <div className="vandrouka-relationship-content" id={`vandrouka-audit-${group.id}`}>
@@ -107,7 +94,7 @@ export default function AdminAuditGroups({ search }: { search: string }) {
         {!loadingChild && events?.rows.map((event) => {
           const changes = details(event);
           return <div className="vandrouka-audit-event" key={event.id}>
-            <div><strong>{actions[event.action] ?? `Действие: ${event.action}`}</strong><small>{dateTime(event.created_at)} · {sections[event.resource] ?? event.resource} · Запись {event.resource_id || "—"}</small>
+            <div><strong>{auditActionLabel(event.action)}</strong><small>{dateTime(event.created_at)} · {auditSectionLabel(event.resource)} · Запись {event.resource_id || "—"}</small>
               {changes.length > 0 && <ul>{changes.map((line) => <li key={line}>{line}</li>)}</ul>}
               {changes.length === 0 && <p>Операция выполнена; подробности доступны в JSON.</p>}
             </div>

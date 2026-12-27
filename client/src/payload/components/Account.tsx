@@ -3,14 +3,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@payloadcms/ui";
 import { ADMIN_PASSWORD_MIN_LENGTH, ADMIN_PASSWORD_TOO_SHORT, adminPasswordTooShort } from "@/admin/passwordPolicy";
+import { adminRoleLabel } from "@/admin/rolePolicy";
 import { AdminToast, useAdminToast } from "./AdminToast";
-
-const ROLE_LABELS: Record<string, string> = {
-  superadmin: "Суперадминистратор",
-  admin: "Администратор",
-  "content-manager": "Менеджер контента",
-  moderator: "Модератор",
-};
 
 type AdminUserShape = {
   id: string | number;
@@ -45,7 +39,7 @@ export default function Account() {
   }, [admin?.email, admin?.name]);
 
   const roleLabel = useMemo(
-    () => ROLE_LABELS[String(admin?.role ?? "")] ?? "Администратор",
+    () => adminRoleLabel(admin?.role),
     [admin?.role],
   );
 
