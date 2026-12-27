@@ -5,6 +5,7 @@ import type { AuthedRequest } from "../../auth/middleware.js";
 import { lockTrip, queryOne, runInTransaction } from "../../db.js";
 import type { TripRow } from "../../db/types.js";
 import { hub } from "../../ws/hub.js";
+import { clientErrorStatus } from "../../lib/httpErrors.js";
 import { authorizeTrip } from "../access.js";
 import {
   ParticipantTransportError,
@@ -51,7 +52,12 @@ function sendError(res: Response, error: unknown) {
   if (error instanceof ParticipantTransportError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
-  throw error;
+  if (clientErrorStatus(error)) throw error;
+  console.error("[participant-transport] operation failed", error);
+  return res.status(500).json({
+    error: "Participant transport operation failed",
+    code: "PARTICIPANT_TRANSPORT_FAILED",
+  });
 }
 
 participantTransportRouter.get("/", async (req: AuthedRequest, res) => {

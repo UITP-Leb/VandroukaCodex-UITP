@@ -55,6 +55,9 @@ const RAIL_EDGES: RailEdge[] = [
   { from: "polotsk", to: "vitebsk", minutes: 105, distanceKm: 110 },
 ];
 
+/** A rail way longer than this many direct distances is not a way anybody would take. */
+const MAX_RAIL_DETOUR = 2;
+
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
@@ -151,8 +154,9 @@ function estimateTrain(from: Point, to: Point, directKm: number): TransportEstim
   const destinationNode = nearestRailNode(to);
   if (originNode && destinationNode && originNode.distanceKm <= 45 && destinationNode.distanceKm <= 45) {
     const graph = railShortestPath(originNode.node.id, destinationNode.node.id);
-    if (graph && graph.minutes > 0) {
-      const accessKm = originNode.distanceKm + destinationNode.distanceKm;
+    const accessKm = originNode.distanceKm + destinationNode.distanceKm;
+    // Two neighbouring places may belong to different stations: nobody travels through both of them.
+    if (graph && graph.minutes > 0 && graph.distanceKm + accessKm <= directKm * MAX_RAIL_DETOUR) {
       const accessMinutes = (accessKm / 35) * 60 + (accessKm > 3 ? 12 : 0);
       return {
         distanceKm: round1(graph.distanceKm + accessKm),

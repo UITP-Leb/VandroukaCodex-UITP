@@ -118,20 +118,8 @@ const BASE_LEG_MODE_OPTIONS: Omit<RouteLegModeOption, "duration" | "distance" | 
 
 const WALKABLE_LEG_KM = 2;
 
-function distanceKmFromLabel(value?: string): number | null {
-  const raw = value?.trim().toLowerCase();
-  if (!raw || raw === "—" || raw === "-") return null;
-  const normalized = raw.replace(",", ".");
-  const match = normalized.match(/([0-9]+(?:\.[0-9]+)?)\s*(км|km|м|m)\b/u);
-  if (!match) return null;
-  const amount = Number(match[1]);
-  if (!Number.isFinite(amount)) return null;
-  return match[2] === "м" || match[2] === "m" ? amount / 1000 : amount;
-}
-
-export function getLegModeOptions(leg?: RouteLeg): RouteLegModeOption[] {
-  const distanceKm = distanceKmFromLabel(leg?.distance);
-  const includeWalk = leg?.mode === "walk" || (distanceKm != null && distanceKm <= WALKABLE_LEG_KM);
+export function getLegModeOptions(leg: RouteLeg | undefined, directKm: number): RouteLegModeOption[] {
+  const includeWalk = leg?.mode === "walk" || directKm <= WALKABLE_LEG_KM;
   const options = includeWalk
     ? [...BASE_LEG_MODE_OPTIONS, { mode: "walk" as const, labelKey: "tripWorkspace.route.walk" }]
     : BASE_LEG_MODE_OPTIONS;

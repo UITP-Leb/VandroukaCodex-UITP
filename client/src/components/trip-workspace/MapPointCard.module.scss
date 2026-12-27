@@ -2,7 +2,12 @@
 
 .card {
   position: absolute;
-  z-index: 650;
+  // Above the zoom buttons and the panels of the map.
+  z-index: 1010;
+  display: flex;
+  flex-direction: column;
+  // On a map lower than the card the picture gives way first, then the text scrolls.
+  max-height: calc(100% - 26px);
   width: min(280px, calc(100vw - 32px));
   overflow: visible;
   border: 1px solid color-mix(in srgb, var(--c-brand) 20%, var(--c-border));
@@ -29,8 +34,10 @@
 
 .image {
   display: block;
+  flex: 0 1000 auto;
   width: 100%;
   height: 122px;
+  min-height: 0;
   object-fit: cover;
   border-radius: 15px 15px 0 0;
 }
@@ -39,6 +46,8 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
+  min-height: 0;
+  overflow-y: auto;
   padding: 14px 16px 15px;
 }
 

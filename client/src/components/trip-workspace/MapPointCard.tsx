@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import L from "leaflet";
@@ -10,8 +10,11 @@ import type { RouteStop } from "@/types/tripRoute";
 import styles from "./MapPointCard.module.scss";
 
 const EXIT_MS = 260;
+/** Room for the arrow of a card and a gap to the edge of the map. */
+export const MAP_CARD_MARGIN = 26;
 
 interface MapPointCardProps {
+  cardRef: RefObject<HTMLDivElement | null>;
   stop: RouteStop;
   onClose: () => void;
   onMoreInfo?: () => void;
@@ -19,11 +22,11 @@ interface MapPointCardProps {
 
 /** Custom marker-anchored card. It is projected into the Leaflet container,
  * so panning/zooming stays available and the card follows its marker. */
-export function MapPointCard({ stop, onClose, onMoreInfo }: MapPointCardProps) {
+export function MapPointCard({ cardRef, stop, onClose, onMoreInfo }: MapPointCardProps) {
   const map = useMap();
   const { t } = useTranslation();
-  const cardRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
   const [visible, setVisible] = useState(false);
   const [hasImage, setHasImage] = useState(Boolean(stop.image));
   const [position, setPosition] = useState(() =>
@@ -34,11 +37,16 @@ export function MapPointCard({ stop, onClose, onMoreInfo }: MapPointCardProps) {
     setPosition(map.latLngToContainerPoint(stop.coordinates));
   }, [map, stop.coordinates]);
 
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // Stable on purpose: a page that renders while the card fades out must not stop the closing.
   const requestClose = useCallback(() => {
     setVisible(false);
     if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(onClose, EXIT_MS);
-  }, [onClose]);
+    closeTimerRef.current = window.setTimeout(() => onCloseRef.current(), EXIT_MS);
+  }, []);
 
   useEffect(() => {
     setHasImage(Boolean(stop.image));
@@ -70,7 +78,7 @@ export function MapPointCard({ stop, onClose, onMoreInfo }: MapPointCardProps) {
       document.removeEventListener("keydown", onKeyDown);
       if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
     };
-  }, [requestClose]);
+  }, [cardRef, requestClose]);
 
   const container = map.getContainer();
   return createPortal(

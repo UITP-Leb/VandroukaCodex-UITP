@@ -146,8 +146,12 @@ await check("a connection lost during a transaction fails that transaction only"
   const pidOf = async (client: DbClient) => (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
   const terminate = (pid: number) => pool.query("SELECT pg_terminate_backend($1)", [pid]);
   const inUse = () => pool.totalCount - pool.idleCount;
-  // The dropped sockets above may still have their queries running.
-  for (let attempt = 0; attempt < 100 && inUse() > 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  // The dropped sockets above and `terminate` itself may still have a query running.
+  const settled = async () => {
+    for (let attempt = 0; attempt < 100 && inUse() > 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    return inUse();
+  };
+  await settled();
   // Between two statements, with an error of its own.
   await assert.rejects(
     withTransaction(async (client) => {
@@ -168,7 +172,7 @@ await check("a connection lost during a transaction fails that transaction only"
     setTimeout(() => void terminate(pid), 50);
     await client.query("SELECT pg_sleep(5)");
   }), /terminat/);
-  assert.equal(inUse(), 0, "the lost connections left the pool");
+  assert.equal(await settled(), 0, "the lost connections left the pool");
   assert.equal(await withTransaction(async (client) => (await client.query<{ one: number }>("SELECT 1 AS one")).rows[0]!.one), 1);
   await alive();
 });
