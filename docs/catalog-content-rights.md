@@ -8,7 +8,7 @@ The canonical catalog contains stable Belarus POIs and food experiences. Hotels,
 - Lifecycle values are `draft`, `pending`, `published`, `rejected`, and `archived`.
 - Canonical seed IDs are published; unrelated rows are preserved and fail closed as `pending` after migration 035 until moderated.
 - A moderator action is preserved across seed reruns. Approved photo provenance is never reset by the seed.
-- Catalog edits and failed RAG refreshes persist `rag_status = 'pending'`. Only a successful refresh persists `indexed`.
+- Catalog edits and failed RAG refreshes persist `rag_status = 'pending'`. Only a successful refresh persists `indexed`, and only for the places that are in the index afterwards.
 - Public and guest responses never expose internal source references or RAG metadata.
 
 ## Public API
@@ -37,7 +37,7 @@ Stable ordering is category, city, localized Russian/canonical name, then stable
 
 ## Catalog 2.0 taxonomy and official provenance
 
-The compatibility `category` remains one of `culture`, `food`, `nature`, or `entertainment`. Product-facing thematic classification is separate and lives in `theme_tags`. Stable tags include sightseeing, UNESCO World Heritage/Tentative/Intangible, eco/religious/ethno/military-history/gastronomic/active tourism, national park, nature reserve, zakaznik, Ramsar, and biosphere. Raw upstream `source_tags` are never promoted into the public product contract.
+The compatibility `category` remains one of `culture`, `food`, `nature`, or `entertainment`; an importer writes it through `normalizeCatalogCategory` and keeps the detailed value in `source_category`. Product-facing thematic classification is separate and lives in `theme_tags`. Stable tags include sightseeing, UNESCO World Heritage/Tentative/Intangible, eco/religious/ethno/military-history/gastronomic/active tourism, national park, nature reserve, zakaznik, Ramsar, and biosphere. Raw upstream `source_tags` are never promoted into the public product contract.
 
 `aliases`, `unesco_status`, and `protected_area_tags` support canonical deduplication and precise thematic filtering. UNESCO World Heritage, Tentative List, and Intangible Heritage are not interchangeable. Struve Arc map points are separate canonical place candidates rather than one invented map coordinate. Intangible heritage may be attached only to a genuine physical anchor; no synthetic coordinates are created for an abstract tradition.
 
@@ -64,7 +64,7 @@ Photo candidate discovery is non-publishing. The provider rules are:
 - Openverse: discovery only until an administrator opens the original source and explicitly confirms the license/attribution. Openverse metadata alone is not sufficient verification.
 - Unsplash: API results are reference-only in this stored-media workflow. Automatic approval/copying is blocked because the API requires hotlinking and download tracking.
 
-Approving a new candidate archives the current stored WebP and rights metadata first. `Откатить фото` restores the latest archived photo. Candidate URLs themselves are never used as public card images; public cards continue to render only the normalized stored WebP endpoint.
+Approving a new candidate and uploading a file in the editor archive the current stored WebP and rights metadata first. `POST /api/admin/content/catalog/:id/photo-rollback` restores the latest archived photo. The admin panel has no buttons for the rollback and for candidates; the routes are called directly by an administrator with a content role. Candidate URLs themselves are never used as public card images; public cards continue to render only the normalized stored WebP endpoint.
 
 ## RAG boundary
 
