@@ -764,10 +764,9 @@ function PersonalSessionPageView({
     setDeleteConfirmOpen(true);
   }
 
+  // The dialog waits for the answer: closed earlier, it could not tell about a failure.
   function closeDeleteConfirm() {
-    setDeleteConfirmOpen(false);
-    setDeleteConfirmTrip(null);
-    setDeleteAcknowledged(false);
+    if (!deleting) setDeleteConfirmOpen(false);
   }
 
   async function handleDeleteConfirm() {
@@ -776,7 +775,7 @@ function PersonalSessionPageView({
     setDeleteFailed(false);
     try {
       await deleteTrip(deleteConfirmTrip.id);
-      closeDeleteConfirm();
+      setDeleteConfirmOpen(false);
     } catch {
       setDeleteFailed(true);
     } finally {
@@ -787,7 +786,7 @@ function PersonalSessionPageView({
   useAccessibleOverlay({
     open: deleteConfirmOpen,
     containerRef: deleteDialogRef,
-    onClose: () => setDeleteConfirmOpen(false),
+    onClose: closeDeleteConfirm,
   });
 
   function switchView(next: View) {
@@ -930,7 +929,7 @@ function PersonalSessionPageView({
               </label>
               {deleteFailed && <small className={styles.formError} role="alert">{t("tripWorkspace.settings.deleteTripError")}</small>}
               <div className={styles.deleteConfirmActions}>
-                <button type="button" className={styles.deleteCancelBtn} onClick={closeDeleteConfirm}>{t("personal.trips.cancel")}</button>
+                <button type="button" className={styles.deleteCancelBtn} disabled={deleting} onClick={closeDeleteConfirm}>{t("personal.trips.cancel")}</button>
                 <button type="button" className={styles.deleteBtn} disabled={!deleteAcknowledged || deleting} onClick={handleDeleteConfirm}>{t("personal.trips.deleteConfirmBtn")}</button>
               </div>
             </div>
