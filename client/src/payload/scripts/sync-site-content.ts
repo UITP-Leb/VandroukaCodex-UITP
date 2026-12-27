@@ -6,7 +6,12 @@ import ru from "../../i18n/locales/ru/translation.json";
 import be from "../../i18n/locales/be/translation.json";
 import en from "../../i18n/locales/en/translation.json";
 import zh from "../../i18n/locales/zh/translation.json";
-import { isCmsEditableSiteTextKey, isOutdatedBundledCopy } from "../lib/siteTextPolicy";
+import {
+  BUNDLED_TEXT_DESCRIPTION,
+  isCmsEditableSiteTextKey,
+  isOutdatedBundledCopy,
+  isRetiredBundledCopy,
+} from "../lib/siteTextPolicy";
 import { openContentSeedLog } from "../lib/contentSeedLog";
 
 const envLocalPath = path.resolve(process.cwd(), ".env.local");
@@ -184,7 +189,8 @@ async function run() {
     en: flatten(en),
     zh: flatten(zh),
   };
-  const allKeys = Array.from(new Set(Object.values(flattened).flatMap((locale) => Object.keys(locale))))
+  const bundledKeys = new Set(Object.values(flattened).flatMap((locale) => Object.keys(locale)));
+  const allKeys = Array.from(bundledKeys)
     .filter(isCmsEditableSiteTextKey)
     .sort();
 
@@ -214,7 +220,7 @@ async function run() {
           status: "published",
           key,
           area: areaForKey(key),
-          description: "Синхронизировано из встроенных переводов BELTRIP.",
+          description: BUNDLED_TEXT_DESCRIPTION,
           ...values,
         },
       });
@@ -231,6 +237,13 @@ async function run() {
     if ((createdTexts + updatedTexts) % 250 === 0 && createdTexts + updatedTexts > 0) {
       console.log(`[cms] texts processed: ${createdTexts + updatedTexts}`);
     }
+  }
+
+  let removedTexts = 0;
+  for (const doc of existingTexts.docs) {
+    if (!isRetiredBundledCopy(doc as any, bundledKeys)) continue;
+    await payload.delete({ collection: "site-texts", id: doc.id, overrideAccess: true });
+    removedTexts += 1;
   }
 
   const settings = await payload.find({
@@ -384,7 +397,7 @@ async function run() {
   }
 
   console.log(
-    `[cms] done: texts created=${createdTexts}, texts updated=${updatedTexts}, links created=${createdLinks}, settings=${settings.docs.length ? "kept" : "created"}, media created=${createdMedia}, media updated=${updatedMedia}, page drafts created=${createdPages}`,
+    `[cms] done: texts created=${createdTexts}, texts updated=${updatedTexts}, texts removed=${removedTexts}, links created=${createdLinks}, settings=${settings.docs.length ? "kept" : "created"}, media created=${createdMedia}, media updated=${updatedMedia}, page drafts created=${createdPages}`,
   );
   console.log(
     legacyBlog.available

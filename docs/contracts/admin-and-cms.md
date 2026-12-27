@@ -10,7 +10,7 @@ Payload owns administrator accounts and site content in schema `cms`: `site_sett
 
 CMS contracts:
 
-- Site text overrides are localized RU/BE/EN/ZH and fall back to bundled i18n when a CMS value is absent/draft. `admin:sync-site-content` is idempotent and must not overwrite editor changes unless explicitly run with its overwrite option. A text without an editor (`updated_by` is empty) is a copy of the bundled text and follows it on every release.
+- Site text overrides are localized RU/BE/EN/ZH and fall back to bundled i18n when a CMS value is absent/draft. `admin:sync-site-content` is idempotent and must not overwrite editor changes unless explicitly run with its overwrite option. A text without an editor (`updated_by` is empty) is a copy of the bundled text and follows it on every release: a changed text is refreshed and the copy of a text that the release no longer has is removed.
 - Default links, pages, media and imported legacy posts are offered once. `cms.content_seed_log` remembers the offered keys, so a record that an editor deleted or renamed is not created again by the next release.
 - News of the dashboard (`/news`) come from `GET /api/news`: the publication state, order, title, summary, tag and image of the news admin apply. The bundled articles give the text blocks and translations of untouched fields and replace the list only when the server does not answer. The worker adds bundled articles that are missing and changes no stored one.
 - The public journal shows CMS posts first and keeps every bundled article whose id no CMS post uses. A CMS post is never covered by the bundled translation of an article with the same id.
