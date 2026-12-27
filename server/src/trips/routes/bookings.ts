@@ -66,6 +66,8 @@ bookingsRouter.get("/", async (req: AuthedRequest, res) => {
 });
 
 const bookingCreateSchema = z.object({
+  /** Chosen by the client, so that a repeated request records one booking. */
+  id: z.string().uuid().optional(),
   type: z.enum(["ticket", "hotel", "transfer", "activity", "food", "other"]),
   category: z.string(),
   title: z.string().min(1).max(MAX_TITLE_LENGTH),
@@ -146,7 +148,7 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
   const parsed = bookingCreateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
 
-  const id = uuid();
+  const id = parsed.data.id ?? uuid();
   const status = parsed.data.status ?? "pending";
   const paidBy = parsed.data.paid_by ?? parsed.data.paidBy ?? req.user!.sub;
   const splitWith = parsed.data.split_with ?? parsed.data.splitWith ?? [];
@@ -163,6 +165,7 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
          id, trip_id, type, category, title, description, amount, currency,
          paid_by, split_with, status, details_json, transport_mode, offer_id
        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)
+       ON CONFLICT (id) DO NOTHING
        RETURNING *`,
       [
         id,
@@ -181,7 +184,12 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
         parsed.data.offer_id ?? null,
       ]
     );
-    const row = inserted.rows[0]!;
+    const row = inserted.rows[0];
+    if (!row) {
+      const recorded = await client.query<BookingRow>("SELECT * FROM trip_bookings WHERE id = $1 AND trip_id = $2", [id, tripId]);
+      if (!recorded.rows[0]) return { ok: false, status: 409, error: "Booking id is taken", code: "BOOKING_ID_TAKEN" };
+      return { ok: true, row: recorded.rows[0], affectsPlan: false };
+    }
     if (status === "confirmed") await syncConfirmedBookingToBudget(tripId, row);
     return { ok: true, row, affectsPlan: status === "confirmed" };
   });

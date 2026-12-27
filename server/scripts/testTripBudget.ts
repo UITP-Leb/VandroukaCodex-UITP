@@ -325,6 +325,17 @@ try {
     assert.equal((await budgetOf(owner, trip)).total_spent, 40);
   });
 
+  await check("a repeated request records one payment", async () => {
+    const trip = await newTrip();
+    const payment = { id: randomUUID(), type: "hotel", category: "accommodation", title: "Room", amount: 50, currency: "BYN", status: "confirmed" };
+    const replies = await Promise.all([1, 2, 3].map(() => call(owner, "POST", `/${trip}/bookings`, payment)));
+    assert.deepEqual(replies.map((reply) => [reply.status, reply.body.id]), replies.map(() => [201, payment.id]));
+    assert.equal((await budgetOf(owner, trip)).total_spent, 50);
+    // An id of another trip is not an answer about its booking.
+    const foreign = await call(owner, "POST", `/${await newTrip()}/bookings`, payment);
+    assert.deepEqual([foreign.status, foreign.body.code], [409, "BOOKING_ID_TAKEN"]);
+  });
+
   await check("a booking is deleted by its payer or by the organizer", async () => {
     const trip = await newTrip();
     const book = async (user: string) =>
