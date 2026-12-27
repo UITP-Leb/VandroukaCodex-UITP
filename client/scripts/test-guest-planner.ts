@@ -5,6 +5,7 @@ import {
   parseGuestImportDraft,
   parsePlannerSession,
 } from "../src/lib/guestPlanner.js";
+import { citiesMatchingTranslation, regionsMatchingTranslation } from "../src/lib/catalogLocalization.js";
 import { safePostAuthRedirect } from "../src/lib/postAuthRedirect.js";
 import { estimateAlesyaTripBudget } from "../src/lib/alesyaBudgetGuard.js";
 import { DEFAULT_TRIP_CREATION_STATE } from "../src/types/tripCreationState.js";
@@ -36,6 +37,11 @@ const stored = (places: unknown) => JSON.stringify({ version: 1, expiresAt: now 
 assert.deepEqual(parsePlannerSession(session, now)?.places, []);
 assert.deepEqual(parsePlannerSession(stored([chosen, null, { id: "broken", names: {}, isFree: true }]), now)?.places, [chosen]);
 assert.deepEqual(parsePlannerSession(stored("broken"), now)?.places, []);
+
+// The search sends the Russian names of what the visitor calls Brest or Brest Region.
+assert.ok(citiesMatchingTranslation("brest", "en").includes("Брест"));
+assert.deepEqual(regionsMatchingTranslation("Brest Region", "en"), ["Брестская область"]);
+assert.deepEqual(regionsMatchingTranslation("Брестская", "ru"), []);
 
 assert.deepEqual(guestRouteDuration(7_180), { hours: 2, minutes: 0 });
 assert.deepEqual(guestRouteDuration(3_569), { hours: 0, minutes: 59 });

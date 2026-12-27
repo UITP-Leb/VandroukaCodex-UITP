@@ -177,7 +177,7 @@ const PLURAL_FORMS = ["one", "few", "many", "other"];
 const isWritten = (key) => baseKeySet.has(key) || baseKeys.some((item) => item.startsWith(`${key}.`));
 const SECTIONS = new Set(Object.keys(parsed.get(BASE_LANGUAGE)));
 // Literals that look like keys of a section and are none: names of CMS pictures.
-const OTHER_NAMES = new Set(["auth.hero.background"]);
+const OTHER_NAMES = new Set(["auth.hero.background", "payment.webpay-logo"]);
 // Keys built from parts start with one of these inside a part of the dictionary that the caller has chosen.
 const RELATIVE_PREFIXES = ["transportModes."];
 
@@ -196,7 +196,7 @@ function checkUsedKeys(file) {
   const visit = (node) => {
     ts.forEachChild(node, visit);
     // Keys reach t() through page titles, tables and properties too.
-    if (!isCms && ts.isStringLiteralLike(node) && /^\w+(\.\w+)+$/.test(node.text) && !OTHER_NAMES.has(node.text)
+    if (!isCms && ts.isStringLiteralLike(node) && /^\w+(\.[\w-]+)+$/.test(node.text) && !OTHER_NAMES.has(node.text)
       && SECTIONS.has(node.text.split(".")[0]) && !isWritten(node.text) && !isWritten(`${node.text}_other`)) {
       report(node, `no text for "${node.text}"`);
     }
@@ -209,7 +209,7 @@ function checkUsedKeys(file) {
     const names = given.map((property) => ts.isSpreadAssignment(property) ? "..." : property.name.getText());
     for (const key of node.arguments[0] ? literals(node.arguments[0]) : []) {
       // Keys without a section belong to a part of the dictionary that the caller has chosen.
-      if (!/^\w+(\.\w+)+$/.test(key)) continue;
+      if (!/^\w+(\.[\w-]+)+$/.test(key)) continue;
       const hasForms = names.includes("count") && PLURAL_FORMS.every((form) => baseKeySet.has(`${key}_${form}`));
       if (!hasForms && !isWritten(key)) {
         report(node, `no text for "${key}"`);

@@ -72,9 +72,10 @@ export async function tooWide(page) {
       if (extra <= 2 || block.clientWidth < 160 || block.matches("input, select, textarea") || block.closest(sideways)) continue;
       const style = getComputedStyle(block);
       if (style.overflowX === "visible" || style.textOverflow === "ellipsis" || !block.checkVisibility({ visibilityProperty: true })) continue;
-      // A frame may crop its picture.
+      // A frame may crop its picture, but not a card that holds one.
       const { right } = block.getBoundingClientRect();
-      if ([...block.querySelectorAll("img, video")].some((picture) => picture.getBoundingClientRect().right - right >= extra - 2)) continue;
+      const outside = [...block.querySelectorAll("*")].filter((part) => part.getBoundingClientRect().right - right > 2);
+      if (outside.length > 0 && outside.every((part) => part.matches("img, video, picture"))) continue;
       found.push(`${block.tagName.toLowerCase()}.${String(block.className).split(" ").slice(0, 3).join(".")} +${extra}px`);
     }
     return found;

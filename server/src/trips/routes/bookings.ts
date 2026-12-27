@@ -10,6 +10,7 @@ import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
 import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
+import { budgetCurrencySchema, exceedsBudgetCap } from "../budgetCurrency.js";
 import {
   removeBookingBudgetExpense,
   syncConfirmedBookingToBudget,
@@ -72,8 +73,8 @@ const bookingCreateSchema = z.object({
   category: z.string(),
   title: z.string().min(1).max(MAX_TITLE_LENGTH),
   description: z.string().max(MAX_TEXT_LENGTH).optional(),
-  amount: z.number().finite().min(0).max(1_000_000),
-  currency: z.string().optional(),
+  amount: z.number().finite().min(0),
+  currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
   paidBy: z.string().optional(),
   split_with: z.array(z.string()).optional(),
@@ -109,6 +110,9 @@ async function validateBookingParticipants(
   }
   return null;
 }
+
+/** A confirmed payment becomes an expense of the budget, so it has the same limit. */
+const OVER_CAP = { status: 400, code: "BUDGET_CAP_EXCEEDED", error: "Amount exceeds 1,000,000 BYN equivalent" };
 
 type BookingChange =
   | { ok: true; row: BookingRow; affectsPlan: boolean }
@@ -152,8 +156,12 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
   const status = parsed.data.status ?? "pending";
   const paidBy = parsed.data.paid_by ?? parsed.data.paidBy ?? req.user!.sub;
   const splitWith = parsed.data.split_with ?? parsed.data.splitWith ?? [];
+  const currency = parsed.data.currency ?? access.trip.currency ?? "BYN";
   if (status === "confirmed" && parsed.data.amount <= 0) {
     return res.status(400).json({ error: "Confirmed booking requires a positive amount", code: "BOOKING_AMOUNT_INVALID" });
+  }
+  if (exceedsBudgetCap(parsed.data.amount, currency)) {
+    return res.status(OVER_CAP.status).json({ error: OVER_CAP.error, code: OVER_CAP.code });
   }
 
   const result = await changeTripBookings(tripId, async (client): Promise<BookingChange> => {
@@ -175,7 +183,7 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
         parsed.data.title,
         parsed.data.description ?? null,
         parsed.data.amount,
-        parsed.data.currency ?? access.trip.currency ?? "BYN",
+        currency,
         paidBy,
         splitWith,
         status,
@@ -204,8 +212,8 @@ const bookingPatchSchema = z.object({
   category: z.string().optional(),
   title: z.string().min(1).max(MAX_TITLE_LENGTH).optional(),
   description: z.string().max(MAX_TEXT_LENGTH).optional(),
-  amount: z.number().finite().min(0).max(1_000_000).optional(),
-  currency: z.string().optional(),
+  amount: z.number().finite().min(0).optional(),
+  currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
   paidBy: z.string().optional(),
   split_with: z.array(z.string()).optional(),
@@ -231,11 +239,20 @@ bookingsRouter.patch("/:bookingId", async (req: AuthedRequest, res) => {
     );
     const booking = found.rows[0];
     if (!booking) return { ok: false, status: 404, error: "Booking not found" };
+    if (access.role === "member" && booking.paid_by !== req.user!.sub) {
+      return { ok: false, status: 403, error: "Only the payer or the organizer can change a booking", code: "BOOKING_PAYER_FORBIDDEN" };
+    }
 
     const oldStatus = booking.status;
     const newStatus = patch.status ?? oldStatus;
     if (newStatus === "confirmed" && (patch.amount ?? Number(booking.amount)) <= 0) {
       return { ok: false, status: 400, error: "Confirmed booking requires a positive amount", code: "BOOKING_AMOUNT_INVALID" };
+    }
+    if (
+      (patch.amount !== undefined || patch.currency !== undefined) &&
+      exceedsBudgetCap(patch.amount ?? Number(booking.amount), patch.currency ?? booking.currency)
+    ) {
+      return { ok: false, ...OVER_CAP };
     }
     const paidBy = patch.paid_by ?? patch.paidBy;
     const splitWith = patch.split_with ?? patch.splitWith;

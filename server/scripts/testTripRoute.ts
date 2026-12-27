@@ -215,6 +215,14 @@ try {
       const current = await route(tripId);
       assert.equal(current.stops.length, 5);
       assert.equal((await call(owner, "PUT", `/trips/${tripId}/route`, current)).status, 200);
+
+      const replace = (names: string[]) =>
+        call(owner, "PUT", `/trips/${tripId}/locations/selections`, { location_ids: names.map(place), source: "onboarding" });
+      const longer = await replace(["minsk", "mir"]);
+      assert.deepEqual([longer.status, longer.body.code], [402, "ROUTE_POINT_LIMIT"]);
+      assert.deepEqual((await chosen(tripId)).map((item) => item.name), ["minsk"]);
+      assert.equal((await replace(["mir"])).status, 200);
+      assert.deepEqual((await route(tripId)).stops.map((stop: any) => stop.name).sort(), ["Own 1", "Own 2", "Own 3", "Own 4", "mir"]);
     } finally {
       await setPaid(true);
     }

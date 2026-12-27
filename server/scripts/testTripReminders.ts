@@ -22,6 +22,9 @@ process.env.SMTP_HOST = "smtp.example.test";
 process.env.SMTP_AUTH_REQUIRED = "false";
 process.env.SMTP_RETRY_DELAY_MS = "0";
 process.env.EMAIL_FROM = "qa@example.test";
+// Without its own setting the letter uses the address of the site, like every other letter.
+delete process.env.PUBLIC_APP_URL;
+process.env.FRONTEND_URL = "https://trips.example.test/";
 for (const name of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"]) delete process.env[name];
 Object.assign(nodemailer, {
   createTransport: () => ({
@@ -163,7 +166,7 @@ async function main() {
     await expectTotals("16T12:00", "0,0,0", "a letter leaves once");
     assert(mailbox.letters.length === 1 && mailbox.letters[0]!.to === email, "one letter for the day before");
     assert(!mailbox.letters[0]!.text.includes("Через 24 часа"), "a late letter does not say how much time is left");
-    assert(mailbox.letters[0]!.text.includes("Reminder Test Event") && mailbox.letters[0]!.text.includes("/ru/dashboard/trip/"), "late letter text");
+    assert(mailbox.letters[0]!.text.includes("Reminder Test Event") && mailbox.letters[0]!.text.includes(`https://trips.example.test/ru/dashboard/trip/${tripId}/calendar`), "late letter text");
 
     // A letter that is still waiting is not sent for an event that moved or for a person who said no.
     mailbox.accepts = async () => false;

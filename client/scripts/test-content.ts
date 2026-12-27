@@ -124,6 +124,9 @@ await test("an article is shown in the language it is written in", () => {
     { type: "paragraph", text: "Возьмите:" },
     { type: "list", items: ["воду", "карту"] },
   ]);
+  assert.deepEqual(postToArticle({ ...post, content: "- воду,\nлучше две бутылки\n- карту\nВсё это есть в городе" }, "Маршруты").content, [
+    { type: "list", items: ["воду, лучше две бутылки", "карту Всё это есть в городе"] },
+  ], "a line without a dash is not lost");
 });
 await test("a submitted article is refused when it is longer than the moderators receive", () => {
   const texts = { title: "Т".repeat(120), excerpt: "О".repeat(240), content: ` ${"Т".repeat(12000)} ` };

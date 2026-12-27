@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { emitTripSync } from "@/lib/tripSyncBus";
 import { PageTransition } from "@/components/PageTransition";
@@ -23,6 +23,9 @@ import { useAuthStore } from "@/store/authStore";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { getFeatureAccess } from "@/types/subscription";
 
+/** The pause before a lost redirect is asked for again. */
+const REDIRECT_REPEAT_MS = 1500;
+
 export function TripWorkspaceLayoutClient({
   tripId,
   children,
@@ -34,6 +37,7 @@ export function TripWorkspaceLayoutClient({
   const { isGuest, isAuthenticated, isHydrated } = useAuthStore();
 
   const router = useRouter();
+  const pathname = usePathname();
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
   const hasTrip = Boolean(trip);
   const [unavailable, setUnavailable] = useState<"missing" | "failed" | null>(null);
@@ -75,6 +79,16 @@ export function TripWorkspaceLayoutClient({
   // The chat is the first section and belongs to the paid plan. Without it a person who enters the
   // trip starts on the route; the chat tab still explains the plan.
   const isEnteringRef = useRef(true);
+  const redirectRepeatRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    // The repeat is for a person who only waits: a click may already have asked for another page.
+    const cancelRepeat = () => window.clearTimeout(redirectRepeatRef.current);
+    window.addEventListener("click", cancelRepeat, true);
+    return () => {
+      window.removeEventListener("click", cancelRepeat, true);
+      cancelRepeat();
+    };
+  }, [pathname]);
   useEffect(() => {
     if (!hasTrip || !isEnteringRef.current || !isHydrated || isGuest || !isAuthenticated) return;
     isEnteringRef.current = false;
@@ -86,7 +100,10 @@ export function TripWorkspaceLayoutClient({
     void useSubscriptionStore.getState().loadTripAccess(tripId).then((access) => {
       if (getFeatureAccess(access.tier).canAccessGroupChat || !opensChat()) return;
       const locale = getLocaleFromPath(window.location.pathname) ?? DEFAULT_LOCALE;
-      router.replace(withLocale(tripSectionHref(tripId, "route"), locale));
+      const openRoute = () => router.replace(withLocale(tripSectionHref(tripId, "route"), locale));
+      openRoute();
+      // Next.js sometimes drops a redirect that meets its own prefetch of the page, and the payment screen would stay.
+      redirectRepeatRef.current = window.setTimeout(openRoute, REDIRECT_REPEAT_MS);
     }).catch(() => undefined);
   }, [hasTrip, isAuthenticated, isGuest, isHydrated, router, tripId]);
 

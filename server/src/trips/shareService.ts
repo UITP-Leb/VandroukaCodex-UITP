@@ -108,7 +108,8 @@ export async function loadReadonlyTripShare(rawToken: string) {
       `SELECT id, day, time, name, description, lat, lng, stop_type, city, region,
               estimated_duration_minutes, position
        FROM route_stops
-       WHERE trip_id = $1
+       -- Placeholders of older routes are hidden here as on the route page itself.
+       WHERE trip_id = $1 AND stop_type <> 'free-day' AND requires_user_choice = false
        ORDER BY position ASC, day ASC, time ASC`,
       [link.trip_id]
     ),
@@ -142,6 +143,8 @@ export async function loadReadonlyTripShare(rawToken: string) {
     ),
   ]);
 
+  const shown = new Set(stops.map((stop) => stop.id));
+
   await query(
     `UPDATE trip_readonly_share_links SET last_accessed_at = now() WHERE id = $1`,
     [link.id]
@@ -171,7 +174,7 @@ export async function loadReadonlyTripShare(rawToken: string) {
         region: stop.region,
         estimatedDurationMinutes: stop.estimated_duration_minutes,
       })),
-      legs: legs.map((leg) => ({
+      legs: legs.filter((leg) => shown.has(leg.from_stop_id) && shown.has(leg.to_stop_id)).map((leg) => ({
         fromStopId: leg.from_stop_id,
         toStopId: leg.to_stop_id,
         mode: leg.mode,
