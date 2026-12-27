@@ -176,6 +176,29 @@ test("unread messages are shown outside the chat", async ({ page }) => {
   await expect(badge).toHaveCount(0);
 });
 
+test("a notification mark that did not reach the server goes out with the next one", async ({ page }) => {
+  const saved = async () => (await api(people.organizer, "GET", "/notifications/state")).deletedIds;
+  await api(people.organizer, "PATCH", `/trips/${tripId}`, { route: { destination: "Минск", points: [], totalDuration: "", description: "" } });
+  await api(people.organizer, "POST", `/trips/${tripId}/invite-link`, {});
+  await enter(page, people.organizer, "/ru/dashboard/trips");
+  let isDown = true;
+  await page.route("**/notifications/state", (route) =>
+    isDown && route.request().method() === "PUT" ? route.fulfill({ status: 503, json: { error: "unavailable" } }) : route.continue());
+  await page.getByRole("button", { name: /Уведомления/ }).first().click({ timeout: 30_000 });
+  const panel = page.getByRole("dialog", { name: "Уведомления" });
+  const removeNotice = async (text) => {
+    const notice = panel.locator('[class*="item__"]').filter({ hasText: text }).first();
+    const answered = page.waitForResponse((response) => response.url().endsWith("/notifications/state") && response.request().method() === "PUT");
+    await notice.getByRole("button", { name: /Удалить/ }).click();
+    await answered;
+  };
+  await removeNotice("По ссылке в поездку «QA members»");
+  expect((await saved()).some((id) => id.includes(tripId))).toBe(false);
+  isDown = false;
+  await removeNotice("Минск");
+  await expect.poll(async () => (await saved()).filter((id) => id.includes(tripId)).length).toBe(2);
+});
+
 test("a shared route that did not load can be asked for again", async ({ page }) => {
   const { url } = await api(people.organizer, "POST", `/trips/${tripId}/share-link`, {});
   const path = new URL(url).pathname;
