@@ -22,6 +22,7 @@ import { cached, cacheTtlMs } from "../../lib/asyncTtlCache.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import {
   catalogPhotoPublicPath,
+  catalogPhotoVersion,
   getStoredCatalogPhoto,
 } from "../../catalog/photos.js";
 import {
@@ -129,6 +130,7 @@ type CatalogRow = {
   photo_source_page_url: string | null;
   photo_verified_at: Date | string | null;
   photo_is_approved: boolean | null;
+  photo_content_hash: string | null;
   has_stored_photo?: boolean;
   total_count?: string;
 };
@@ -216,7 +218,7 @@ function mapCatalogRow(r: CatalogRow) {
       source: r.duration_source,
       verifiedAt: r.duration_verified_at,
     } : null,
-    image: photoPublishable ? catalogPhotoPublicPath(r.id) : staticInternalImage,
+    image: photoPublishable ? catalogPhotoPublicPath(r.id, r.photo_content_hash) : staticInternalImage,
     hasStoredPhoto: photoPublishable,
     photo: photoPublishable ? {
       attribution: r.photo_attribution,
@@ -289,7 +291,7 @@ const PUBLIC_COLUMNS = `lc.id, lc.name_key, lc.name, lc.description_key, lc.desc
   lcp.attribution AS photo_attribution, lcp.license_code AS photo_license_code,
   lcp.license_url AS photo_license_url, lcp.source_page_url AS photo_source_page_url,
   lcp.verified_at AS photo_verified_at, lcp.is_approved AS photo_is_approved,
-  (lcp.catalog_id IS NOT NULL) AS has_stored_photo`;
+  lcp.content_hash AS photo_content_hash, (lcp.catalog_id IS NOT NULL) AS has_stored_photo`;
 
 const routeCoordinateSchema = z.tuple([z.number(), z.number()]);
 const routeSuggestionCorridorSchema = z.object({
@@ -773,14 +775,16 @@ catalogRouter.get("/:catalogId/photo.webp", optionalAuth, async (req, res) => {
   const photo = await getStoredCatalogPhoto(catalogId);
   if (!photo) return res.status(404).end();
 
+  // Only the address of this very file may be kept for good; any other one is checked again soon.
+  const immutable = req.query.v === catalogPhotoVersion(photo.content_hash);
   const etag = `"${photo.content_hash}"`;
+  res.setHeader("Cache-Control", immutable ? "public, max-age=31536000, immutable" : "public, max-age=300, must-revalidate");
+  res.setHeader("ETag", etag);
   if (req.headers["if-none-match"] === etag) {
     return res.status(304).end();
   }
 
   res.setHeader("Content-Type", "image/webp");
-  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-  res.setHeader("ETag", etag);
   res.setHeader("Content-Length", String(photo.byte_size));
   res.send(photo.webp);
 });

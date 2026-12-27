@@ -47,6 +47,7 @@ type CatalogRow = {
   photo_source_page_url: string | null;
   photo_verified_at: Date | string | null;
   photo_is_approved: boolean | null;
+  photo_content_hash: string | null;
   total_count?: string;
 };
 
@@ -173,7 +174,7 @@ function mapCatalogRow(row: CatalogRow, locale: GuestPlannerInput["locale"] = "r
     entryFee: Number.isFinite(entryFee) ? entryFee : null,
     priceDetails: plainText(row.price_details, 500) || null,
     isFree: entryFee === 0,
-    image: photoPublishable ? catalogPhotoPublicPath(row.id) : null,
+    image: photoPublishable ? catalogPhotoPublicPath(row.id, row.photo_content_hash) : null,
   };
 }
 
@@ -251,7 +252,7 @@ export async function listGuestPlannerCatalog(options: {
             lc.city, lc.region, lc.entry_fee, lc.price_details, lc.entry_fee_source_url, lc.entry_fee_source_reference,
             (lcp.catalog_id IS NOT NULL) AS photo_stored, lcp.attribution AS photo_attribution,
             lcp.license_code AS photo_license_code, lcp.source_page_url AS photo_source_page_url,
-            lcp.verified_at AS photo_verified_at, lcp.is_approved AS photo_is_approved,
+            lcp.verified_at AS photo_verified_at, lcp.is_approved AS photo_is_approved, lcp.content_hash AS photo_content_hash,
             COUNT(*) OVER()::text AS total_count
      FROM location_catalog lc
      LEFT JOIN location_catalog_photos lcp ON lcp.catalog_id = lc.id
@@ -280,7 +281,7 @@ export async function loadGuestPlannerPlaces(input: GuestPlannerInput): Promise<
             lc.city, lc.region, lc.entry_fee, lc.price_details, lc.entry_fee_source_url, lc.entry_fee_source_reference,
             (lcp.catalog_id IS NOT NULL) AS photo_stored, lcp.attribution AS photo_attribution,
             lcp.license_code AS photo_license_code, lcp.source_page_url AS photo_source_page_url,
-            lcp.verified_at AS photo_verified_at, lcp.is_approved AS photo_is_approved
+            lcp.verified_at AS photo_verified_at, lcp.is_approved AS photo_is_approved, lcp.content_hash AS photo_content_hash
      FROM location_catalog lc
      LEFT JOIN location_catalog_photos lcp ON lcp.catalog_id = lc.id
      WHERE lc.is_active = true AND lc.content_status = 'published' AND ${PUBLIC_TOURIST_CANONICAL_SQL} AND lc.id = ANY($1::text[])

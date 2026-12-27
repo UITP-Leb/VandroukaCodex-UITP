@@ -10,7 +10,8 @@
   height: 100%;
   min-height: 0;
 
-  @media (max-width: 1024px) {
+  // Beside the menu and the list of groups a third column would leave no room for the chat.
+  @media (max-width: 1279px) {
     display: none;
   }
 }
@@ -30,7 +31,7 @@
   z-index: 1100;
   animation: sheet-up 240ms $ease-out both;
 
-  @media (min-width: 1025px) {
+  @media (min-width: 1280px) {
     display: none;
   }
 }
@@ -592,7 +593,7 @@
   background: var(--c-overlay);
   z-index: 1099;
 
-  @media (min-width: 1025px) {
+  @media (min-width: 1280px) {
     display: none;
   }
 }

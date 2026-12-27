@@ -3,6 +3,8 @@ import { writePayloadAudit } from "../audit";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent, canModerateContent } from "./contentAccess";
 import { validateCmsPublicAssetUrl } from "@/lib/cmsUrl";
+import { articleReadingTime } from "@/lib/blogPostRows";
+import { contentSlug } from "@/lib/contentSlug";
 import { validateJsonObjectField } from "../lib/jsonObjectField";
 
 export const BlogPosts: CollectionConfig = {
@@ -32,23 +34,11 @@ export const BlogPosts: CollectionConfig = {
         const title = String(merged.title ?? "");
         const slug =
           String(merged.slug ?? "").trim() ||
-          title
-            .toLowerCase()
-            .replace(/ё/g, "е")
-            .replace(/[^a-zа-я0-9]+/gi, "-")
-            .replace(/^-+|-+$/g, "")
-            .slice(0, 80) ||
+          contentSlug(title) ||
           `post-${Date.now()}`;
 
         const content = String(merged.content ?? "");
-        const words = content.trim().split(/\s+/).filter(Boolean).length;
-        const contentChanged = Object.prototype.hasOwnProperty.call(data, "content");
-        const readingTimeProvided = Object.prototype.hasOwnProperty.call(data, "reading_time");
-        const readingTime = readingTimeProvided
-          ? data.reading_time
-          : contentChanged
-            ? Math.max(2, Math.ceil(words / 180))
-            : merged.reading_time || Math.max(2, Math.ceil(words / 180));
+        const readingTime = articleReadingTime(merged.reading_time, content, originalDoc);
         const status = String(merged.status ?? "pending");
         const excerpt = String(merged.excerpt ?? "").trim();
         const coverImage = String(merged.cover_image ?? "").trim();

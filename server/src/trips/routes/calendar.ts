@@ -65,10 +65,10 @@ calendarRouter.get("/", async (req: AuthedRequest, res) => {
     image: string | null;
     stop_type: string;
     requires_user_choice: boolean;
-    has_stored_photo: boolean;
+    photo_hash: string | null;
   }>(
     `SELECT rs.id AS stop_id, rs.place_id, rs.image, rs.stop_type, rs.requires_user_choice,
-            (lcp.catalog_id IS NOT NULL) AS has_stored_photo
+            lcp.content_hash AS photo_hash
      FROM route_stops rs
      LEFT JOIN location_catalog_photos lcp ON lcp.catalog_id = rs.place_id
      WHERE rs.trip_id = $1`,
@@ -77,7 +77,7 @@ calendarRouter.get("/", async (req: AuthedRequest, res) => {
   const routeStopImageByEventId = new Map(
     routeStopPhotos.map((stop) => [
       `cal-stop-${tripId}-${stop.stop_id}`,
-      (stop.place_id && stop.has_stored_photo ? catalogPhotoPublicPath(stop.place_id) : null) ||
+      (stop.place_id && stop.photo_hash ? catalogPhotoPublicPath(stop.place_id, stop.photo_hash) : null) ||
         stop.image?.trim() ||
         undefined,
     ])

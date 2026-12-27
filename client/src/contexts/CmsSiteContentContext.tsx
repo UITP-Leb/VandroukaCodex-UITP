@@ -16,6 +16,7 @@ export type CmsSiteContentContextValue = {
   settings: CmsSiteSettings;
   links: CmsSiteLink[];
   media: Record<string, CmsMediaItem>;
+  /** The answer of the CMS for this language is known; false while the request runs. */
   loaded: boolean;
 };
 

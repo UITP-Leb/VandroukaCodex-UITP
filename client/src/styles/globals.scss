@@ -50,10 +50,6 @@ body {
   }
 }
 
-.leaflet-bottom.leaflet-right {
-  display: none; // Скрываем стандартные контролы Leaflet
-}
-
 #root {
   overflow-x: hidden;
   max-width: 100vw;
@@ -191,6 +187,22 @@ input, textarea, select {
   overflow: hidden;
   box-shadow: var(--shadow-sm) !important;
   border: 1px solid var(--c-map-control-border) !important;
+}
+
+// The licenses of OpenStreetMap and CARTO demand a visible source on every map. The name and the
+// flag of the map library are not a part of it.
+.leaflet-control-container .leaflet-control-attribution.leaflet-control {
+  padding: 1px 6px;
+  border: 0 !important;
+  border-radius: $radius-xs 0 0 0 !important;
+  box-shadow: none !important;
+  background: var(--c-map-control-bg);
+  color: var(--c-map-control-text);
+  font-size: 10px;
+
+  a { color: inherit; }
+  a[href*="leafletjs.com"],
+  a[href*="leafletjs.com"] + span { display: none; }
 }
 
 .leaflet-bar a {

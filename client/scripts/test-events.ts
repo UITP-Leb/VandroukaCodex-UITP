@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import {
   allEvents,
+  annualDateIsOpen,
   annualEventDateNotice,
   categoriesWithEvents,
   curateCalendarEvents,
@@ -17,10 +18,10 @@ import eventsDocument from "../src/landing/data/eventsDocument2024.json";
 import { buildCalendarDays, formatEventDate, upcomingMonthIndex } from "../src/landing/lib/calendar";
 import { formatLocaleDate } from "../src/i18n/formatDate";
 import { BROWSER_LOCALE_TAGS } from "../src/i18n/locales";
-import { canAddEventToRoute, eventHasRouteCoordinates, tripForEvent } from "../src/lib/calendarEventRoute";
+import { addCalendarEventToTrip, canAddEventToRoute, eventHasRouteCoordinates, tripForEvent } from "../src/lib/calendarEventRoute";
 import { formatDisplayDate } from "../src/lib/dateUtils";
 import { formatFullTime } from "../src/components/chat/groupChatFormat";
-import type { Trip } from "../src/store/tripsStore";
+import { useTripsStore, type Trip } from "../src/store/tripsStore";
 import { alesyaEventsFromRows, publicEventsFromRows } from "../src/lib/cmsEventRows";
 import {
   buildAnnualEventKnowledgeForAlesya,
@@ -63,7 +64,7 @@ test("a festival that the source lists twice is shown once", () => {
   assert.ok(isListedEvent(edited.find((event) => event.sourceIndex === 79)!));
 });
 test("texts of the cards hold no working notes and no year of another edition", () => {
-  const note = /надежн(ых|о)|источник(ах|и|ов) |подтвержд[её]н|уточнен[ао]|постфактум|BelTripPlanner|reliabl|sources|confirmed for|not confirmed|unconfirmed|крыніцах|пацверджан|可靠|尚未|证实/i;
+  const note = /надежн(ых|о)|источник(ах|и|ов) |подтвержд[её]н|уточнен[ао]|постфактум|BelTripPlanner|reliabl|sources|confirmed for|not confirmed|unconfirmed|крыніцах|пацверджан|可靠|尚未|证实|официальный перечень|национальном каталоге|календарь событий|программе анонса|итоговым материалам|official list|national catalogue|events calendar|афіцыйны спіс|нацыянальным каталогу|каляндар падзей|у анонсе|国家目录|活动日历|官方预告|品牌名录/i;
   for (const event of allEvents) {
     assert.doesNotMatch(event.title, /»»|[:.]$/, event.id);
     if (!event.oneOff) assert.doesNotMatch(event.title, /20\d\d/, event.id);
@@ -168,6 +169,23 @@ test("a confirmed event is found from every day of its month, a coming one befor
   assert.ok(!january(20, 3).includes("confirmed"));
   assert.ok(!select([...allEvents, edition], day(2027, 2, 1), [], 200).events.some((event) => event.id === "confirmed"));
 });
+test("the notice about an open date spares a confirmed date of the next year", () => {
+  const edition = variant({ id: "edition-2027", eventDate: "2027-01-06", eventEndDate: null, sourceYear: 2027, status: "published" });
+  assert.equal(annualDateIsOpen(edition, 2026), false);
+  assert.equal(annualDateIsOpen(edition, 2027), false);
+  assert.equal(annualDateIsOpen(edition, 2028), true);
+  assert.equal(annualDateIsOpen(base, 2027), true);
+  assert.equal(annualDateIsOpen(variant({ sourceIndex: undefined, sourceRow: undefined }), 2027), false);
+});
+test("a later year offers a series once, by its newest edition", () => {
+  const edition = variant({ id: "edition-2026", eventDate: "2026-10-10", eventEndDate: null, sourceYear: 2026, sourceRow: 150, status: "published" });
+  const ids = (year: number, source: AppEvent[]) => select(source, day(year, 10, 1)).events.map((event) => event.id);
+  assert.deepEqual(ids(2027, [base, edition]), ["edition-2026"]);
+  assert.deepEqual(ids(2026, [base, edition]), ["edition-2026"]);
+  // An edition of which not even the month is known cannot stand for the series.
+  const unknown = variant({ id: "edition-2026", eventDate: null, eventEndDate: null, sourceYear: 2026, sourceRow: 150, monthIndex: undefined, dateLabel: "", sourceDateRaw: "" });
+  assert.deepEqual(ids(2027, [base, unknown]), [base.id]);
+});
 test("the unconfirmed-date notice exists in four languages", () => {
   const notices = ["ru", "en", "be", "zh"].map(annualEventDateNotice);
   assert.equal(new Set(notices).size, 4);
@@ -203,6 +221,25 @@ test("an event goes to the trip whose dates include it", () => {
   const soon = variant({ latitude: 53.9, longitude: 27.56, eventDate: later.toISOString().slice(0, 10), eventEndDate: null });
   const automatic = { id: "auto", creationState: { travelDates: { departureDate: "auto +7 days", returnDate: "auto +9 days" } } } as Trip;
   assert.equal(tripForEvent(soon, [trips[0]!, automatic], "april"), "auto");
+
+  // A trip whose route only its organizer may change is passed over.
+  const closed = { ...trips[1]!, permissions: { can_edit_route: false } } as Trip;
+  assert.equal(tripForEvent(event, [trips[0]!, closed], "april"), "april");
+  assert.equal(tripForEvent(event, [closed, trips[2]!], null), "also-may");
+});
+const wizardDates = { travelDates: { departureDate: "2027-01-03", returnDate: "2027-01-10" } };
+useTripsStore.setState({
+  trips: [
+    { id: "group", creationState: { ...wizardDates, onboardingCompleted: true } },
+    { id: "dated", startDate: "2027-01-03", endDate: "2027-01-10", creationState: wizardDates },
+  ] as unknown as Trip[],
+});
+const refusal = (tripId: string) =>
+  addCalendarEventToTrip(variant({ latitude: 53.9, longitude: 27.56, eventDate: "2027-05-10", eventEndDate: null }), tripId)
+    .then(() => "", (error: Error) => error.message);
+const refusals = [await refusal("group"), await refusal("dated")];
+test("a trip without dates of its own asks for them instead of refusing the event", () => {
+  assert.deepEqual(refusals, ["EVENT_DATE_MISSING", "EVENT_OUTSIDE_TRIP"]);
 });
 
 test("dates of events are written in the language of the page", () => {
@@ -222,6 +259,9 @@ test("dates of events are written in the language of the page", () => {
   assert.equal(formatEventDate(months, "be-BY"), "31 сакавіка 2024 г. — 21 красавіка 2024 г.");
   assert.equal(formatEventDate(months, "zh-CN"), "2024年3月31日 — 2024年4月21日");
   assert.equal(formatEventDate(months, "ru-BY"), "31 марта – 21 апреля");
+});
+test("a broken date does not break the page", () => {
+  for (const locale of ["ru", "en", "be", "zh"]) assert.equal(formatLocaleDate(new Date(""), locale, { month: "long" }), "");
 });
 test("Belarusian dates do not depend on the browser, Chinese ones keep their order", () => {
   const value = new Date(2024, 4, 8, 9, 5);
@@ -332,6 +372,8 @@ test("a month counts only when it is a word of its own", () => {
   const september = { startDate: "2027-09-10", endDate: "2027-09-14", events: fairs, limit: 1 };
   assert.deepEqual([...months("Какая самая интересная ярмарка?", september)], [9], "the dates of the trip decide");
   assert.deepEqual([...months("Какая ярмарка бывает в мае?", september)], [5], "a named month decides");
+  const spring = ["2024-04-11", "2024-07-14"].map((eventDate) => ({ ...base, id: eventDate, title: "Кірмаш майстроў", eventDate, eventEndDate: undefined }));
+  assert.deepEqual([...months("Які кірмаш у ліпені для красавіцы?", { events: spring })], [7], "«красавіца» is not April");
   for (const question of ["Какие мероприятия в июле?", "Абсолютно любые мероприятия в июле", "Мероприятия в июле для самых красивых снежинок", "Which events may be interesting in July?", "Які конкурс будзе ў ліпені, што ён мае?"]) {
     assert.ok(months(question).has(7), question);
     assert.ok(![2, 4, 5, 12].some((month) => months(question).has(month)), question);
@@ -339,7 +381,7 @@ test("a month counts only when it is a word of its own", () => {
   for (const [question, month] of [
     ["Мероприятия в мае", 5], ["праздники мая", 5], ["Events in May", 5], ["Які конкурс ідзе ў траўні?", 5],
     ["Фестивали в феврале", 2], ["Які конкурс будзе ў лютым?", 2], ["Мероприятия в декабре", 12], ["Конкурс у снежні", 12],
-    ["Концерты в апреле", 4], ["Концерты в августе", 8], ["Конкурс у жніўні", 8], ["Концерты в сентябре", 9], ["Конкурс у верасні", 9],
+    ["Концерты в апреле", 4], ["Конкурс у красавіку", 4], ["Концерты в августе", 8], ["Конкурс у жніўні", 8], ["Концерты в сентябре", 9], ["Конкурс у верасні", 9],
   ] as const) {
     assert.ok(months(question).has(month), question);
   }

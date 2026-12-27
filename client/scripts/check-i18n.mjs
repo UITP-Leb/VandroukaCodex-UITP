@@ -237,7 +237,7 @@ if (traditionalChineseValues.length > 0) {
 
 // Articles and events are separate files, loaded only by the pages that show them.
 const CONTENT_COUNTS = {
-  articles: { articles: 7, places: 8, blog: 8 },
+  articles: { articles: 7, places: 8 },
   events: { calendar: 179 },
 };
 for (const language of LANGUAGES) {

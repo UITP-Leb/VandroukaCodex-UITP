@@ -245,15 +245,13 @@
         "Up to 5 route points",
         "Budget calculation",
         "PDF export",
-        "Basic map"
+        "Basic map",
+        "Participant invites",
+        "Trip history"
       ],
       "paid": [
         "Unlimited route points",
-        "Organizer dashboard",
         "Group chat with AI Guide",
-        "Push notifications",
-        "Participant invites",
-        "Trip history",
         "Everything in Free"
       ],
       "escort": [
@@ -726,7 +724,6 @@
       "organizer": "Organizer dashboard",
       "groupChat": "Group chat",
       "invites": "Participant invites",
-      "push": "Push notifications",
       "history": "Trip history",
       "support": "24/7 support"
     },
@@ -1341,6 +1338,7 @@
   "blogExtra": {
     "loginRequired": "Sign in to a registered account to submit an article.",
     "fillRequired": "Fill in the title, excerpt and body (at least a couple of paragraphs).",
+    "tooLong": "The text is too long. Limits: title {{title}} characters, description {{excerpt}}, article {{content}}.",
     "submitted": "Article submitted for review",
     "modalTitle": "Write a blog article",
     "modalSub": "Registered users can submit a route, place review or travel note. Content is reviewed before publication.",
@@ -1540,7 +1538,7 @@
       "addedToRoute": "{{name}} added to route",
       "alesyaAddedToRoute": "Got it — **{{name}}** is on the route now.",
       "alesyaBudgetApplied": "Done — I updated the budget split for your choice.",
-      "alesyaOpenSection": "Noted. Open **{{section}}** to finish the booking.",
+      "alesyaOpenSection": "Noted. Open **{{section}}** to see the options.",
       "alesyaActionAck": "OK, noted: {{label}}",
       "hotelOptionFallback": "hotel",
       "hotelStopNote": "Accommodation — group choice",
@@ -3850,7 +3848,7 @@
       },
       {
         "title": "Trip escort",
-        "text": "On the paid plan, a curator can help with tickets, stays, transfers and excursions."
+        "text": "On the Escort plan, a curator can help with tickets, stays, transfers and excursions."
       },
       {
         "title": "Quick start",
@@ -4040,12 +4038,12 @@
         "description": "We will automatically build the perfect path, carefully taking into account the tastes, rhythm, and preferences of each member of your team."
       },
       {
-        "title": "TICKETS AND BUDGET",
-        "description": "All purchased tickets, necessary documents, and a detailed summary of probable costs are always at your fingertips."
+        "title": "TRANSPORT AND BUDGET",
+        "description": "Transport options and a detailed summary of probable costs are always at your fingertips."
       },
       {
-        "title": "BOOKINGS AND GUIDES",
-        "description": "Find a professional guide and book the best hotels, baths, and other leisure places you dream of visiting."
+        "title": "PLACES AND LEISURE",
+        "description": "Find restaurants, farmsteads, park hotels, and other leisure places you dream of visiting."
       }
     ]
   },
@@ -4399,6 +4397,7 @@
     "error": "Could not submit the application. Check the fields and try again."
   },
   "sharedTrip": {
+    "pageTitle": "Shared trip",
     "loading": "Loading route…",
     "notFoundTitle": "Route unavailable",
     "notFoundText": "The link has expired, was disabled, or the trip is no longer available.",
@@ -4480,6 +4479,7 @@
     "webpayPendingAction": "Payment setup in progress"
   },
   "publicUi": {
+    "pageNotFound": "Page not found",
     "photoUnavailable": "Photo unavailable",
     "selectTripBeforeEvent": "Select a trip before adding this event to its route.",
     "ratingOutOfFive": "Rating {{rating}} out of 5",

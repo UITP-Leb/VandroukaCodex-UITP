@@ -59,7 +59,11 @@ A stored catalog image is public only when all of these are present:
 4. a safe public HTTP(S) source page;
 5. a valid verification timestamp.
 
-Remote import pins the validated public DNS address for the request, revalidates every redirect, permits at most four redirects, enforces a 30-second total timeout, accepts image content types only, rejects empty bodies, and caps input at 10 MiB. Private/local/link-local/documentation IPs, credentials, `data:`, `file:`, and local hostnames are rejected. Broken or missing images collapse without generic travel artwork. Public cards show place-specific alt text plus attribution/license linked to the source.
+Remote import pins the validated public DNS address for the request, revalidates every redirect, permits at most four redirects, enforces a 30-second total timeout, accepts image content types only, rejects empty bodies, and caps input at 10 MiB. Private/local/link-local/documentation IPs, credentials, `data:`, `file:`, and local hostnames are rejected. Broken or missing images collapse without generic travel artwork. Public cards show place-specific alt text. A photo under CC BY or CC BY-SA also shows its author and license on the card, linked to the source; photos whose license does not demand a credit (public domain, CC0, Pexels, reviewed proprietary use) carry none on the cards of the public catalog. The open card of a place inside a trip shows the credit of every photo.
+
+The catalog names a stored photo with the version of its file (`photo.webp?v=<start of content_hash>`); that address may be kept by browsers for good, and a replaced or restored photo gets another one. Database rows, saved routes and chats hold the address without a version: it always answers with the current photo and is checked again after five minutes (pages ask for it as `?v=current`, past the copies that browsers were once told to keep for a year). The service worker does not store photos of the backend.
+
+The worker downloads missing approved photos in passes over the whole list, every six hours. An address that does not answer is tried once in a pass and does not hold up the places after it. A photo that an editor stores or withdraws during the download is left as it is.
 
 Photo candidate discovery is non-publishing. The provider rules are:
 

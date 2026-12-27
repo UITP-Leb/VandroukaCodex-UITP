@@ -95,9 +95,13 @@ const POI_TYPE_HINT_PATTERN =
 const PLACE_RECOMMENDATION_PATTERN =
   /(куда\s+(?:сход|поех|съезд)|что\s+посмотреть|посовет|порекоменду|рекомендуй|интересн(?:ое|ые)\s+мест|места\s+(?:рядом|для|в)|локаци|добав(?:ь|ить).*маршрут|постав(?:ь|ить).*точк|where\s+to\s+go|recommend.*place|places\s+to\s+visit)/i;
 
+/** The whole message: «Привет! Как доехать до Мира?» is a question. */
+const SMALL_TALK_PATTERN =
+  /^(?:(?:привет|здравствуй(?:те)?|добр(?:ый|ое|ой)\s+(?:день|вечер|утро|ночи)|спасибо|как\s+(?:дела|ты|вы|жизнь|настроение|поживае(?:шь|те))|ок|да|нет)(?!\p{L})[\s\p{P}]*)+$/u;
+
 function shouldWebSearch(kbHits: RagHit[], query: string): boolean {
   const q = query.toLowerCase().trim();
-  if (/^(привет|здравств|добрый|спасибо|ок|да|нет)\b/.test(q)) return false;
+  if (SMALL_TALK_PATTERN.test(q)) return false;
 
   // Time-sensitive facts must be refreshed even when an internal hit exists: an
   // old hit can be highly relevant and still be stale. The answer prompt still

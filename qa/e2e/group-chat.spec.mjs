@@ -309,6 +309,32 @@ test("the groups page stands beside the menu and names the open trip", async ({ 
       expect(title.x + title.width, `width ${width}`).toBeLessThanOrEqual(columns.x + columns.width);
       expect(title.width, `width ${width}`).toBeGreaterThan(150);
     }
+
+    // Three columns do not fit here: the chat keeps its room and the plan opens over it.
+    const plan = page.locator('[class*="GroupContextPanel_panel__"]').filter({ visible: true });
+    for (const width of [1030, 1100, 1279]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(400);
+      expect((await chat(page).boundingBox()).width, `width ${width}`).toBeGreaterThan(400);
+      await expect(plan, `width ${width}`).toHaveCount(0);
+      await header.getByRole("button", { name: "План" }).click();
+      await expect(plan, `width ${width}`).toHaveCount(1);
+      await plan.getByRole("button", { name: "Закрыть" }).click();
+      await expect(plan, `width ${width}`).toHaveCount(0);
+    }
+
+    // The button that deletes a trip does not lie on the avatars, which open the trip.
+    await page.setViewportSize({ width: 820, height: 1100 });
+    await page.getByRole("button", { name: "Сменить группу" }).click();
+    const rows = page.getByRole("dialog").locator('[class*="GroupTripList_list__"] > li');
+    await expect(rows.first()).toBeVisible();
+    const covered = await rows.evaluateAll((items) => items.filter((row) =>
+      [...row.querySelectorAll('[class*="itemAvatar"] > * > *')].some((avatar) => {
+        const { left, bottom, width } = avatar.getBoundingClientRect();
+        const target = document.elementFromPoint(left + width * 0.16, bottom - width * 0.16);
+        return target?.closest('[class*="deleteBtn"]');
+      })).length);
+    expect(covered).toBe(0);
   } finally {
     await api(people.organizer, "DELETE", `/trips/${tripId}`);
   }

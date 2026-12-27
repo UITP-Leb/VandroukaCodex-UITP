@@ -38,7 +38,7 @@ interface FetchAiResult {
 type AiReply = AlesyaReply & { savedMessage?: Record<string, unknown>; lost?: boolean };
 
 // The system prompt answers these questions with exactly the introduction that is removed below.
-const NAME_QUESTION_RE = /(?:тебя|вас|цябе)\s+(?:зовут|звать|клічуць|завуць)|(?:тво[её]|ваше|тваё|ваша)\s+(?:имя|імя)|(?<!\p{L})(?:кто|хто)\s+(?:ты|вы)(?!\p{L})|your\s+name|who\s+are\s+you|你叫什么|你是谁|你的名字/iu;
+const NAME_QUESTION_RE = /(?:тебя|вас|цябе)\s+(?:зовут|звать|клічуць|завуць)|(?:тво[её]|ваше|тваё|ваша)\s+(?:имя|імя)|(?<!\p{L})(?:(?:кто|хто)\s+(?:ты|вы)|(?:ты|вы)\s+(?:кто|хто))(?!\p{L})|your\s+name|who\s+are\s+you|你叫什么|你是谁|你的名字/iu;
 
 function cleanVisibleAlesyaText(text: string, question = ""): string {
   let cleaned = text
