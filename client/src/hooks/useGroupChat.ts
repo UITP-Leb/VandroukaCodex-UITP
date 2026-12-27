@@ -344,6 +344,8 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
       if (ws.current !== socket) return;
       ws.current = null;
       interruptedRef.current = true;
+      // Refused: the trip may have ended for this person while the connection was down.
+      if (refusedRef.current) void leaveEndedTrip(currentTripId);
       // 1000 = normal closure (we initiated), 4001 = auth, 4003 = forbidden — do not retry
       if (event.code === 1000 || event.code === 4001 || event.code === 4003) {
         setConnectionState("idle");

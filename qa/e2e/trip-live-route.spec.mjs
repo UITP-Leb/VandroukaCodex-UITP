@@ -36,6 +36,11 @@ async function signInByApi(email, password) {
   return { email, password, token: accessToken, id: user.id };
 }
 
+async function joinTrip(person) {
+  const { url } = await api(organizer, "POST", `/trips/${tripId}/invite-link`, {});
+  await api(person, "POST", `/trips/invites/${encodeURIComponent(new URL(url).searchParams.get("token"))}/accept`, {});
+}
+
 const choose = (person, place) => api(person, "POST", `/trips/${tripId}/locations/selections`, { catalogLocationId: place.id });
 const savedRoute = () => api(organizer, "GET", `/trips/${tripId}/route`);
 const timeline = (page) => page.locator('[data-alesya-target="route-timeline"]');
@@ -70,8 +75,7 @@ test.beforeAll(async ({}, testInfo) => {
   ({ id: tripId } = await api(organizer, "POST", "/trips", { name: tripName }));
   await api(organizer, "PATCH", `/trips/${tripId}/creation`, { onboardingCompleted: true, tripType: "friends" });
   await api(organizer, "PATCH", `/trips/${tripId}`, { startDate: "2027-03-01", endDate: "2027-03-05" });
-  const { url } = await api(organizer, "POST", `/trips/${tripId}/invite-link`, {});
-  await api(member, "POST", `/trips/invites/${encodeURIComponent(new URL(url).searchParams.get("token"))}/accept`, {});
+  await joinTrip(member);
   await choose(organizer, places[0]);
 });
 
@@ -168,6 +172,31 @@ test("a catalog stop that nobody has chosen can be taken off the route", async (
   await expect(card).toHaveCount(0);
   await expect.poll(async () => (await savedRoute()).stops.map((stop) => stop.name)).toEqual(route.stops.map((stop) => stop.name));
 });
+
+for (const [name, section] of [["route", "/route"], ["chat", ""]]) {
+  test(`a member taken out during a break of the connection learns it afterwards on the ${name} page`, async ({ page }) => {
+    let isDown = false;
+    const connections = [];
+    await page.routeWebSocket(/\/ws\?/, (socket) => {
+      if (isDown) return socket.close({ code: 1011 });
+      connections.push(socket);
+      socket.connectToServer();
+    });
+    await enter(page, member, section);
+    await expect(page.getByRole("heading", { name: tripName }).or(page.getByText(tripName)).first()).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => connections.length).toBeGreaterThan(0);
+    isDown = true;
+    await Promise.all(connections.map((socket) => socket.close({ code: 1011 })));
+    await api(organizer, "DELETE", `/trips/${tripId}/members/${member.id}`);
+    try {
+      isDown = false;
+      await expect(page.getByText("Поездка не найдена")).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await joinTrip(member);
+      await choose(member, places[2]);
+    }
+  });
+}
 
 test("a member who was taken out and a deleted trip leave the open page", async ({ page }) => {
   await enter(page, member, "/route");

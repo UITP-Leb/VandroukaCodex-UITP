@@ -86,7 +86,7 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 - Only a new place has to be published in the catalog; a chosen place that was hidden later stays editable.
 - Whoever leaves a trip (or deletes the account) is taken off its places in the same transaction. A place nobody else has chosen is removed together with its stop and entry fee.
 - The worker restores a missing route only for a finished trip whose places were never edited by people.
-- Every open trip page listens to `/ws` with one connection per tab. Events name the changed section and the page reloads it; `trip_deleted` and `access_revoked` close the trip for that person.
+- Every open trip page listens to `/ws` with one connection per tab. Events name the changed section and the page reloads it; `trip_deleted` and `access_revoked` close the trip for that person. When the server refuses a new connection, the page asks for the trip once more, so an end that came during a break is noticed too.
 - Regression: `npm --prefix server run test:trip-route`, `npm --prefix server run test:route`, `npm --prefix client run test:trips`, `npm run qa:e2e -- --project=chromium-1440 --grep "trip-live-route"`.
 
 ## Trip list and opening a trip
