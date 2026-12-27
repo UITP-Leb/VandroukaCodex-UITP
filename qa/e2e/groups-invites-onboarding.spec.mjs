@@ -140,7 +140,7 @@ test("invite preview exposes only the group summary and executable actions", asy
 
     await expect(page.getByRole("heading", { name: "Приглашение в поездку" })).toBeVisible();
     await expect(page.getByText(/QA Invite Preview/)).toBeVisible();
-    await expect(page.getByText(/^10 \S+ — 14 \S+/)).toBeVisible();
+    await expect(page.getByText("10 февраля 2031 — 14 февраля 2031")).toBeVisible();
     await expect(page.getByText("must stay private", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Принять приглашение", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Отклонить", exact: true })).toBeVisible();
