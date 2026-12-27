@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import express from "express";
+import sharp from "sharp";
 
 import { syncCatalogPhotos } from "../src/background/tasks.js";
 import { LEGACY_CATEGORY_GROUPS, normalizeCatalogCategory } from "../src/catalog/contracts.js";
+import { importCatalogPhotoFromWebp } from "../src/catalog/photos.js";
 import { PUBLIC_TOURIST_CANONICAL_SQL } from "../src/catalog/publicPolicy.js";
 import { pool, query, queryOne } from "../src/db.js";
 import { newsRouter } from "../src/news/routes.js";
@@ -291,6 +293,12 @@ async function replacedPhotoIsShown(): Promise<void> {
       const checked = await fetch(origin + path, { headers: { "if-none-match": current.headers.get("etag")! } });
       assert.deepEqual([checked.status, checked.headers.get("cache-control")], [304, current.headers.get("cache-control")]);
     }
+
+    // The worker has been downloading a photo for this place while an editor stored one.
+    const downloaded = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } }).webp().toBuffer();
+    const rights = { attribution: "QA", licenseCode: "cc-by-4.0", sourcePageUrl: "https://example.com/photo", verifiedAt: new Date() };
+    assert.equal(await importCatalogPhotoFromWebp(id, downloaded, "https://example.com/late.webp", rights, { onlyMissing: true }), true);
+    assert.equal(await (await fetch(origin + second)).text(), "two", "the photo of the editor stays");
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await query("DELETE FROM location_catalog WHERE id=$1", [id]);
