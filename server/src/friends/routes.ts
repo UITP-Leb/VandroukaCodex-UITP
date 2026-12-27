@@ -79,6 +79,7 @@ async function userIdentity(userId: string) {
   );
 }
 
+/** A notice that is sent again becomes unread again at most once a day. */
 async function insertNotification(input: {
   id: string;
   userId: string;
@@ -94,7 +95,8 @@ async function insertNotification(input: {
            message = EXCLUDED.message,
            action_url = EXCLUDED.action_url,
            read_at = NULL,
-           created_at = now()`,
+           created_at = now()
+       WHERE user_notifications.created_at <= now() - interval '1 day'`,
     [input.id, input.userId, input.title, input.message, input.actionUrl],
   );
 }
@@ -242,7 +244,7 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
     const friend = await acceptRequest(counterRequest, inviter);
     return res.status(202).json({
       ...requestToApi(counterRequest),
-      recipient: { id: invitee.id, email, name: invitee.name, avatar: invitee.avatar || initials(invitee.name) || "VT" },
+      recipient: { id: invitee.id, email, name: invitee.name, avatar: invitee.avatar || null },
       emailDelivered: false,
       friend,
     });
