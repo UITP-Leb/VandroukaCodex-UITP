@@ -57,7 +57,7 @@ function tokenMatches(haystack: string[], needle: string): boolean {
 // «Мае» counts only after «в», because in Belarusian it means "has".
 const MONTHS: Array<[RegExp, number]> = [
   [/(?<!\p{L})(?:январ|студз|januar)/iu, 1], [/(?<!\p{L})(?:феврал|лют(?:ы|ага|ым)(?!\p{L})|februar)/iu, 2],
-  [/(?<!\p{L})(?:март|сакав|march)/iu, 3], [/(?<!\p{L})(?:апрел|красаві|april)/iu, 4],
+  [/(?<!\p{L})(?:март|сакав|march)/iu, 3], [/(?<!\p{L})(?:апрел|красавік|april)/iu, 4],
   [/(?<!\p{L})(?:ма[йяі](?!\p{L})|(?<=(?<!\p{L})в\s)мае(?!\p{L})|майск|травен|траўн|may(?!\p{L}|\s+(?:i|we|be|not|have)\b))/iu, 5], [/(?<!\p{L})(?:июн|чэрвен|june)/iu, 6],
   [/(?<!\p{L})(?:июл|ліпен|july)/iu, 7], [/(?<!\p{L})(?:август(?!овск\p{L}*\s+канал)|жні(?:вен|ўн)|august)/iu, 8],
   [/(?<!\p{L})(?:сентябр|верас(?:ен|н)|september)/iu, 9], [/(?<!\p{L})(?:октябр|кастрыч|october)/iu, 10],
