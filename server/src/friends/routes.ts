@@ -35,17 +35,7 @@ type FriendRequestRow = {
   created_at: string;
 };
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("");
-}
-
-
-
+/** A person without a picture has `null` here: the page draws the initials itself. */
 function friendToApi(row: FriendRow) {
   return {
     id: row.id,
@@ -53,7 +43,7 @@ function friendToApi(row: FriendRow) {
     email: row.email,
     note: row.note || "Travel buddy",
     shared: Number(row.shared_count ?? 0),
-    avatar: row.avatar || initials(row.name) || "VT",
+    avatar: row.avatar || null,
   };
 }
 
@@ -63,7 +53,7 @@ function requestToApi(row: FriendRequestRow) {
     inviterId: row.inviter_id,
     inviterName: row.inviter_name,
     inviterEmail: row.inviter_email,
-    inviterAvatar: row.inviter_avatar || initials(row.inviter_name) || "VT",
+    inviterAvatar: row.inviter_avatar || null,
     inviteeEmail: row.invitee_email ?? "",
     createdAt: row.created_at,
     expiresAt: row.expires_at,
@@ -281,8 +271,8 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
 
   // Not a friend yet: only a public profile shows its name and picture here.
   const shown = privacy.profileVisibility === "Public"
-    ? { name: invitee.name, avatar: invitee.avatar || initials(invitee.name) || "VT" }
-    : { name: email, avatar: initials(email) || "VT" };
+    ? { name: invitee.name, avatar: invitee.avatar || null }
+    : { name: email, avatar: null };
   return res.status(202).json({
     ...requestToApi(request),
     recipient: { id: invitee.id, email, ...shown },
@@ -478,7 +468,7 @@ friendsRouter.get("/invites", async (req: AuthedRequest, res) => {
       token: row.token,
       inviterName: row.inviter_name,
       inviterEmail: row.inviter_email,
-      inviterAvatar: row.inviter_avatar || initials(row.inviter_name) || "VT",
+      inviterAvatar: row.inviter_avatar || null,
       createdAt: row.created_at,
       url: `${origin}/dashboard/friends?invite=${encodeURIComponent(row.token)}`,
     }))
@@ -495,7 +485,7 @@ friendsRouter.post("/invites", async (req: AuthedRequest, res) => {
   const token = uuid();
   const inviterName = user.name;
   const inviterEmail = user.email;
-  const inviterAvatar = user.avatar || initials(inviterName) || "VT";
+  const inviterAvatar = user.avatar || null;
   await query(
     `INSERT INTO friend_invites (token, inviter_id, inviter_email, inviter_name, inviter_avatar, expires_at)
      VALUES ($1, $2, $3, $4, $5, now() + interval '30 days')`,
@@ -545,7 +535,7 @@ friendsRouter.get("/invites/:token", async (req: AuthedRequest, res) => {
     inviterId: invite.inviter_id,
     inviterName: invite.inviter_name,
     inviterEmail: invite.inviter_email,
-    inviterAvatar: invite.inviter_avatar || initials(invite.inviter_name) || "VT",
+    inviterAvatar: invite.inviter_avatar || null,
     inviteeEmail: "",
     createdAt: invite.created_at,
     expiresAt: invite.expires_at,
@@ -623,7 +613,7 @@ friendsRouter.post("/invites/:token/accept", async (req: AuthedRequest, res) => 
           email: invite.inviter_email,
           note: "Travel buddy",
           shared: 0,
-          avatar: invite.inviter_avatar || initials(invite.inviter_name) || "VT",
+          avatar: invite.inviter_avatar || null,
           inviteToken: invite.token,
         },
   });
