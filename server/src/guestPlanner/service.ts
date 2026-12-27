@@ -66,6 +66,8 @@ export type GuestPlannerPlace = {
   priceDetails: string | null;
   isFree: boolean;
   image: string | null;
+  /** CC BY and CC BY-SA allow the photo only together with its author and license; others need no line on the card. */
+  photoCredit: { attribution: string; license: string; sourceUrl: string | null } | null;
 };
 
 export type GuestRoutePreview = {
@@ -175,6 +177,9 @@ function mapCatalogRow(row: CatalogRow, locale: GuestPlannerInput["locale"] = "r
     priceDetails: plainText(row.price_details, 500) || null,
     isFree: entryFee === 0,
     image: photoPublishable ? catalogPhotoPublicPath(row.id, row.photo_content_hash) : null,
+    photoCredit: photoPublishable && row.photo_attribution && row.photo_license_code && /^cc[ _-]*by\b/i.test(row.photo_license_code.trim())
+      ? { attribution: row.photo_attribution, license: row.photo_license_code, sourceUrl: safeSourceUrl(row.photo_source_page_url) }
+      : null,
   };
 }
 
