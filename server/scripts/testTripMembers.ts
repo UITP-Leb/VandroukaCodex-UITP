@@ -14,6 +14,7 @@ process.env.SERVICE_TOKEN ??= "trip-members-test-token-0123456789ab";
 const { createApp } = await import("../src/app.js");
 const { signAccess } = await import("../src/auth/jwt.js");
 const { pool, query, queryOne } = await import("../src/db.js");
+const { hub } = await import("../src/ws/hub.js");
 
 const server = http.createServer(createApp(["http://localhost:3000"]));
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -129,6 +130,50 @@ try {
     assert.deepEqual([await opens(again), await opens(organizers)], [404, 404]);
     assert.equal((await call(owner, "POST", "/group/status", { status: "active" })).status, 200);
     assert.deepEqual([await opens(organizers), await opens(await share(owner))], [404, 200]);
+  });
+
+  await check("open pages learn that a member or the organizer has deleted the account", async () => {
+    const [organizer, member, friend, sharedTrip] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const people = [organizer, member, friend];
+    for (const id of people) {
+      await query("INSERT INTO users (id, email, password_hash, name, is_verified) VALUES ($1, $2, 'not-a-login-hash', 'Person', true)", [
+        id, `${id}@example.test`,
+      ]);
+    }
+    try {
+      await query(
+        `INSERT INTO trips (id, owner_id, name, description, workspace_mode, group_status, currency)
+         VALUES ($1, $2, 'shared', '', 'group', 'active', 'BYN')`,
+        [sharedTrip, organizer]
+      );
+      for (const [index, id] of people.entries()) {
+        await query(
+          `INSERT INTO trip_members (trip_id, user_id, role, status, joined_at)
+           VALUES ($1, $2, $3, 'ready', now() + $4 * interval '1 second')`,
+          [sharedTrip, id, index === 0 ? "organizer" : "member", index]
+        );
+      }
+      const open = (userId: string) => {
+        const page = { events: [] as Array<{ type: string; userId?: string }>, closed: false };
+        const ws = { send: (data: string) => page.events.push(JSON.parse(data)), close: () => { page.closed = true; } };
+        hub.join({ ws: ws as never, userId, userName: "Person", tripId: sharedTrip, canReadChat: false });
+        return page;
+      };
+      const [organizersPage, membersPage, friendsPage] = people.map(open);
+      const hasLeft = (page: typeof friendsPage, userId: string) =>
+        page!.events.some((event) => event.type === "member_left" && event.userId === userId);
+
+      assert.equal((await request(member, "DELETE", "/auth/me", {})).status, 200);
+      assert.deepEqual([hasLeft(organizersPage, member), hasLeft(friendsPage, member)], [true, true]);
+      assert.deepEqual([membersPage!.closed, organizersPage!.closed, friendsPage!.closed], [true, false, false]);
+
+      assert.equal((await request(organizer, "DELETE", "/auth/me", {})).status, 200);
+      assert.equal(hasLeft(friendsPage, organizer), true);
+      assert.equal((await request(friend, "GET", `/trips/${sharedTrip}`)).body.owner_id, friend);
+    } finally {
+      await query("DELETE FROM trips WHERE id = $1", [sharedTrip]);
+      await query("DELETE FROM users WHERE id = ANY($1::text[])", [people]);
+    }
   });
 
   await check("leaving works while the others read and change the trip", async () => {
