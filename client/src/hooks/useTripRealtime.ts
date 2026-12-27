@@ -8,6 +8,7 @@ import { invalidateTripSections } from "@/lib/tripQueryKeys";
 import {
   RECONNECTED,
   changesTripCard,
+  changesUnreadMessages,
   endsTripAccess,
   hasChatConnection,
   onChatConnectionChange,
@@ -41,6 +42,7 @@ export function useTripRealtime(tripId: string): void {
     if (!isEnabled) return;
     const sections = new Set<string>();
     let isCardOutdated = false;
+    let isUnreadOutdated = false;
     let collectTimer: ReturnType<typeof setTimeout> | undefined;
     let leaveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -48,8 +50,10 @@ export function useTripRealtime(tripId: string): void {
       collectTimer = undefined;
       if (sections.size > 0) void invalidateTripSections(queryClient, tripId, sections);
       if (isCardOutdated) void useTripsStore.getState().syncTrip(tripId);
+      if (isUnreadOutdated) void useTripsStore.getState().refreshChatUnread(tripId);
       sections.clear();
       isCardOutdated = false;
+      isUnreadOutdated = false;
     };
 
     const unsubscribe = onTripEvent((eventTripId, event) => {
@@ -58,9 +62,10 @@ export function useTripRealtime(tripId: string): void {
       // An open chat follows the trip itself, also on pages without this hook.
       if (!hasChatConnection(tripId)) {
         isCardOutdated ||= changesTripCard(event);
+        isUnreadOutdated ||= changesUnreadMessages(event);
         if (endsTripAccess(event)) leaveTimer ??= setTimeout(() => void leaveEndedTrip(tripId), LEAVE_MS);
       }
-      if (sections.size > 0 || isCardOutdated) collectTimer ??= setTimeout(refresh, COLLECT_MS);
+      if (sections.size > 0 || isCardOutdated || isUnreadOutdated) collectTimer ??= setTimeout(refresh, COLLECT_MS);
     });
 
     return () => {
@@ -74,6 +79,7 @@ export function useTripRealtime(tripId: string): void {
     // Between the end of the chat's connection and the start of this one an event may get lost.
     if (isServedByChat) wasConnectedRef.current = tripId;
     if (!isEnabled || isServedByChat) return;
+    void useTripsStore.getState().refreshChatUnread(tripId);
     let isClosed = false;
     let isOpening = false;
     let wasRefused = false;
