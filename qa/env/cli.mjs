@@ -173,7 +173,8 @@ async function stopServices() {
     if (process.platform === "win32") {
       run("taskkill.exe", ["/PID", String(record.pid), "/T", "/F"], { label: `stop ${name}` });
     } else if (signalGroup(record.pid, "SIGTERM")) {
-      await waitFor(`Stop of ${name}`, () => !signalGroup(record.pid, 0), 30_000);
+      // A service that does not end by itself must not keep the rest of the stack running.
+      await waitFor(`Stop of ${name}`, () => !signalGroup(record.pid, 0), 20_000).catch(() => signalGroup(record.pid, "SIGKILL"));
     }
   }
 }
