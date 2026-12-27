@@ -63,6 +63,11 @@
   }
 }
 
+/* The logo is dark blue on a transparent ground: swap light and dark, keep the hue. */
+:global([data-theme="dark"]) .logo img {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .copy {
   display: grid;
   gap: $space-4;

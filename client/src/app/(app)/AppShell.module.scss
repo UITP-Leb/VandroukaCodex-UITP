@@ -123,6 +123,11 @@
   border-radius: 8px;
 }
 
+/* The bundled logo is dark blue on a transparent ground: swap light and dark, keep the hue. */
+:global([data-theme="dark"]) .brandLogo[src$="beltrip-logo.png"] {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .collapsed .brandLogo {
   width: 36px;
   height: 36px;
