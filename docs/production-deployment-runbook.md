@@ -39,6 +39,8 @@ PM2 runs `vandrouka-client` on `127.0.0.1:3000` and `vandrouka-server` on `127.0
 - The `proxy_pass` addresses of nginx are `127.0.0.1:3000` and `127.0.0.1:4000`, and the firewall admits only SSH, 80 and 443. When nginx runs on another machine or in a container, set `LISTEN_HOST` of the server and the `-H` value in the `start` script of the client.
 - `PUBLIC_APP_URL` of the server is the public HTTPS address. Links in e-mails are built from it.
 - `ADMIN_ALLOWED_IPS` of the client is set, otherwise the admin panel stays closed.
+- nginx accepts 85 MB under `/api/admin/content/` ([admin panel](admin-payload-deployment.md)), otherwise it refuses large pictures and videos itself.
+- `SUPPORT_EMAIL` of the server names a mailbox that somebody reads. `SMTP_SOCKET_TIMEOUT_MS`, when the file has it, is `10000`.
 - A recent dump and a copy of the uploads exist outside the server.
 
 ## After a release

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Plus,
@@ -75,6 +75,8 @@ function AddPaymentForm({ tripId, currentUserId, members, onClose }: AddPaymentF
   const [description, setDescription] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Without an answer nobody knows whether the payment was saved: the same entry is sent again with the same id.
+  const pendingPayment = useRef<{ entry: string; id: string } | null>(null);
 
   const allParticipants = [
     { id: currentUserId, name: t("estimates.you") },
@@ -94,10 +96,12 @@ function AddPaymentForm({ tripId, currentUserId, members, onClose }: AddPaymentF
     setErrors(next);
     if (Object.keys(next).length > 0 || saving) return;
 
+    const entry = JSON.stringify([title.trim(), num, currency, category, paidBy, splitWith, description.trim()]);
+    if (pendingPayment.current?.entry !== entry) pendingPayment.current = { entry, id: uuidv4() };
     setSaving(true);
     try {
       await addBooking(tripId, {
-        id: uuidv4(),
+        id: pendingPayment.current.id,
         type: category === "transport" ? "ticket" : category === "accommodation" ? "hotel" : "other",
         title: title.trim(),
         description: description.trim() || undefined,

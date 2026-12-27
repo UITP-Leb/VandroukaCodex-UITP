@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { changeAppLanguage } from "@/i18n/config";
@@ -107,6 +107,12 @@ export function ProfileRegistrationFlow() {
     timezone: profile.timezone || browserTimezone(),
     language: profile.language || browserLanguage(),
   }));
+  // What was typed here stays when the profile is loaded again, for example after a new picture.
+  const typed = useRef<Partial<ProfileData>>({});
+  const editIdentity = (change: Partial<ProfileData>) => {
+    typed.current = { ...typed.current, ...change };
+    setIdentity((current) => ({ ...current, ...change }));
+  };
   const [notify, setNotify] = useState<NotificationSettings>(notifications);
   const [privacyDraft, setPrivacyDraft] = useState<PrivacySettings>(privacy);
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -124,6 +130,7 @@ export function ProfileRegistrationFlow() {
         avatar: state.profile.avatar || user?.avatar || current.avatar,
         timezone: state.profile.timezone || browserTimezone(),
         language: state.profile.language || browserLanguage(),
+        ...typed.current,
       }));
       setNotify(state.notifications);
       setPrivacyDraft(state.privacy);
@@ -179,6 +186,7 @@ export function ProfileRegistrationFlow() {
       profile: { ...state.profile, ...saved },
       deletedAt: null,
     }));
+    typed.current = {};
     setIdentity(saved);
     if (isSupportedLocale(saved.language)) {
       persistLocale(saved.language);
@@ -545,28 +553,28 @@ export function ProfileRegistrationFlow() {
               label={t("auth.name")}
               value={identity.name}
               maxLength={80}
-              onChange={(event) => setIdentity({ ...identity, name: event.target.value })}
+              onChange={(event) => editIdentity({ name: event.target.value })}
             />
             <Input
               label={t("auth.email")}
               type="email"
               value={identity.email}
-              onChange={(event) => setIdentity({ ...identity, email: event.target.value })}
+              onChange={(event) => editIdentity({ email: event.target.value })}
               readOnly={Boolean(account.email.trim() || user?.email)}
               disabled={Boolean(account.email.trim() || user?.email)}
             />
             <Input
               label={t("registration.homeCity")}
               value={identity.homeCity}
-              onChange={(event) => setIdentity({ ...identity, homeCity: event.target.value })}
+              maxLength={120}
+              onChange={(event) => editIdentity({ homeCity: event.target.value })}
               placeholder={t("registration.homeCityPlaceholder")}
             />
             <Select
               label={t("registration.language")}
               value={identity.language}
               onChange={(event) =>
-                setIdentity({
-                  ...identity,
+                editIdentity({
                   language: isSupportedLocale(event.target.value)
                     ? event.target.value
                     : "",
@@ -581,7 +589,7 @@ export function ProfileRegistrationFlow() {
               <Select
                 label={t("registration.timezone")}
                 value={identity.timezone}
-                onChange={(event) => setIdentity({ ...identity, timezone: event.target.value })}
+                onChange={(event) => editIdentity({ timezone: event.target.value })}
               >
                 {timezoneOptions.map((timezone) => (
                   <option key={timezone} value={timezone}>{timezone}</option>
@@ -592,7 +600,8 @@ export function ProfileRegistrationFlow() {
               <Textarea
                 label={t("registration.bio")}
                 value={identity.bio}
-                onChange={(event) => setIdentity({ ...identity, bio: event.target.value })}
+                maxLength={2000}
+                onChange={(event) => editIdentity({ bio: event.target.value })}
                 rows={3}
               />
             </div>

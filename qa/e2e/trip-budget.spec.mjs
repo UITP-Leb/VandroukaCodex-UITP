@@ -20,6 +20,7 @@ async function openTrip(page, request) {
   expect((await request.patch(`${trip}/budget`, { headers, data: { total_budget: 3000 } })).ok()).toBe(true);
   return {
     url: `/ru/dashboard/trip/${trip.split("/").pop()}/budget`,
+    headers,
     remove: () => request.delete(trip, { headers }),
   };
 }
@@ -95,6 +96,38 @@ test("an expense saved again after a lost answer is counted once", async ({ page
     await expect(total).toContainText("20 BYN");
     await expect(page.getByText("Taxi", { exact: true })).toHaveCount(1);
   } finally {
+    await trip.remove();
+  }
+});
+
+test("a payment saved again after a lost answer is recorded once", async ({ page, request }) => {
+  test.skip(!email || !password, "QA account required");
+  test.setTimeout(120_000);
+  const trip = await openTrip(page, request);
+  const title = `Taxi ${Date.now()}`;
+  const answers = [];
+  try {
+    await page.route(/\/bookings$/, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const response = await route.fetch();
+      answers.push(`${route.request().url().split("/").at(-2)}/bookings/${(await response.json()).id}`);
+      return answers.length === 1 ? route.abort() : route.fulfill({ response });
+    });
+    await page.goto("/ru/dashboard/estimates", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Добавить", exact: true }).first().click();
+    await page.getByLabel("Название *", { exact: true }).fill(title);
+    await page.getByLabel("Сумма *", { exact: true }).fill("20");
+    const save = page.locator("form").getByRole("button", { name: "Добавить", exact: true });
+    await save.click();
+    await expect.poll(() => answers.length).toBe(1);
+    await save.click();
+    await expect(page.getByText("Платёж добавлен")).toBeVisible();
+    expect(answers).toEqual([answers[0], answers[0]]);
+    await expect(page.getByText(title, { exact: true })).toHaveCount(1);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.getByText(title, { exact: true })).toHaveCount(1);
+  } finally {
+    for (const path of new Set(answers)) await request.delete(`${api}/trips/${path}`, { headers: trip.headers });
     await trip.remove();
   }
 });

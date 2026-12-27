@@ -62,7 +62,8 @@ class Hub {
     if (room.locations.get(client.userId)?.source === client) this.clearLocation(client);
     if (client.awaitsAlesya) this.broadcast(client.tripId, { type: "ai_stop_typing", userId: AI_GUIDE_USER_ID });
     const stillHere = Array.from(room.clients).some((c) => c.userId === client.userId);
-    if (!stillHere) this.broadcast(client.tripId, { type: "user_offline", userId: client.userId });
+    // The tab that closed may have been the one with the unfinished message.
+    this.broadcast(client.tripId, { type: stillHere ? "stop_typing" : "user_offline", userId: client.userId });
     if (room.clients.size === 0) this.rooms.delete(client.tripId);
   }
 

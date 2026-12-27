@@ -324,6 +324,9 @@ async function sameNamesStayApart(): Promise<void> {
   };
   await manual("qa-manor-far", 53.8);
   await manual("qa-manor-near", 53.705);
+  // A second record that was merged into the card above stands even closer.
+  await manual("qa-manor-merged", 53.7);
+  await edit("qa-manor-merged", "content_status='archived',is_active=false,source_reference='MERGED_INTO:qa-manor-near'");
   const input = await writeSnapshot(places.map(snapshotItem));
   for (const expected of [/"inserted":2,"photo:missing":3,"updated":1/, /"updated":3/]) {
     const { code, output } = await script("importBelarusTravelSnapshot.ts", input);
@@ -336,6 +339,14 @@ async function sameNamesStayApart(): Promise<void> {
       { id: "qa-manor-near", description: "Усадьба", lat: 53.7, fee: 12 },
     ]);
   }
+  assert.equal((await place("qa-manor-merged"))?.content_status, "archived");
+  // The page of the merged record itself does not publish it again.
+  await edit("qa-manor-merged", "source_url='https://ru.belarus.travel/landmarks/qa-manor-old'");
+  const old = await script("importBelarusTravelSnapshot.ts", await writeSnapshot([snapshotItem({ ...places[2]!, slug: "qa-manor-old" })]));
+  assert.match(old.output, /"preserved-moderated":1/, old.output);
+  const merged = await place("qa-manor-merged");
+  assert.deepEqual([merged?.content_status, merged?.is_active, merged?.source_reference], ["archived", false, "MERGED_INTO:qa-manor-near"]);
+  await edit("qa-manor-merged", "source_url=NULL");
 
   // The photo of a place that is not in the catalog does not go to its namesake.
   const photo = await sharp({ create: { width: 1300, height: 800, channels: 3, background: "#446688" } }).webp().toBuffer();
@@ -428,7 +439,13 @@ async function repeatedRunsKeepEditorsCards(): Promise<void> {
   assert.equal(published.code, 0, published.output);
   assert.deepEqual((await state(church)).slice(1), ["archived", false]);
   assert.equal((await place(cathedral))?.address, "Адрес редактора");
-  assert.deepEqual((await state("official-polotsk-transfiguration")).slice(1), ["published", true]);
+  const second = "official-polotsk-transfiguration";
+  assert.deepEqual((await state(second)).slice(1), ["published", true]);
+
+  // A card that was merged into another one is not published again.
+  await edit(second, `content_status='archived',is_active=false,source_reference='MERGED_INTO:${cathedral}'`);
+  assert.equal((await script("publishV9KeyCatalog.ts", "--apply")).code, 0);
+  assert.deepEqual((await state(second)).slice(1), ["archived", false]);
 }
 
 /** The content audit looks for the card of a place itself, not for any card of its city, and fails when one is missing. */

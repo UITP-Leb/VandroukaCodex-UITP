@@ -11,6 +11,7 @@ import type { TripsState } from "../src/store/trips/state";
 import type { Trip, TripBooking } from "../src/types/trip";
 import { createEmptyBudget, formatBudgetAmount } from "../src/types/tripBudget";
 import { formatCurrency } from "../src/lib/utils";
+import { numberLocale } from "../src/i18n/locales";
 
 // A negative amount keeps its sign in every currency.
 assert.equal(formatBudgetAmount(200, "BYN", "en"), "200 BYN");
@@ -24,6 +25,9 @@ assert.deepEqual(["ru", "be", "en", "zh"].map((locale) => formatCurrency(120, "B
 assert.deepEqual(["ru", "en"].map((locale) => formatCurrency(120, "RUB", locale)), ["120 руб.", "120 RUB"]);
 assert.equal(formatCurrency(1250.5, "BYN", "en"), "1,250.50 BYN");
 assert.equal(formatCurrency(120, "EUR", "en"), "€120");
+
+// Chromium has no Belarusian numbers, so they are written as the Russian ones.
+assert.deepEqual(["ru", "be", "be-BY", "en", "zh"].map(numberLocale), ["ru-BY", "ru-BY", "ru-BY", "en-US", "zh-CN"]);
 
 // The plan of a trip is in its currency, the estimate of a route is in BYN.
 const trip = (extra: Partial<Trip>) => ({ id: "trip", totalBudget: 900, bookings: [], ...extra }) as unknown as Trip;
@@ -45,10 +49,12 @@ const payment: TripBooking = {
 const saved = { ...payment, id: "saved", created_at: payment.createdAt, updated_at: payment.createdAt };
 
 const requests: string[] = [];
+const sentIds: string[] = [];
 let answer: { status: number; body?: unknown } = { status: 500 };
 let network: Promise<unknown> = Promise.resolve();
 globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
   requests.push(`${init?.method ?? "GET"} ${new URL(String(url), "http://localhost").pathname.replace(/^.*\/trips\//, "/trips/")}`);
+  if (init?.method === "POST" && String(url).endsWith("/bookings")) sentIds.push(JSON.parse(String(init.body)).id);
   await network;
   return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
     status: answer.status,
@@ -63,6 +69,10 @@ assert.deepEqual(shown(), []);
 answer = { status: 201, body: saved };
 await store.getState().addBooking("trip", payment);
 assert.deepEqual(shown(), ["saved Lunch confirmed"]);
+// The repeat after a lost answer names the same payment, which is shown once.
+await store.getState().addBooking("trip", payment);
+assert.deepEqual(shown(), ["saved Lunch confirmed"]);
+assert.deepEqual(sentIds, ["local", "local"]);
 
 answer = { status: 403, body: { error: "forbidden" } };
 await assert.rejects(store.getState().updateBooking("trip", "saved", { status: "cancelled" }));

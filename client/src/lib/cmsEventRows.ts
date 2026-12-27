@@ -1,5 +1,6 @@
 import { allEvents, curateCalendarEvents, type AppEvent } from "@/landing/data/eventsData";
 import { researchedEvents } from "@/landing/data/researchedEvents";
+import { LOCAL_API_PROXY } from "@/lib/backendUrl";
 
 /**
  * Turns `events` rows of the CMS into the records the public calendar and Alesya may see.
@@ -27,6 +28,11 @@ function getId(row: Row) {
   return String(row.slug || row.id || "");
 }
 
+/** The import names a catalog photo by the server's own path, which visitors reach only through the proxy. */
+function visitorImage(image: string) {
+  return image.replace(/^\/api\/locations\/catalog\//, `${LOCAL_API_PROXY}/locations/catalog/`);
+}
+
 function toPublicEvent(doc: unknown) {
   const row = doc && typeof doc === "object" ? (doc as Row) : {};
   const eventDate = getNullableText(row.event_date);
@@ -47,7 +53,7 @@ function toPublicEvent(doc: unknown) {
     title: getText(row.title),
     category: getText(row.category),
     description: getText(row.description),
-    image: getText(row.image),
+    image: visitorImage(getText(row.image)),
     location: getText(row.location),
     price: getText(row.price),
     monthIndex: derivedMonth,
@@ -115,7 +121,7 @@ function toAlesyaEvent(value: unknown): AppEvent | null {
     title,
     category: text("category"),
     description: text("description"),
-    image: text("image"),
+    image: visitorImage(text("image")),
     location: optionalText("location"),
     price: optionalText("price"),
     status,

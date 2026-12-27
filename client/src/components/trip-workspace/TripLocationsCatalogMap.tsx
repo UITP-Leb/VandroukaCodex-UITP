@@ -5,6 +5,7 @@ import L from "leaflet";
 import { CircleMarker, MapContainer, TileLayer, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { CARTO_OSM_ATTRIBUTION, CARTO_VOYAGER_TILE_URL } from "@/lib/cartoBasemap";
+import "@/lib/leafletUnload";
 import { catalogDisplayName } from "@/lib/catalogLocations";
 import { catalogLocalizedCityLabel } from "@/lib/catalogLocalization";
 import type { CatalogLocation } from "@/types/tripLocationsCatalog";

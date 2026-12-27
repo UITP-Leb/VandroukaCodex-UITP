@@ -25,7 +25,7 @@ import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useMemo, u
 import { usePathname, useRouter } from "next/navigation";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { useAuthStore } from "@/store/authStore";
+import { forgetRecentAccount, useAuthStore } from "@/store/authStore";
 import {
   type PrivacySettings,
   type ProfileData,
@@ -243,7 +243,7 @@ function EditProfileSection({
       onDone?.();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setStatus(t("profileScreen.status.emailInUse"));
-      else setStatus(t("common.saveFailed"));
+      else setStatus(authErrorMessage(error, t, "common.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -504,6 +504,7 @@ function DangerSection({ setStatus }: { setStatus: (message: string) => void }) 
   const locale = getLocaleFromPath(pathname ?? "") ?? DEFAULT_LOCALE;
   const { exportRemoteProfile, markDeleted } = useProfileStore();
   const logout = useAuthStore((state) => state.logout);
+  const userId = useAuthStore((state) => state.user?.id);
   const [confirm, setConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
   const deleteToken = t("profileScreen.danger.deleteToken");
@@ -524,6 +525,7 @@ function DangerSection({ setStatus }: { setStatus: (message: string) => void }) 
     setDeleting(true);
     try {
       await api.delete("/auth/me");
+      if (userId) forgetRecentAccount(userId);
       markDeleted();
       await logout();
       router.replace(withLocale("/", locale));
