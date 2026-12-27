@@ -184,3 +184,49 @@ test("a text typed while a picture uploads stays in the form, and a closed form 
   await page.waitForTimeout(500);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("the answer to archiving a place leaves the record opened after it", async ({ page }) => {
+  let answer;
+  await page.route(/\/api\/admin\/content\/catalog/, async (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    await new Promise((resolve) => { answer = resolve; });
+    await route.fulfill({ json: { ok: true, row: { id: "qa-poi-archived" } } });
+  });
+  await openSection(page, "catalog");
+  await page.locator(".vandrouka-catalog-card").first().getByRole("button", { name: "В архив" }).click();
+  await expect.poll(() => Boolean(answer)).toBe(true);
+  await page.getByRole("button", { name: "Добавить место" }).click();
+  const name = editorField(page, "Название (основное)").locator("input");
+  await name.fill("Набрано во время ответа");
+  answer();
+  await expect(page.getByRole("status").filter({ hasText: "Место отправлено в архив." })).toBeAttached();
+  await expect(name).toHaveValue("Набрано во время ответа");
+});
+
+for (const [resource, field, answered, change] of [
+  ["trips", "Название", "Поездка сохранена.", "name"],
+  ["users", "Имя", "Пользователь сохранён.", "name"],
+]) {
+  test(`the form of the ${resource} section sends only what was changed in it`, async ({ page }) => {
+    // The member can change the other fields while the form is open.
+    const sent = [];
+    await page.route(`**/api/admin/operations/${resource}/*`, async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true, row: {} } });
+    });
+    await openSection(page, resource);
+    const edit = page.getByRole("button", { name: "Изменить", exact: true }).first();
+    const saved = page.getByRole("status").filter({ hasText: answered });
+    await edit.click();
+    await editorField(page, field).locator("input").fill("QA новое название");
+    await page.getByRole("button", { name: "Сохранить изменения" }).click();
+    await expect(saved).toBeVisible();
+    expect(sent).toEqual([{ [change]: "QA новое название" }]);
+
+    await edit.click();
+    await page.getByRole("button", { name: "Сохранить изменения" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(saved).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+}

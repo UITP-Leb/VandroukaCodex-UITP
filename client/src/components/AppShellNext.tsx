@@ -54,7 +54,7 @@ export function AppShellNext({ children }: { children: ReactNode }) {
   const { isGuest } = useAuthStore();
   const profileAvatar = useProfileStore((s) => s.profile.avatar);
   const userAvatar = user?.avatar || profileAvatar || undefined;
-  const { tier, subscription, loadSubscription, reset: resetSubscription } = useSubscriptionStore();
+  const { tier, isLoaded: isPlanKnown, subscription, loadSubscription, reset: resetSubscription } = useSubscriptionStore();
   const activeTripId = useTripsStore((s) => s.activeTrip);
   const activeTrip = useTripsStore((s) => s.trips.find((tr) => tr.id === s.activeTrip) ?? null);
   const navPathFor = useCallback(
@@ -310,7 +310,7 @@ export function AppShellNext({ children }: { children: ReactNode }) {
         </nav>
 
         <div className={styles.sidebarFooter}>
-          <div className={styles.footerBlock}>
+          {isPlanKnown && <div className={styles.footerBlock}>
             <div className={styles.footerBlockRow}>
               <span className={styles.planName}>
                 {t("home.yourPlan")} {subscriptionTierName(t, tier)}
@@ -329,7 +329,7 @@ export function AppShellNext({ children }: { children: ReactNode }) {
                 {t("subscription.trialDaysLeft", { count: trialDaysLeft })}
               </div>
             )}
-          </div>
+          </div>}
 
           <button
             type="button"

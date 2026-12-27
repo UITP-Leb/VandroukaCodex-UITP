@@ -579,6 +579,7 @@ export function GuestPlannerClient() {
                     </button>
                     <div className={styles.placeFooter}>
                       {(place.isFree || place.entryFee != null) && <span className={styles.placeMeta}>{place.isFree ? t("guestPlanner.places.free") : t("guestPlanner.places.fee", { amount: numberFormat.format(place.entryFee!) })}</span>}
+                      {place.image && place.photoCredit && <a className={styles.placeSource} href={place.photoCredit.sourceUrl ?? undefined} target="_blank" rel="noopener noreferrer" aria-label={t("catalog.photoCreditAria", { attribution: place.photoCredit.attribution, license: place.photoCredit.license })}>{place.photoCredit.attribution} · {place.photoCredit.license}</a>}
                     </div>
                   </div>
                 );
