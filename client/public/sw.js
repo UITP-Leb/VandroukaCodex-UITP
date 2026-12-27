@@ -1,6 +1,6 @@
 // Vandrouka Service Worker
 // Bump CACHE_VERSION after deploy to drop stale HTML/image caches.
-const CACHE_VERSION = 'v16';
+const CACHE_VERSION = 'v17';
 const CACHE_STATIC = `vandrouka-static-${CACHE_VERSION}`;
 const CACHE_PAGES  = `vandrouka-pages-${CACHE_VERSION}`;
 const CACHE_TILES  = `vandrouka-tiles-${CACHE_VERSION}`;
@@ -94,6 +94,9 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
+
+  // The backend says itself how long its photos may be kept: a stored copy would hide a replaced one
+  if (url.pathname.startsWith('/remote-api/')) return;
 
   // Next.js hashed build assets — network only (SW cache-first breaks CSS after deploy)
   if (url.pathname.startsWith('/_next/static/')) {
