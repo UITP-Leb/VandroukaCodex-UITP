@@ -230,8 +230,9 @@
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
+  // The gradient is the same in both themes, and so are the letters on it.
   background: linear-gradient(135deg, #7c516e, #4d7895);
-  color: var(--c-text-inverse);
+  color: #fff;
   font-weight: 900;
   letter-spacing: 0;
 }

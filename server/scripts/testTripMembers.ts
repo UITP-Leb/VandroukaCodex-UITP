@@ -3,6 +3,7 @@
  * marks, and the values that settings, tasks, the route and the wizard accept.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import http from "node:http";

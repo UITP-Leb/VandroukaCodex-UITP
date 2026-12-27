@@ -3,6 +3,7 @@
  * installation was cut off, one with a part of the place catalog, and an old copy with UUID user ids.
  * Needs DATABASE_URL of a role that may create databases. The databases of the test are its own.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

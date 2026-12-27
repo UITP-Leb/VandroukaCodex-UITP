@@ -333,6 +333,12 @@ test("missing coordinates stay empty and unsafe links are dropped", () => {
   assert.equal(event.sourceRow, 150);
   assert.equal(event.sourceYear, 2024);
 });
+test("a catalog photo of the import is given at the address that visitors can open", () => {
+  const image = (value: string) => publicEventsFromRows([row("photo", "published", "verified", { image: value })])[0]!.image;
+  assert.equal(image("/api/locations/catalog/mir/photo.webp"), "/remote-api/locations/catalog/mir/photo.webp");
+  assert.equal(image("/api/cms/media/file/1.webp"), "/api/cms/media/file/1.webp", "media of the CMS stay where they are");
+  assert.equal(image("https://example.org/a.jpg"), "https://example.org/a.jpg");
+});
 test("Alesya reads the same publication state on top of the 179 records", () => {
   const events = alesyaEventsFromRows([
     row("glusha", "published", "verified", { title: "Глушанский хуторок, редакция", description: "Проверенный новый текст", source_year: 2024, source_row: 150 }),
@@ -364,6 +370,24 @@ test("Alesya presents an event with a coming date as confirmed", () => {
   assert.doesNotMatch(coming, /2024|справка по выпуску/);
   assert.match(card("Праздник старой мельницы"), /справка по выпуску 2021 года \| подтверждённая дата выпуска 2021: 2021-07-10/);
   assert.doesNotMatch(card("Ярмарка трёх рек"), /2024/);
+});
+test("Alesya knows the ceremonies of one year and the second records as the calendar does", () => {
+  const titles = (question: string, options = {}) => findAnnualEventMatches(question, { limit: 8, ...options }).map(({ event }) => event.sourceIndex);
+  assert.deepEqual(titles("Январские музыкальные вечера").filter((index) => index === 2 || index === 13), [2]);
+  assert.deepEqual(titles("Музыкальные вечера в Мирском замке").filter((index) => index === 72 || index === 79), [72]);
+  const december = titles("Какие события в декабре?");
+  assert.ok(december.length > 0 && !december.includes(178), "a ceremony of 2024 is not on in December");
+  const inTrip = titles("Какие события во время поездки?", { startDate: "2027-12-17", endDate: "2027-12-20" });
+  assert.ok(inTrip.length > 0 && !inTrip.includes(178));
+  const byName = buildAnnualEventKnowledgeForAlesya("Белыничи культурная столица");
+  assert.match(byName, /событие №178\] [^|]+\| разовое мероприятие, не повторяется; справка по выпуску 2024 года/);
+
+  const year = new Date().getFullYear() + 1;
+  const announced = alesyaEventsFromRows([
+    row("belynichi", "published", "verified", { title: "Белыничи – культурная столица", event_date: `${year}-12-19`, source_year: 2024, source_row: 178 }),
+  ]);
+  const events = findAnnualEventMatches("Какие события в декабре?", { limit: 8, events: announced }).map(({ event }) => event.title);
+  assert.ok(events.includes("Белыничи – культурная столица"), "a date set by an editor counts");
 });
 test("a month counts only when it is a word of its own", () => {
   const months = (question: string, options = {}) => new Set(findAnnualEventMatches(question, { limit: 8, ...options })

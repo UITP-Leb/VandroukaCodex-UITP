@@ -67,6 +67,7 @@ Belarus.travel scraping is a manual one-shot ETL only and must never run from ap
 - `catalog:belarus-travel:preview100` scrapes exactly 100 landmark pages into a clean dedicated snapshot with photos and Geoapify, requires at least 75% coordinate coverage across attraction cards, imports only `ready` non-lodging rows into the currently configured PostgreSQL database, then runs `rag:index` so Alesya can retrieve them immediately.
 - `catalog:belarus-travel:production3000` does the same for exactly 3000 discovered landmark pages. A failed snapshot coverage gate, or more than 10% of unread pages (`--max-failed`), prevents database import; a clean run replaces the former snapshot only after the gate; `needs-geocode`, `lodging`, and `failed` rows remain snapshot-only.
 - A card belongs to the row of its source page. A row without a source page is matched by name only within 3 km; same-named places are never merged by their city.
+- A card joined into another one (`source_reference = 'MERGED_INTO:<id>'`) stays archived: no import matches it by name, updates it or publishes it again.
 - Snapshot DB import uses the already-downloaded normalized WebP files; it must not redownload source photos. Moderated catalog rows remain protected. These scripts write to whichever `DATABASE_URL` the server process is configured to use: a local run updates the local app; a production-site update requires running the same command in the VPS production environment after deployment.
 
 ## Belarus.by curated import

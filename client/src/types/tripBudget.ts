@@ -10,7 +10,7 @@ import {
   Ticket,
   UtensilsCrossed,
 } from "lucide-react";
-import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { numberLocale } from "@/i18n/locales";
 
 export type BudgetCategoryId =
   | "transport"
@@ -115,7 +115,7 @@ export function formatBudgetAmount(value: number, currency = "USD", locale?: str
   const activeLocale =
     locale ??
     (typeof document !== "undefined" ? document.documentElement.lang : undefined);
-  const formatted = abs.toLocaleString(BROWSER_LOCALE_TAGS[normalizeAppLocale(activeLocale)], {
+  const formatted = abs.toLocaleString(numberLocale(activeLocale), {
     minimumFractionDigits: abs % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   });

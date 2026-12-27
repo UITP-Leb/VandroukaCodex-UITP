@@ -125,6 +125,34 @@ test("a second attempt to save a new place changes its draft and creates no othe
   await expect(editorField(page, "Название (основное)").locator("input")).toHaveValue("QA новое место");
 });
 
+test("a late answer to a save does not touch the record opened after it", async ({ page }) => {
+  let refuse;
+  await page.route(/\/api\/admin\/content\/catalog/, async (route) => {
+    const method = route.request().method();
+    if (method === "GET") return route.fallback();
+    if (method === "POST") return route.fulfill({ status: 201, json: { ok: true, row: { id: "qa-poi-new-draft" } } });
+    await new Promise((resolve) => { refuse = resolve; });
+    await route.fulfill({ status: 400, json: { error: "Название BE: не длиннее 200 символов" } });
+  });
+  await openSection(page, "catalog");
+  const name = editorField(page, "Название (основное)").locator("input");
+  await page.getByRole("button", { name: "Добавить место" }).click();
+  await name.fill("QA новое место");
+  await page.getByRole("button", { name: "Сохранить черновик" }).click();
+  await expect.poll(() => Boolean(refuse)).toBe(true);
+  await page.getByRole("button", { name: "Отмена", exact: true }).click();
+  await page.locator(".vandrouka-catalog-card").first().click();
+  await expect(name).not.toHaveValue("QA новое место");
+  refuse();
+  await expect(page.getByRole("alert").filter({ hasText: "Название BE" })).toBeVisible();
+  const [saved] = await Promise.all([
+    page.waitForRequest((request) => request.method() === "PATCH"),
+    page.getByRole("button", { name: "Сохранить изменения" }).click(),
+  ]);
+  expect(saved.url()).not.toContain("qa-poi-new-draft");
+  refuse();
+});
+
 test("a text typed while a picture uploads stays in the form, and a closed form stays closed", async ({ page }) => {
   let finishUpload;
   await page.route("**/api/admin/content/media-upload", async (route) => {

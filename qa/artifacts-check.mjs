@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { repoRoot } from "./env/runtime.mjs";
 import { assertArtifactPath } from "./env/safety.mjs";
+import { readZip } from "./env/zip.mjs";
 
 const artifactsRoot = path.join(repoRoot, "qa", "artifacts");
 assertArtifactPath(artifactsRoot, artifactsRoot);
@@ -23,20 +23,22 @@ function scanText(label, text) {
   for (const [finding, pattern] of secretPatterns) if (pattern.test(text)) failures.push(`${label}: ${finding}`);
 }
 
-function scanZip(candidate) {
-  const listing = spawnSync("tar", ["-tf", candidate], { encoding: "utf8", windowsHide: true, maxBuffer: 10_000_000 });
-  if (listing.status !== 0) {
-    failures.push(`${path.relative(repoRoot, candidate)}: archive could not be inspected`);
+async function scanZip(candidate) {
+  const label = path.relative(repoRoot, candidate);
+  let entries;
+  try { entries = readZip(await fs.readFile(candidate)); } catch (error) {
+    failures.push(`${label}: archive could not be inspected (${error.message})`);
     return;
   }
-  for (const entry of listing.stdout.split(/\r?\n/).filter(Boolean)) {
-    if (path.isAbsolute(entry) || entry.split(/[\\/]/).includes("..")) {
-      failures.push(`${path.relative(repoRoot, candidate)}: unsafe archive entry`);
+  for (const entry of entries) {
+    if (path.isAbsolute(entry.name) || entry.name.split(/[\\/]/).includes("..")) {
+      failures.push(`${label}: unsafe archive entry`);
       continue;
     }
-    if (/\.(?:png|jpe?g|webp|webm|woff2?|ttf)$/i.test(entry)) continue;
-    const content = spawnSync("tar", ["-xOf", candidate, entry], { encoding: "utf8", windowsHide: true, maxBuffer: 20_000_000 });
-    if (content.status === 0) scanText(`${path.relative(repoRoot, candidate)}!${entry}`, content.stdout);
+    if (/\.(?:png|jpe?g|webp|webm|woff2?|ttf)$/i.test(entry.name)) continue;
+    try { scanText(`${label}!${entry.name}`, entry.read().toString("utf8")); } catch (error) {
+      failures.push(`${label}!${entry.name}: entry could not be inspected (${error.message})`);
+    }
   }
 }
 
@@ -52,7 +54,7 @@ async function walk(directory) {
     else {
       checked += 1;
       if (/\.zip$/i.test(entry.name)) {
-        scanZip(candidate);
+        await scanZip(candidate);
         continue;
       }
       if (/\.har$/i.test(entry.name)) {

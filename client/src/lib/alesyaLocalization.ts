@@ -59,8 +59,10 @@ export function detectAlesyaLanguage(message: string, locale?: string): AlesyaLa
       : englishWords.length >= 2
         || ((opensInEnglish || normalizedLocale.startsWith("en")) && latinWords.length >= cyrillicWords.length);
     if (englishSentence) return "en";
-    if (normalizedLocale.startsWith("be")) return "be";
-    return cyrillicLanguage(text) ?? "ru";
+    const language = cyrillicLanguage(text);
+    if (!normalizedLocale.startsWith("be")) return language ?? "ru";
+    // Letters alone may belong to a name («Мирский замок»): a Belarusian interface needs a Russian word.
+    return language === "ru" && cyrillicWords.some((word) => RUSSIAN_WORD_RE.test(word.toLowerCase())) ? "ru" : "be";
   }
 
   if ((message.match(LATIN_WORD_RE) ?? []).length >= 3 || ENGLISH_SIGNAL_RE.test(text)) return "en";

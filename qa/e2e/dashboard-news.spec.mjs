@@ -34,3 +34,19 @@ test("the dashboard shows the news as the administrators left them", async ({ pa
   await page.goto("/ru/dashboard/news", { waitUntil: "domcontentloaded" });
   await expect(page.getByText("ТОП-10 лучших санаториев", { exact: false }).first()).toBeVisible();
 });
+
+test("the photo of every news card touches the top of the card", async ({ page }) => {
+  test.skip(!email || !password, "Disposable QA account required");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page);
+  const row = (id, title, desc) => ({ id, tag: "Афиша", title, desc, image: "/dipriz.webp", body: [desc] });
+  const stored = [row("lead", "Главная новость", "Кратко"), row("long", "Длинная новость", "Много слов ".repeat(30)), row("short", "Короткая новость", "Кратко")];
+  await page.route(/\/news$/, (route) => (route.request().resourceType() === "fetch" ? route.fulfill({ json: stored }) : route.fallback()));
+
+  await page.goto("/ru/dashboard/news", { waitUntil: "domcontentloaded" });
+  for (const name of [/Длинная новость/, /Короткая новость/]) {
+    const card = page.getByRole("button", { name });
+    await expect(card).toBeVisible();
+    expect(await card.evaluate((element) => Math.round(element.firstElementChild.getBoundingClientRect().top - element.getBoundingClientRect().top)), String(name)).toBeLessThanOrEqual(1);
+  }
+});

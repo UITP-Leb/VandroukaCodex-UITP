@@ -37,7 +37,7 @@ import {
   type GuestPlannerPlace,
   type GuestPlannerPreview,
 } from "@/lib/guestPlanner";
-import { isSupportedLocale, withLocale } from "@/i18n/locales";
+import { isSupportedLocale, numberLocale, withLocale } from "@/i18n/locales";
 import { useAuthStore } from "@/store/authStore";
 import styles from "./GuestPlannerClient.module.scss";
 
@@ -351,7 +351,7 @@ export function GuestPlannerClient() {
   const selectedPlaces = form.poiIds.flatMap((id) => chosenPlaces[id] ?? catalog.find((place) => place.id === id) ?? []);
 
   const stepLabels = [t("guestPlanner.steps.details"), t("guestPlanner.steps.places"), t("guestPlanner.steps.preview"), t("guestPlanner.steps.transport")];
-  const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const numberFormat = useMemo(() => new Intl.NumberFormat(numberLocale(locale)), [locale]);
   const duration = preview?.plan.route.durationSeconds != null ? guestRouteDuration(preview.plan.route.durationSeconds) : null;
   const durationLabel = duration && t("guestPlanner.preview.durationValue", { hours: duration.hours, minutes: duration.minutes });
   const minStartDate = todayIsoDate();

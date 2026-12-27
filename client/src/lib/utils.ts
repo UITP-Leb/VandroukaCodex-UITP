@@ -1,5 +1,5 @@
 import { type ClassValue, clsx } from "clsx";
-import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { normalizeAppLocale, numberLocale } from "@/i18n/locales";
 
 export function cn(...inputs: ClassValue[]) {
   return clsx(inputs);
@@ -35,7 +35,7 @@ function toCurrency(value: string): Currency {
  */
 export function formatPrice(amount: number, currency: string = "EUR", locale?: string): string {
   const cur = toCurrency(currency);
-  const formatted = new Intl.NumberFormat(BROWSER_LOCALE_TAGS[normalizeAppLocale(locale)], {
+  const formatted = new Intl.NumberFormat(numberLocale(locale), {
     maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
   }).format(amount);
   // EUR/USD — символ ПЕРЕД числом, BYN/RUB — ПОСЛЕ.
@@ -52,8 +52,7 @@ export function formatCurrency(amount: number, currency: string = "BYN", locale?
   const cur = toCurrency(currency);
   const appLocale = normalizeAppLocale(locale);
   const symbol = appLocale === "ru" || appLocale === "be" ? CYRILLIC_CURRENCY_LABEL[cur] : cur;
-  // Chromium has no Belarusian numbers and would take the language of the browser: they look like the Russian ones.
-  const formatted = new Intl.NumberFormat([BROWSER_LOCALE_TAGS[appLocale], "ru-BY"], {
+  const formatted = new Intl.NumberFormat(numberLocale(appLocale), {
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(amount);

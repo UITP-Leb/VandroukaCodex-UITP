@@ -2,6 +2,7 @@
  * What Alesya finds for a question, and what is left of the search and of its index when the provider
  * of vectors or the web fails. Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";

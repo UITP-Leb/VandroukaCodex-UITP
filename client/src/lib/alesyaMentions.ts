@@ -8,8 +8,9 @@ export const ALESYA_NAME = "Алеся";
 export const ALESYA_MENTION =
   /@(?:Алес(?:я|ю|е|и|і|ей|яй)|Alesya|AI[\s\u00a0]?(?:[Гг][иі]д|[Gg]uide))(?![\p{Script=Cyrillic}\p{Script=Latin}\p{N}_])/iu;
 
+/** The question without the name and without the comma that followed it. */
 export function stripAlesyaMention(text: string): string {
-  return text.replace(ALESYA_MENTION, "").trim();
+  return text.replace(ALESYA_MENTION, "").replace(/^[\s,:;.!—–]+/, "").trim();
 }
 
 /**

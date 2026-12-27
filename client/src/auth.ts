@@ -15,7 +15,8 @@ function canonicalAuthUrl(): string {
     ""
   ).trim();
 
-  if (process.env.NODE_ENV !== "production") return configured || "http://localhost:3000";
+  // The QA stack serves the production build on a loopback address.
+  if (process.env.NODE_ENV !== "production" || process.env.APP_ENV === "qa") return configured || "http://localhost:3000";
 
   try {
     const url = new URL(configured);

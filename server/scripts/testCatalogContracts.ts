@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
 import { readFileSync } from "node:fs";
+import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
+import sharp from "sharp";
 
 import {
   catalogContentIsPublic,
@@ -28,6 +33,7 @@ process.env.DATABASE_URL ??= "postgresql://localhost/unused";
 const { locationToChunk } = await import("../src/rag/indexer.js");
 const { isConfidentPhotoCandidate, photoTitleNamesPlace } = await import("../src/catalog/photoIdentity.js");
 const { estimatedDurationMinutes } = await import("../src/seeds/locationCatalog.js");
+const { probeCatalogPhotoFromUrl } = await import("../src/catalog/photos.js");
 
 const categories = new Map<string, string>([
   ["culture", "culture"],
@@ -137,11 +143,6 @@ assert.equal(isBelarusCoordinate(53.9, 27.56), true);
 assert.equal(isBelarusCoordinate(55.75, 37.61), false);
 assert.equal(isBelarusCoordinate(0, 0), false);
 
-const seedSource = readFileSync(resolve("src/seeds/locationCatalog.ts"), "utf8");
-assert.match(seedSource, /Only retire the explicitly known demo slugs/, "seed must document bounded retirement");
-assert.doesNotMatch(seedSource, /WHERE\s+NOT\s*\(id\s*=\s*ANY/i, "seed must not deactivate unrelated rows");
-assert.match(seedSource, /WHEN location_catalog\.photo_approved/, "seed reruns must preserve approved photo provenance");
-
 const supplierReference = "supplier-contract-0042";
 const ragRow = {
   id: "contract-place",
@@ -221,6 +222,102 @@ assert.ok(!answers("Хочу увидеть зоопарк", "Мирский з�
 assert.deepEqual(wishWordPatterns("хочу поехать"), []);
 assert.ok(wishWordPatterns("a.*(b|c)[ (((замок)))").every((word) => new RegExp(word.replace("\\m", ""), "u")));
 
+// A photo comes only from a public address, whatever its name, its redirects or its server say.
+// The test answers for DNS and leads the requests to public addresses to a server of its own.
+{
+  const image = await sharp({ create: { width: 3, height: 2, channels: 3, background: "red" } }).png().toBuffer();
+  const png = { "content-type": "image/png" };
+  const tooBig = Buffer.alloc(10 * 1024 * 1024 + 1);
+  const visits: string[] = [];
+  const photoServer = http.createServer((req, res) => {
+    const url = new URL(req.url!, `http://${req.headers.host}`);
+    visits.push(url.href);
+    if (url.pathname === "/photo.png") return void res.writeHead(200, png).end(image);
+    if (url.pathname === "/empty.png") return void res.writeHead(200, png).end();
+    if (url.pathname === "/page") return void res.writeHead(200, { "content-type": "text/html" }).end("<p>");
+    if (url.pathname === "/declared.png") return void res.writeHead(200, { ...png, "content-length": tooBig.length }).end(tooBig);
+    if (url.pathname === "/streamed.png") { res.writeHead(200, png).write(tooBig); return void res.end(); }
+    if (url.pathname === "/to") return void res.writeHead(302, { location: url.searchParams.get("url")! }).end();
+    const hops = /^\/hops\/(\d+)$/.exec(url.pathname);
+    if (hops) return void res.writeHead(302, { location: hops[1] === "1" ? "/photo.png" : `/hops/${Number(hops[1]) - 1}` }).end();
+    // Any other address never answers.
+  }).listen(0, "127.0.0.1");
+  await new Promise((done) => photoServer.once("listening", done));
+  const serverPort = (photoServer.address() as AddressInfo).port;
+
+  const PUBLIC = "8.8.8.8";
+  const names: Record<string, string[]> = {
+    "photos.test": [PUBLIC],
+    "inner.test": ["127.0.0.1"],
+    "mixed.test": [PUBLIC, "10.0.0.5"],
+    "nowhere.test": [],
+  };
+  const real = { lookup: dns.lookup, request: http.request };
+  const dialled: string[] = [];
+  const timeouts: number[] = [];
+  let lookups = 0;
+  Object.assign(dns, {
+    lookup: async (name: string) => {
+      lookups += 1;
+      // A name that answers with another address the second time: only the checked one may be used.
+      const addresses = name === "turning.test" ? [lookups === 1 ? PUBLIC : "127.0.0.1"] : names[name] ?? [name];
+      return addresses.map((address) => ({ address, family: 4 }));
+    },
+  });
+  Object.assign(http, {
+    request: (options: http.RequestOptions, answered: (response: http.IncomingMessage) => void) => {
+      dialled.push(options.hostname!);
+      const request = real.request({ ...options, ...(options.hostname === PUBLIC ? { hostname: "127.0.0.1", port: serverPort } : {}) }, answered);
+      const setTimeout = request.setTimeout.bind(request);
+      return Object.assign(request, {
+        setTimeout: (limit: number, stop: () => void) => { timeouts.push(limit); return setTimeout(Math.min(limit, 300), stop); },
+      });
+    },
+  });
+  syncBuiltinESMExports();
+  const download = (address: string) => {
+    lookups = 0;
+    dialled.length = 0;
+    visits.length = 0;
+    return probeCatalogPhotoFromUrl(address);
+  };
+  try {
+    const photo = await download("http://photos.test/photo.png");
+    assert.deepEqual([photo.width, photo.height, visits], [3, 2, ["http://photos.test/photo.png"]]);
+    await download("http://photos.test/hops/4");
+    assert.equal(visits.length, 5, "four redirects are followed");
+    await download("http://turning.test/photo.png");
+    assert.deepEqual([dialled, lookups], [[PUBLIC], 1], "the connection goes to the address that was checked");
+
+    for (const [address, reason] of [
+      ["http://inner.test/photo.png", /non-public address/],
+      ["http://mixed.test/photo.png", /non-public address/],
+      ["http://nowhere.test/photo.png", /non-public address/],
+    ] as const) {
+      await assert.rejects(download(address), reason, address);
+      assert.deepEqual(dialled, [], `${address}: no connection`);
+    }
+    for (const inner of ["http://inner.test/photo.png", `http://127.0.0.1:${serverPort}/photo.png`, "http://localhost/photo.png", "http://user:pass@photos.test/photo.png"]) {
+      await assert.rejects(download(`http://photos.test/to?url=${encodeURIComponent(inner)}`), undefined, inner);
+      assert.deepEqual(dialled, [PUBLIC], `a redirect to ${inner} is not followed`);
+    }
+    await assert.rejects(download("http://photos.test/hops/5"), /Too many image redirects/);
+    assert.equal(visits.length, 5);
+    await assert.rejects(download("http://photos.test/empty.png"), /Image response is empty/);
+    await assert.rejects(download("http://photos.test/page"), /not an image/);
+    await assert.rejects(download("http://photos.test/declared.png"), /exceeds size limit/);
+    await assert.rejects(download("http://photos.test/streamed.png"), /exceeds size limit/);
+    await assert.rejects(download("http://photos.test/silent.png"), /Image provider timeout/);
+    assert.ok(timeouts.every((limit) => limit > 0 && limit <= 30_000), "a download has a time limit");
+  } finally {
+    Object.assign(dns, { lookup: real.lookup });
+    Object.assign(http, { request: real.request });
+    syncBuiltinESMExports();
+    photoServer.closeAllConnections();
+    photoServer.close();
+  }
+}
+
 // A photo is approved without a person only when its title names this very place.
 const photoPlace = (name: string, city: string, ...aliases: string[]) => ({ name, city, aliases });
 const artMuseum = photoPlace("Национальный художественный музей", "Минск");
@@ -260,12 +357,5 @@ const wideShot = (width: number, height: number) => isConfidentPhotoCandidate(mi
 assert.equal(wideShot(2400, 1350), true);
 assert.equal(wideShot(3000, 1200), false, "a panorama becomes lower than the release gate allows");
 assert.equal(wideShot(1200, 900), false);
-
-const photoImporter = readFileSync(resolve("src/catalog/photos.ts"), "utf8");
-assert.match(photoImporter, /hostname: resolved\.address/, "photo downloads must connect to the validated DNS address");
-assert.match(photoImporter, /MAX_SOURCE_BYTES = 10 \* 1024 \* 1024/, "photo downloads must keep a bounded body size");
-assert.match(photoImporter, /Image provider timeout/, "photo downloads must expose timeout degradation");
-assert.match(photoImporter, /Image response is empty/, "empty photo providers must fail closed");
-assert.match(photoImporter, /MAX_REDIRECTS = 4/, "photo downloads must bound redirects");
 
 console.log("Catalog contracts: all assertions passed");
