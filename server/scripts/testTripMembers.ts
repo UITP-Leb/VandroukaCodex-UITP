@@ -98,7 +98,7 @@ try {
     assert.equal((await preferencesOf(anna)).bringing, "");
   });
 
-  await check("a public link ends with the membership of its author", async () => {
+  await check("a public link ends with the membership of its author or with the group", async () => {
     const share = async (user: string) => {
       const created = await call(user, "POST", "/share-link", {});
       assert.equal(created.status, 201);
@@ -115,8 +115,20 @@ try {
     assert.deepEqual([await opens(organizers), await opens(deleted)], [200, 404]);
     // Whoever comes back makes a new link; the old one stays closed.
     await join(boris);
-    assert.deepEqual([await opens(left), await opens(await share(boris))], [404, 200]);
+    const again = await share(boris);
+    assert.deepEqual([await opens(left), await opens(again)], [404, 200]);
     await join(vera);
+
+    // Somebody who left when links were not revoked yet.
+    await query("DELETE FROM trip_members WHERE trip_id = $1 AND user_id = $2", [tripId, boris]);
+    assert.deepEqual([await opens(again), await opens(organizers)], [404, 200]);
+    await join(boris);
+
+    // Closing the group ends all of them, and opening it again does not bring them back.
+    assert.equal((await call(owner, "POST", "/group/status", { status: "closed" })).status, 200);
+    assert.deepEqual([await opens(again), await opens(organizers)], [404, 404]);
+    assert.equal((await call(owner, "POST", "/group/status", { status: "active" })).status, 200);
+    assert.deepEqual([await opens(organizers), await opens(await share(owner))], [404, 200]);
   });
 
   await check("leaving works while the others read and change the trip", async () => {
@@ -186,6 +198,18 @@ try {
       await refused("PATCH", "/creation", wrong, "TRIP_ANSWERS_INVALID");
     }
     await refused("PUT", "/creation", { ...state, travelDates: { ...state.travelDates, ...dates } }, "TRIP_ANSWERS_INVALID");
+    const tooLong = { departureDate: "2027-05-10", returnDate: "2029-05-10" };
+    await refused("PATCH", "/creation", { travelDates: tooLong }, "TRIP_TOO_LONG");
+    // A trip that has its dates from the wizard only is checked as well, a trip saved earlier stays editable.
+    const longDates = { startDate: tooLong.departureDate, endDate: tooLong.returnDate };
+    await query(
+      `UPDATE trips SET start_date = NULL, end_date = NULL,
+         creation_state_json = jsonb_set(creation_state_json, '{travelDates}', $2::jsonb) WHERE id = $1`,
+      [tripId, JSON.stringify({ ...tooLong, flexibleDates: false })]
+    );
+    await refused("PATCH", "", longDates, "TRIP_TOO_LONG");
+    await query("UPDATE trips SET start_date = $2, end_date = $3 WHERE id = $1", [tripId, longDates.startDate, longDates.endDate]);
+    assert.equal((await call(owner, "PATCH", "", { ...longDates, name: "Lakes" })).status, 200);
     for (const possible of [{ travelDates: { departureDate: "2027-05-10", returnDate: null } }, { budgetAmount: 5_000_000, budgetCurrency: "RUB" }]) {
       assert.equal((await call(owner, "PATCH", "/creation", possible)).status, 200);
     }

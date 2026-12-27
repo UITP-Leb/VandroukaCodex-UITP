@@ -44,6 +44,14 @@ export async function revokeShareLinksOfMemberInTx(
   );
 }
 
+/** A closed group is no longer shown to anybody outside it. */
+export async function revokeShareLinksOfTripInTx(client: DbClient, tripId: string): Promise<void> {
+  await client.query(
+    "UPDATE trip_readonly_share_links SET revoked_at = now() WHERE trip_id = $1 AND revoked_at IS NULL",
+    [tripId]
+  );
+}
+
 type SharedLinkRow = {
   id: string;
   trip_id: string;
@@ -54,12 +62,16 @@ export async function loadReadonlyTripShare(rawToken: string) {
   const token = rawToken.trim();
   if (!token || token.length > 256) return null;
 
+  // Whoever left before the release that revokes links with the membership may still have open ones.
   const link = await queryOne<SharedLinkRow>(
-    `SELECT id, trip_id, expires_at
-     FROM trip_readonly_share_links
-     WHERE token_hash = $1
-       AND revoked_at IS NULL
-       AND expires_at > now()`,
+    `SELECT l.id, l.trip_id, l.expires_at
+     FROM trip_readonly_share_links l
+     JOIN trips t ON t.id = l.trip_id
+     WHERE l.token_hash = $1
+       AND l.revoked_at IS NULL
+       AND l.expires_at > now()
+       AND (t.owner_id = l.created_by
+         OR EXISTS (SELECT 1 FROM trip_members tm WHERE tm.trip_id = l.trip_id AND tm.user_id = l.created_by))`,
     [hashShareToken(token)]
   );
   if (!link) return null;
