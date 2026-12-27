@@ -186,6 +186,21 @@
   }
 }
 
+.photoCredit {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 7px;
+  overflow: hidden;
+  border-radius: $radius-control;
+  background: color-mix(in srgb, var(--c-surface) 90%, transparent);
+  color: var(--c-text-muted);
+  font-size: $fs-11;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .inlineBadge {
   display: inline-flex;
   margin-bottom: 8px;

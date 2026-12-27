@@ -164,7 +164,8 @@ export const createChatSlice: TripsSlice<
     try {
       await api.post(`/trips/${tripId}/messages/read`, {
         last_read_message_id: lastReadMessageId,
-      });
+        // The person may leave the page at once: what they have read stays read.
+      }, { keepalive: true });
     } catch (err) {
       console.error("[trips] markChatRead error:", err);
     }

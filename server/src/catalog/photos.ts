@@ -352,10 +352,12 @@ export async function importCatalogPhotoFromUrl(
   }
 }
 
+/** One portion of places without a stored photo, in the order of their ids. `lastId` starts the next portion. */
 export async function syncMissingCatalogPhotos(options?: {
   limit?: number;
   concurrency?: number;
-}): Promise<{ imported: number; skipped: number; failed: number }> {
+  afterId?: string;
+}): Promise<{ imported: number; skipped: number; failed: number; lastId: string | null }> {
   const limit = Math.max(1, options?.limit ?? 200);
   const concurrency = Math.max(1, Math.min(options?.concurrency ?? 4, 8));
 
@@ -383,13 +385,14 @@ export async function syncMissingCatalogPhotos(options?: {
        AND lc.photo_license_code IS NOT NULL
        AND lc.photo_source_url IS NOT NULL
        AND lc.photo_verified_at IS NOT NULL
-     ORDER BY lc.name ASC, lc.id ASC
+       AND ($2::text IS NULL OR lc.id > $2)
+     ORDER BY lc.id ASC
      LIMIT $1`,
-    [limit]
+    [limit, options?.afterId ?? null]
   );
 
   if (rows.length === 0) {
-    return { imported: 0, skipped: 0, failed: 0 };
+    return { imported: 0, skipped: 0, failed: 0, lastId: null };
   }
 
   let imported = 0;
@@ -418,7 +421,7 @@ export async function syncMissingCatalogPhotos(options?: {
   console.log(
     `[catalog-photos] sync batch: imported=${imported} failed=${failed} pending=${skipped}`
   );
-  return { imported, skipped, failed };
+  return { imported, skipped, failed, lastId: rows[rows.length - 1]!.id };
 }
 
 export async function restoreLatestCatalogPhoto(catalogId: string): Promise<boolean> {
@@ -523,6 +526,16 @@ export async function restoreLatestCatalogPhoto(catalogId: string): Promise<bool
   });
 }
 
-export function catalogPhotoPublicPath(catalogId: string): string {
-  return `/api/locations/catalog/${encodeURIComponent(catalogId)}/photo.webp`;
+/** Version of a stored photo in its address, so that a replaced photo gets another address. */
+export function catalogPhotoVersion(contentHash: string): string {
+  return contentHash.slice(0, 16);
+}
+
+/**
+ * With the hash the address belongs to one file and may be kept by browsers for good. Rows of the
+ * database hold the address without a version: it always means the current photo.
+ */
+export function catalogPhotoPublicPath(catalogId: string, contentHash?: string | null): string {
+  const path = `/api/locations/catalog/${encodeURIComponent(catalogId)}/photo.webp`;
+  return contentHash ? `${path}?v=${encodeURIComponent(catalogPhotoVersion(contentHash))}` : path;
 }

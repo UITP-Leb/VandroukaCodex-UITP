@@ -35,6 +35,7 @@ import {
 } from "@/store/profileStore";
 import { useFriendsStore } from "@/store/friendsStore";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { api, ApiError } from "@/lib/apiClient";
 import { cn } from "@/lib/utils";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -487,7 +488,7 @@ function SupportSection({ setStatus }: { setStatus: (message: string) => void })
           <div key={ticket.id} className={styles.ticketItem}>
             <span>{t(`profileScreen.support.typeValues.${ticket.type}`)}</span>
             <strong>{t(`profileScreen.ticketStatus.${ticket.status}`)}</strong>
-            <small>{new Date(ticket.createdAt).toLocaleDateString(i18n.language)}</small>
+            <small>{formatLocaleDate(new Date(ticket.createdAt), i18n.language)}</small>
           </div>
         ))}</div> : <p className={styles.supportEmpty}>{t("profileScreen.support.noTickets")}</p>}
       </section>

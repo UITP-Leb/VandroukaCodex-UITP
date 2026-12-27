@@ -563,7 +563,7 @@ export function GuestPlannerClient() {
                     <button data-testid={`guest-place-${place.id}`} type="button" className={styles.placeCard} aria-pressed={selected} onClick={() => togglePlace(place)}>
                       <span className={styles.placeIndex}>{selected ? form.poiIds.indexOf(place.id) + 1 : <Compass size={17} />}</span>
                       <span className={styles.placeMedia}>
-                        {place.image && <img className={styles.placePhoto} src={catalogPhotoApiUrl(place.id)} alt="" loading="lazy" decoding="async" onError={(event) => { (event.currentTarget.closest(`.${styles.placeShell}`) as HTMLElement | null)?.remove(); }} />}
+                        {place.image && <img className={styles.placePhoto} src={catalogPhotoApiUrl(place.id, place.image)} alt="" loading="lazy" decoding="async" onError={(event) => { (event.currentTarget.closest(`.${styles.placeShell}`) as HTMLElement | null)?.remove(); }} />}
                         <span className={styles.placeCategory}>{t(`catalog.categories.${place.category}`)}</span>
                       </span>
                       <span className={styles.placeBody}>

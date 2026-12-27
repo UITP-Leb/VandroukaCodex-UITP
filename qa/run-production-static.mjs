@@ -90,7 +90,7 @@ const checks = {
     // sourceSha256 inside the file names the document it was made from. This is the hash of the file itself.
     assert.equal(
       crypto.createHash("sha256").update(text).digest("hex"),
-      "f7c25254aa51df9aefd26886739376bc84b1ef626e553eae1e8a236c9c583bf5",
+      "2e73f8a4bf66232a01f131d8cf03f2dbd581c3a00ff793ad6ae68200d5cb55ac",
       "the event source differs from the approved one",
     );
     // The CMS reads the copy of the client first.

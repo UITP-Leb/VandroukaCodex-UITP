@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import L from "leaflet";
 import { useMap } from "react-leaflet";
 import { useTranslation } from "react-i18next";
+import { publicImageSrc } from "@/lib/catalogPhoto";
 import type { RouteStop } from "@/types/tripRoute";
 import styles from "./MapPointCard.module.scss";
 
@@ -112,7 +113,7 @@ export function MapPointCard({ cardRef, stop, onClose, onMoreInfo }: MapPointCar
       {hasImage && stop.image ? (
         <img
           className={styles.image}
-          src={stop.image}
+          src={publicImageSrc(stop.image)}
           alt=""
           onError={() => setHasImage(false)}
         />

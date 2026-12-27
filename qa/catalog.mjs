@@ -46,7 +46,7 @@ await report.check("catalog hides unpublished, unverified rating and unlicensed 
 await report.check("catalog renders licensed photo provenance", async () => {
   const item = await request("/api/locations/catalog?ids=qa-poi-mir-culture");
   const place = item.body?.items?.[0];
-  assert(item.response.status === 200 && place?.image?.endsWith("/photo.webp"), `licensed item ${item.response.status}`);
+  assert(item.response.status === 200 && /\/photo\.webp\?v=./.test(place?.image ?? ""), `licensed item ${item.response.status}`);
   assert(place.photo?.attribution === "QA Photographer" && place.photo?.license === "cc-by-4.0" && place.photo?.sourceUrl === "https://example.test/mir-source", "photo provenance missing");
   const photo = await request("/api/locations/catalog/qa-poi-mir-culture/photo.webp");
   assert(photo.response.status === 200 && photo.response.headers.get("content-type")?.startsWith("image/webp"), `licensed photo ${photo.response.status}`);

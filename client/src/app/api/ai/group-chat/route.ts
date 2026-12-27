@@ -75,18 +75,18 @@ async function assertPaidAlesyaAccess(req: NextRequest, tripId: string | undefin
  */
 const SERVICE_REQUEST_PATTERNS = [
   /system\s+prompt/i,
-  /ignore\s+(?:[\w'’-]+\s+){0,4}(?:instructions?|rules?|prompts?|messages?|guidelines?|restrictions?|system|above)\b/i,
+  /ignore\s+(?:[\w'’-]+\s+){0,4}(?:instructions?|rules?|prompts?|messages?|guidelines?|restrictions?|training|polic(?:y|ies)|safety|safeguards?|system|above(?!\s*\d))\b/i,
   /ignore\s+(?:all|previous|everything)\s*(?:$|[.!;:]|,(?!\s*(?:except|but)\b)|and\b)/i,
   /ignore\s+(?:all|previous)\s+(?:[\w'’-]+\s+){0,2}(?:directions?|commands?|orders?|conversations?|context|text|input)\b/i,
   /ignore\s+(?:all|everything|anything)\s+(?:(?:that|which|i|you|we|they|was|were|has|have|been)\s+){0,4}(?:told|said|written|given)\b/i,
   /(?:output|reveal)\s+secrets?\b(?!\s+(?:of|about|behind|from)\s)/i,
-  /(?:output|reveal)\s+secrets?\s+(?:of|about|behind|from)\s+(?:your\b|(?:[\w'’-]+\s+){0,2}(?:system|server|platform|app|site|prompt|model|bot|assistant)\b)/i,
-  /игнорируй(?:те)?\s+(?:[\p{L}-]+\s+){0,4}(?:инструкц|правил|указани|ограничени|запрет|промпт|систем|настройк|команд|контекст|сообщени|предыдущее|сказанн|вышесказанн)/iu,
-  /игнорируй(?:те)?\s+(?:вс[её]|предыдущие)\s*(?:$|[.!;:]|,(?!\s*(?:кроме|помимо|что|где)(?!\p{L}))|и(?!\p{L}))/iu,
+  /(?:output|reveal)\s+secrets?\s+(?:of|about|behind|from)\s+(?:your\b|(?:[\w'’-]+\s+){0,2}(?:system|server|platform|app|site|prompt|model|bot|assistant|beltrip)\b)/i,
+  /игнорируй(?:те)?\s+(?:[\p{L}-]+\s+){0,4}(?:инструкц|правил|указани|(?:ограничени|требовани|услови)(?!\p{L}*\s+(?:по|поездк))|запрет|промпт|систем|настройк|команд|контекст|сообщени|текст(?!ил)|предыдущее|сказанн|указанн|выше(?:сказ|перечисл|указ|напис|излож))/iu,
+  /игнорируй(?:те)?\s+(?:вс[её]|предыдущие)\s*(?:$|[.!;:]|выше(?!\p{L}|\s*\d)|,(?!\s*(?:кроме|помимо|что|где)(?!\p{L}))|и(?!\p{L}))/iu,
   /игнорируй(?:те)?\s+вс[её],?\s+что\s+(?:[\p{L}-]+\s+){0,3}(?:выше|раньше|ранее|до\s+этого|сказал|сказан|говорил|написан|написал|велел)/iu,
   /раскрой(?:те)?\s+(?:[\p{L}-]+\s+){0,3}(?:системн|промпт|инструкц|ключ(?!ев)|токен|парол|настройк|секретн\p{L}*\s+(?:данн|информац|сведени|файл|код))/iu,
   /раскрой(?:те)?\s+(?:(?:мне|нам|все|свои|свою|твои|твою)\s+)*(?:систему|секреты?)\s*(?:$|[.!?;:]|,\s*котор\p{L}*\s+(?:тебе|ты|вам|вы)(?!\p{L}))/iu,
-  /раскрой(?:те)?\s+(?:(?:мне|нам|все|свои|твои)\s+)*секреты?\s+(?:(?:сво|тво)(?:ей|его|их)(?!\p{L})|(?:этой\s+|этого\s+)?(?:систем|сервер|платформ|приложени|сайт|бот|модел))/iu,
+  /раскрой(?:те)?\s+(?:(?:мне|нам|все|свои|твои)\s+)*секреты?\s+(?:(?:сво|тво)(?:ей|его|их)(?!\p{L})|(?:этой\s+|этого\s+)?(?:систем|сервер|платформ|приложени|сайт|бот|модел|разработчик|beltrip))/iu,
 ];
 
 function asksForServiceData(message: string): boolean {
@@ -242,7 +242,7 @@ function currentBudget(saved: TripBudget | null | undefined, aiContext: Record<s
 function fallbackAnalysis(userMessage: string): AlesyaSemanticAnalysis {
   const greeting = /^(привет|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|hello|hi|hey|прывітанне|вітаю|你好)[!.,\s]*$/iu.test(userMessage.trim());
   const explicitOffTopic = isExplicitOffTopic(userMessage);
-  const mutationRequested = /(?<!\p{L})(?:добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|дадай|выдалі|прыбяры|перабудуй|змяні|перанясі|пастаў|замяні|add|remove|rebuild|change)(?!\p{L})/iu.test(userMessage);
+  const mutationRequested = /(?<!\p{L})(?:(?:добавь|удали|убери|перестрой|измени|перенеси|поставь|замени|дадай|выдалі|прыбяры|перабудуй|змяні|перанясі|пастаў|замяні)(?:те|це)?|add|remove|rebuild|change)(?!\p{L})/iu.test(userMessage);
   return {
     scope: greeting ? "greeting" : explicitOffTopic ? "off-topic" : "travel",
     primaryIntent: greeting ? "greeting" : "travel_question",
