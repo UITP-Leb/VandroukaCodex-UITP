@@ -14,26 +14,36 @@ if [ -z "$NPM_BIN" ]; then
   echo "[backup-timer] ERROR: npm not found in PATH" >&2
   exit 3
 fi
-if [ ! -f "$ROOT_DIR/ops/systemd/vandrouka-db-backup.service" ]; then
-  echo "[backup-timer] ERROR: service template missing" >&2
-  exit 4
-fi
+SERVICES=(vandrouka-db-backup.service vandrouka-db-backup-failed.service)
+for service in "${SERVICES[@]}"; do
+  if [ ! -f "$ROOT_DIR/ops/systemd/$service" ]; then
+    echo "[backup-timer] ERROR: service template missing: $service" >&2
+    exit 4
+  fi
+done
 if [ ! -f "$SERVER_DIR/package.json" ]; then
   echo "[backup-timer] ERROR: server runtime directory not found: $SERVER_DIR" >&2
   exit 5
+fi
+if [ ! -f "$SERVER_DIR/.env.production" ] && [ ! -f "$SERVER_DIR/.env" ]; then
+  echo "[backup-timer] ERROR: no settings file of the server in $SERVER_DIR" >&2
+  exit 6
 fi
 
 escape_sed() { printf '%s' "$1" | sed 's/[&|]/\\&/g'; }
 server_escaped="$(escape_sed "$SERVER_DIR")"
 npm_escaped="$(escape_sed "$NPM_BIN")"
 
-sed \
-  -e "s|__SERVER_DIR__|$server_escaped|g" \
-  -e "s|__NPM_BIN__|$npm_escaped|g" \
-  "$ROOT_DIR/ops/systemd/vandrouka-db-backup.service" \
-  > /etc/systemd/system/vandrouka-db-backup.service
+for service in "${SERVICES[@]}"; do
+  sed \
+    -e "s|__SERVER_DIR__|$server_escaped|g" \
+    -e "s|__NPM_BIN__|$npm_escaped|g" \
+    "$ROOT_DIR/ops/systemd/$service" \
+    > "/etc/systemd/system/$service"
+  chmod 0644 "/etc/systemd/system/$service"
+done
 cp "$ROOT_DIR/ops/systemd/vandrouka-db-backup.timer" /etc/systemd/system/vandrouka-db-backup.timer
-chmod 0644 /etc/systemd/system/vandrouka-db-backup.service /etc/systemd/system/vandrouka-db-backup.timer
+chmod 0644 /etc/systemd/system/vandrouka-db-backup.timer
 
 systemctl daemon-reload
 systemctl enable --now vandrouka-db-backup.timer

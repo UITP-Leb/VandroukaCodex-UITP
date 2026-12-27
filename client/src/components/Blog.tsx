@@ -15,11 +15,13 @@ import { useAuthStore } from "../store/authStore";
 import { useBookmarksStore } from "../store/bookmarksStore";
 import { getAccessToken, tryRefreshTokens } from "../lib/apiClient";
 import { authErrorMessage } from "../lib/authErrorMessage";
+import { showStockCover } from "../lib/blogCover";
 import { showToast } from "../lib/toast";
 import {
-  CATEGORY_LABELS,
+  ARTICLE_LIMITS, CATEGORY_LABELS, isArticleTooLong,
   type BlogCategory, type BlogPost,
 } from "../data/blogPosts";
+import { useArticleScroll } from "../hooks/useArticleScroll";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
 import { formatLocaleDate } from "@/i18n/formatDate";
 import styles from "./Blog.module.scss";
@@ -46,7 +48,7 @@ function categoryTone(cat: BlogCategory) {
 
 // ── markdown-like renderer (h2, p, lists) ────────────────────────────────────
 
-function renderContent(md: string) {
+export function renderContent(md: string) {
   const blocks = md.trim().split(/\n\n+/);
   return blocks.map((block, i) => {
     if (block.startsWith("## ")) {
@@ -105,10 +107,7 @@ function PostCard({ post, featured, onOpen }: PostCardProps) {
           src={post.coverImage}
           alt={post.title}
           loading="lazy"
-          onError={(e) => {
-            (e.target as HTMLImageElement).src =
-              "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-          }}
+          onError={(e) => showStockCover(e.currentTarget)}
         />
         <div className={styles.cardImageOverlay} aria-hidden="true" />
         <Badge tone={categoryTone(post.category)} size="sm" className={styles.cardCategory}>
@@ -177,7 +176,14 @@ function PostCard({ post, featured, onOpen }: PostCardProps) {
 
 // ── ArticleView ──────────────────────────────────────────────────────────────
 
-function ArticleView({ post, onBack, related }: { post: BlogPost; onBack: () => void; related: BlogPost[] }) {
+interface ArticleViewProps {
+  post: BlogPost;
+  onBack: () => void;
+  onOpen: (post: BlogPost) => void;
+  related: BlogPost[];
+}
+
+function ArticleView({ post, onBack, onOpen, related }: ArticleViewProps) {
   const { t, i18n } = useTranslation();
   const localeTag = BROWSER_LOCALE_TAGS[normalizeAppLocale(i18n.language)];
   const { isSaved, toggleSave } = useBookmarksStore();
@@ -214,10 +220,7 @@ function ArticleView({ post, onBack, related }: { post: BlogPost; onBack: () => 
         <img
           src={post.coverImage}
           alt={post.title}
-          onError={(e) => {
-            (e.target as HTMLImageElement).src =
-              "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-          }}
+          onError={(e) => showStockCover(e.currentTarget)}
         />
         <div className={styles.articleHeroOverlay} aria-hidden="true" />
         <div className={styles.articleHeroContent}>
@@ -276,16 +279,13 @@ function ArticleView({ post, onBack, related }: { post: BlogPost; onBack: () => 
                   key={r.id}
                   type="button"
                   className={styles.relatedItem}
-                  onClick={onBack}
+                  onClick={() => onOpen(r)}
                 >
                   <img
                     src={r.coverImage}
                     alt={r.title}
                     className={styles.relatedImg}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=60";
-                    }}
+                    onError={(e) => showStockCover(e.currentTarget, "w=400&q=60")}
                   />
                   <span className={styles.relatedTitle}>{r.title}</span>
                 </button>
@@ -311,6 +311,7 @@ export function Blog() {
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState<Filter>(ALL);
   const [openPost, setOpenPost] = useState<BlogPost | null>(null);
+  const { listRef, rememberList } = useArticleScroll(openPost?.id ?? null);
   const [contentLocale, setContentLocale] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [remotePosts, setRemotePosts] = useState<BlogPost[]>([]);
@@ -381,6 +382,11 @@ export function Blog() {
 
   const showFeatured = activeCategory === ALL && !search.trim();
 
+  function openArticle(post: BlogPost) {
+    rememberList();
+    setOpenPost(post);
+  }
+
   async function handleSubmitPost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -394,15 +400,14 @@ export function Blog() {
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      let token = getAccessToken();
-      if (!token) {
-        await tryRefreshTokens();
-        token = getAccessToken();
-      }
+    if (isArticleTooLong(draft)) {
+      showToast.error(t("blogExtra.tooLong", { ...ARTICLE_LIMITS }));
+      return;
+    }
 
-      const res = await fetch("/api/blog/posts", {
+    const send = () => {
+      const token = getAccessToken();
+      return fetch("/api/blog/posts", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -414,6 +419,14 @@ export function Blog() {
           tags: draft.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
         }),
       });
+    };
+
+    setIsSubmitting(true);
+    try {
+      if (!getAccessToken()) await tryRefreshTokens();
+      let res = await send();
+      // The access token may expire while the author is writing.
+      if (res.status === 401 && await tryRefreshTokens()) res = await send();
       if (!res.ok) throw new Error(res.status === 401 ? t("blogExtra.loginRequired") : t("blogExtra.submitFailed"));
 
       showToast.success(t("blogExtra.submitted"));
@@ -441,6 +454,7 @@ export function Blog() {
           key={openPost.id}
           post={openPost}
           onBack={() => setOpenPost(null)}
+          onOpen={openArticle}
           related={related}
         />
       </AnimatePresence>
@@ -449,7 +463,7 @@ export function Blog() {
 
   // ── List view ──
   return (
-    <div className={styles.blog}>
+    <div className={styles.blog} ref={listRef}>
       <header className={styles.pageHeader}>
         <div className={styles.pageHeaderIcon} aria-hidden="true">
           <BookOpen size={22} />
@@ -561,7 +575,7 @@ export function Blog() {
             </div>
             <div className={styles.featuredGrid}>
               {featured.map((post) => (
-                <PostCard key={post.id} post={post} featured onOpen={setOpenPost} />
+                <PostCard key={post.id} post={post} featured onOpen={openArticle} />
               ))}
             </div>
           </motion.section>
@@ -604,7 +618,7 @@ export function Blog() {
           {filtered.length > 0 ? (
             <motion.div layout className={styles.grid}>
               {paginated.map((post) => (
-                <PostCard key={post.id} post={post} onOpen={setOpenPost} />
+                <PostCard key={post.id} post={post} onOpen={openArticle} />
               ))}
             </motion.div>
           ) : (

@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import express from "express";
+import sharp from "sharp";
 
+import { syncCatalogPhotos } from "../src/background/tasks.js";
 import { LEGACY_CATEGORY_GROUPS, normalizeCatalogCategory } from "../src/catalog/contracts.js";
+import { importCatalogPhotoFromWebp } from "../src/catalog/photos.js";
 import { PUBLIC_TOURIST_CANONICAL_SQL } from "../src/catalog/publicPolicy.js";
 import { pool, query, queryOne } from "../src/db.js";
 import { newsRouter } from "../src/news/routes.js";
@@ -12,6 +15,7 @@ import { indexKnowledgeBase } from "../src/rag/indexer.js";
 import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js";
 import { seedLocationCatalog } from "../src/seeds/locationCatalog.js";
 import { TOP_BELARUS_ATTRACTIONS } from "../src/seeds/attractions.js";
+import { catalogRouter } from "../src/trips/routes/locations.js";
 
 const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
 if (
@@ -240,7 +244,7 @@ async function editedNewsSurvive(): Promise<void> {
       assert.equal((await fetch(`${base}/${hidden}`)).status, 404, "a hidden article stays hidden");
       const list = await (await fetch(base)).json() as { id: string; title: string }[];
       assert.ok(!list.some((article) => article.id === hidden), "a hidden article is not in the list");
-      assert.equal(list.at(-1)?.title, "Заголовок редактора", "an edited article keeps its text and place");
+      assert.equal(list[0]?.title, "Заголовок редактора", "an edited article keeps its text and place, a smaller number is higher");
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -248,6 +252,101 @@ async function editedNewsSurvive(): Promise<void> {
     for (const row of before) {
       await query("INSERT INTO news_articles SELECT * FROM jsonb_populate_record(NULL::news_articles, $1::jsonb)", [JSON.stringify(row)]);
     }
+  }
+}
+
+/** The order of the feed stays when its numbers change direction, and an editor's number is kept. */
+async function newsNumbersTurned(): Promise<void> {
+  const migration = readFileSync(new URL("../migrations/123_news_order.sql", import.meta.url), "utf8");
+  await rolledBack(async (run) => {
+    const order = async (direction: string) =>
+      (await run(`SELECT id, position FROM news_articles ORDER BY position ${direction}`)).rows;
+    await run("DELETE FROM news_articles");
+    for (const [id, position] of [
+      ["7-places", 70], ["top-10-sanatoriums", 60], ["with-kids", 50], ["glamping-a-frame", 40],
+      ["gastro-guide", 5], ["cycling-routes", 20], ["castle-ghosts", 10],
+    ]) {
+      await run("INSERT INTO news_articles(id,tag,title,summary,image,position) VALUES($1,'QA','QA','QA','/qa.webp',$2)", [id, position]);
+    }
+    const before = (await order("DESC")).map((row) => row.id).filter((id) => id !== "gastro-guide");
+    await run(migration);
+    const after = await order("ASC");
+    assert.deepEqual(after[0], { id: "gastro-guide", position: 5 });
+    assert.deepEqual(after.slice(1).map((row) => row.id), before);
+    await run(migration);
+    assert.deepEqual(await order("ASC"), after, "a second run changes nothing");
+  });
+}
+
+/** A stored photo is kept by browsers for good, a replaced one reaches them under another address. */
+async function replacedPhotoIsShown(): Promise<void> {
+  const id = "qa-photo-replaced";
+  const server = express().use("/api/locations/catalog", catalogRouter).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const store = (webp: string, hash: string) => query(
+    `INSERT INTO location_catalog_photos(catalog_id,webp,width,height,byte_size,content_hash,attribution,license_code,source_page_url,verified_at,is_approved)
+     VALUES($1,$2,900,600,3,$3,'QA','cc-by-4.0','https://example.com/photo',now(),true)
+     ON CONFLICT(catalog_id) DO UPDATE SET webp=EXCLUDED.webp,content_hash=EXCLUDED.content_hash`,
+    [id, Buffer.from(webp), hash.repeat(64)],
+  );
+  // The list of places is remembered for a moment, so every reading asks in its own way.
+  const address = async (attempt: string) => {
+    const list = await (await fetch(`${origin}/api/locations/catalog?ids=${id},${attempt}`)).json() as { items: { image: string }[] };
+    return list.items[0]!.image;
+  };
+  try {
+    await addPlace((text, params) => pool.query(text, params), id, { name: "Фото" });
+    await store("one", "a");
+    const first = await address("first");
+    const shown = await fetch(origin + first);
+    assert.equal(await shown.text(), "one");
+    assert.match(shown.headers.get("cache-control")!, /immutable/, "the address of one file may be kept for good");
+
+    await store("two", "b");
+    const second = await address("second");
+    assert.notEqual(second, first, "a replaced photo has another address");
+    assert.equal(await (await fetch(origin + second)).text(), "two");
+
+    // Saved routes hold the address without a version, an open page the one of the previous photo.
+    for (const path of [`/api/locations/catalog/${id}/photo.webp`, first]) {
+      const current = await fetch(origin + path);
+      assert.equal(await current.text(), "two");
+      assert.doesNotMatch(current.headers.get("cache-control")!, /immutable/, "such an address is checked again");
+      const checked = await fetch(origin + path, { headers: { "if-none-match": current.headers.get("etag")! } });
+      assert.deepEqual([checked.status, checked.headers.get("cache-control")], [304, current.headers.get("cache-control")]);
+    }
+
+    // The worker has been downloading a photo for this place while an editor stored one.
+    const downloaded = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } }).webp().toBuffer();
+    const rights = { attribution: "QA", licenseCode: "cc-by-4.0", sourcePageUrl: "https://example.com/photo", verifiedAt: new Date() };
+    assert.equal(await importCatalogPhotoFromWebp(id, downloaded, "https://example.com/late.webp", rights, { onlyMissing: true }), true);
+    assert.equal(await (await fetch(origin + second)).text(), "two", "the photo of the editor stays");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await query("DELETE FROM location_catalog WHERE id=$1", [id]);
+  }
+}
+
+/** Addresses that do not answer hold up neither the places after them nor the end of the pass. */
+async function deadPhotoAddresses(): Promise<void> {
+  const ids = Array.from({ length: 14 }, (_, index) => `qa-photo-dead-${String(index).padStart(2, "0")}`);
+  const { warn, log } = console;
+  const warnings: string[] = [];
+  console.warn = (...parts: unknown[]) => void warnings.push(parts.join(" "));
+  console.log = () => {};
+  try {
+    for (const id of ids) {
+      await addPlace((text, params) => pool.query(text, params), id, {
+        name: id, image: `https://${id}.invalid/photo.jpg`, photo_approved: true, photo_attribution: "QA",
+        photo_license_code: "cc-by-4.0", photo_source_url: "https://example.com/photo", photo_verified_at: new Date(),
+      });
+    }
+    assert.deepEqual(await syncCatalogPhotos(), { imported: 0, failed: ids.length });
+    for (const id of ids) assert.equal(warnings.filter((line) => line.includes(id)).length, 1, `${id} is tried once in a pass`);
+  } finally {
+    Object.assign(console, { warn, log });
+    await query("DELETE FROM location_catalog WHERE id=ANY($1::text[])", [ids]);
   }
 }
 
@@ -371,8 +470,11 @@ try {
   await visibilityRules();
   await contentCorrections();
   await editedNewsSurvive();
+  await newsNumbersTurned();
+  await replacedPhotoIsShown();
+  await deadPhotoAddresses();
 
-  console.log("Catalog database contracts: seed idempotency, preservation, corrections, news, index status and category groups passed");
+  console.log("Catalog database contracts: seed idempotency, preservation, corrections, news, photos, index status and category groups passed");
 } finally {
   await query("DELETE FROM location_catalog WHERE id = ANY($1::text[]) OR id LIKE $2", [[sentinelId, ...hiddenIds], `${detailedPrefix}%`]);
   await query("DELETE FROM knowledge_chunks WHERE NOT (id = ANY($1::text[]))", [chunksBefore.map((row) => row.id)]);

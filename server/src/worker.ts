@@ -1,7 +1,7 @@
 import "./env.js";
 import { validateServerEnv } from "./env.js";
 import { pool } from "./db.js";
-import { acquireWorkerLock } from "./background/leaderLock.js";
+import { acquireWorkerLock, releaseWorkerLock } from "./background/leaderLock.js";
 import { prepareDatabase, startBackgroundJobs } from "./background/tasks.js";
 import { installProcessGuards } from "./lib/processGuards.js";
 
@@ -10,7 +10,10 @@ import { installProcessGuards } from "./lib/processGuards.js";
  * knowledge indexing and catalog photos. It serves no HTTP traffic.
  */
 async function main() {
-  installProcessGuards("worker", () => pool.end());
+  installProcessGuards("worker", () => {
+    releaseWorkerLock();
+    return pool.end();
+  });
   // Started by the web process: never outlive it.
   process.on("disconnect", () => process.exit(0));
 

@@ -6,9 +6,10 @@ import { BedDouble, GripVertical, Plane, UtensilsCrossed, X } from "lucide-react
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SafeImage } from "@/components/ui";
+import { publicImageSrc } from "@/lib/catalogPhoto";
 import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "@/types/tripCalendar";
-import { isMovableCalendarEvent, resolveCalendarImageSrc } from "./calendarModel";
+import { isMovableCalendarEvent } from "./calendarModel";
 import styles from "../TripCalendarView.module.scss";
 
 export function eventTypeClassName(type: CalendarEvent["type"]): string {
@@ -34,7 +35,7 @@ export function EventCardContent({ event, onOpen }: { event: CalendarEvent; onOp
       {event.image && (
         <div className={styles.eventImageWrap}>
           <SafeImage
-            src={resolveCalendarImageSrc(event.image)}
+            src={publicImageSrc(event.image)}
             alt={title}
             fill
             className={styles.eventImage}

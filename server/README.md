@@ -28,9 +28,8 @@ Required:
 
 Optional:
 
-- `OPENROUTER_API_KEY` or `OPENAI_API_KEY` for RAG embeddings
+- `OPENROUTER_API_KEY` for RAG embeddings
 - `SMTP_*` for the preferred SMTP email transport
-- `RESEND_API_KEY` for the Resend fallback
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_REDIRECT_URI`, and `GMAIL_SENDER_EMAIL` for the optional Gmail API fallback
 - `NOMINATIM_*`, `GEOCODER_*` for geocoding tuning
 

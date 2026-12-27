@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, CalendarDays, MapPin, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { allEvents, categoriesWithEvents, eventCategoryId, eventsForCalendarSelectionAcrossYears, isAnnualSourceEvent, isListedEvent, eventDateConfirmedForYear, annualEventDateNotice, type EventCategoryId } from "@/landing/data/eventsData";
+import { allEvents, categoriesWithEvents, eventCategoryId, eventsForCalendarSelectionAcrossYears, isListedEvent, annualDateIsOpen, annualEventDateNotice, type EventCategoryId } from "@/landing/data/eventsData";
 import { useCmsEvents } from "@/landing/lib/cmsContent";
 import { useLandingCalendar } from "@/landing/lib/useLandingCalendar";
 import { formatEventDate, parseCalendarDate } from "@/landing/lib/calendar";
@@ -62,6 +62,8 @@ function DashboardEventsScreenView() {
         showToast.info(t("publicUi.eventDateOutsideTrip"));
       } else if (error instanceof Error && error.message === "EVENT_DATE_MISSING") {
         showToast.info(t("onboarding.transportReasonSelectDate"));
+      } else if (error instanceof Error && error.message === "EVENT_ALREADY_ADDED") {
+        showToast.info(t("onboarding.alreadyInRoute"));
       } else {
         showToast.error(t("tripWorkspace.route.nearbySuggestion.addError"));
       }
@@ -212,7 +214,7 @@ function DashboardEventsScreenView() {
         <div className={styles.eventsPanel}>
           <div className={styles.eventsHead}>
             <div>
-              <span>{events.some((event) => isAnnualSourceEvent(event) && !eventDateConfirmedForYear(event, visibleDate.getFullYear())) ? annualEventDateNotice(locale) : t("events.onSelectedDay")}</span>
+              <span>{events.some((event) => annualDateIsOpen(event, visibleDate.getFullYear())) ? annualEventDateNotice(locale) : t("events.onSelectedDay")}</span>
               <strong>{formatLocaleDate(visibleDate, localeTag, { day: "numeric", month: "long" })}</strong>
             </div>
             <Link href={withLocale("/events", locale)} className={styles.openAll}>{t("events.viewAll")}</Link>

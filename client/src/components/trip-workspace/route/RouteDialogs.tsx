@@ -2,6 +2,7 @@
 import { Banknote, BedDouble, Clock3, ExternalLink, MapPin, Trash2, Utensils } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge, Button, Input, Modal, SafeImage } from "@/components/ui";
+import { publicImageSrc } from "@/lib/catalogPhoto";
 import type { ExternalMapProvider } from "@/lib/externalMapLinks";
 import { ORIGIN_STOP_ID } from "@/lib/routeLegRouting";
 import { cn } from "@/lib/utils";
@@ -120,7 +121,7 @@ export function StopDetailsDialog({
     >
       {stop && (() => {
         const isServiceStop = stop.type === "accommodation" || stop.type === "restaurant";
-        const rawDetailPhoto = isServiceStop ? "" : stop.image;
+        const rawDetailPhoto = isServiceStop ? "" : publicImageSrc(stop.image);
         const detailPhoto = imageFailed ? "" : rawDetailPhoto;
         const DetailIcon =
           stop.id === ORIGIN_STOP_ID

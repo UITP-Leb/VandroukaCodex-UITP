@@ -256,7 +256,8 @@ export async function apiFetch<T = any>(
   path: string,
   options: ApiOptions = {}
 ): Promise<T> {
-  const { skipAuth, retry, timeoutMs, ...fetchOptions } = options;
+  const { skipAuth, retry, timeoutMs, signal, ...fetchOptions } = options;
+  const cancel = signal ?? undefined;
 
   // On a cold page load Zustand can hydrate before the module-scoped access
   // token is restored. Join the single refresh request before sending several
@@ -295,6 +296,7 @@ export async function apiFetch<T = any>(
       { ...fetchOptions, headers },
       retryCount,
       timeoutMs ?? REQUEST_TIMEOUT_MS,
+      cancel,
     );
   } catch (error) {
     throw makeNetworkError(error, url);
@@ -320,6 +322,7 @@ export async function apiFetch<T = any>(
           { ...fetchOptions, headers },
           retryCount,
           timeoutMs ?? REQUEST_TIMEOUT_MS,
+          cancel,
         );
       } catch (error) {
         throw makeNetworkError(error, `${base}${path}`);

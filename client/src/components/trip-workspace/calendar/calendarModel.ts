@@ -1,7 +1,7 @@
 import { arrayMove } from "@dnd-kit/sortable";
 import { addWeeks, format } from "date-fns";
 import { ApiError } from "@/lib/apiClient";
-import { getPublicApiBase } from "@/lib/backendUrl";
+import { publicImageSrc } from "@/lib/catalogPhoto";
 import { toDateInputValue } from "@/lib/dateUtils";
 import { defaultLegMode } from "@/lib/routeLegRouting";
 import { buildRoutePlanFromPlaces, type RouteEnhancementOptions } from "@/lib/tripLocationRouteSync";
@@ -70,19 +70,6 @@ export function suggestDefaultTime(day: CalendarDay | undefined): string {
     .filter((value): value is number => value !== null);
   if (times.length === 0) return "10:00";
   return formatTimeMinutes(Math.max(...times) + 60);
-}
-
-export function resolveCalendarImageSrc(image?: string): string | undefined {
-  const value = image?.trim();
-  if (!value) return undefined;
-  if (/^(https?:\/\/|blob:|data:image\/)/i.test(value)) return value;
-  // Stored catalog photos are served by the Express API. `/api/*` on the
-  // Next app is not the same backend in local/prod, so normalize through the
-  // same public API base used by catalog cards.
-  if (value.startsWith("/api/")) {
-    return `${getPublicApiBase()}${value.slice(4)}`;
-  }
-  return value;
 }
 
 export type NewCalendarEventKind = "activity" | "walk" | "route-stop" | "restaurant" | "fuel";
@@ -426,7 +413,7 @@ export function mapApiDay(raw: unknown): CalendarDay {
       titleKey: event.titleKey ?? event.title_key ?? event.title ?? event.id,
       titleFallback: event.titleFallback ?? event.title ?? event.id,
       lines: event.lines ?? [],
-      image: resolveCalendarImageSrc(event.image),
+      image: publicImageSrc(event.image),
       bookingId: event.booking_id ?? null,
     })),
   };

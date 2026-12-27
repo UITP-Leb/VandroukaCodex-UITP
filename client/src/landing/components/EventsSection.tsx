@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { ChevronUp, ChevronDown, ChevronDown as ChevronDropdown } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import Link from "next/link";
-import { allEvents, eventsForCalendarSelectionAcrossYears, isAnnualSourceEvent, isListedEvent, eventDateConfirmedForYear, annualEventDateNotice } from "../data/eventsData";
+import { allEvents, eventsForCalendarSelectionAcrossYears, isListedEvent, annualDateIsOpen, annualEventDateNotice } from "../data/eventsData";
 import { useTranslation } from "react-i18next";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
@@ -82,7 +82,7 @@ function EventsSection() {
           <h2 className="text-[40px] font-black uppercase tracking-tight text-black md:text-[80px]">
             {t("events.title")}
           </h2>
-            {events.some((event) => isAnnualSourceEvent(event) && !eventDateConfirmedForYear(event, visibleDate.getFullYear())) ? (
+            {events.some((event) => annualDateIsOpen(event, visibleDate.getFullYear())) ? (
               <p className="beltrip-annual-date-notice">{annualEventDateNotice(locale)}</p>
             ) : null}
         </div>
