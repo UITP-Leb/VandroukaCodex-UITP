@@ -42,6 +42,8 @@ const route: TransitRoute = {
 
 if (!cityTransitAvailable) {
   route.warnings?.push("SKIPPED city transit: NEXT_PUBLIC_YANDEX_MAPS_API_KEY missing or equals YANDEX_RASP_API_KEY");
+} else {
+  route.warnings?.push("SKIPPED city transit: only the map in the browser asks for it, this script checks the train");
 }
 
 try {

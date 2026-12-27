@@ -175,13 +175,12 @@ export function TariffsContent() {
         <p className={styles.heroSubtitle}>
           {cmsPage?.subtitle || t("pricing.subtitle")}
         </p>
-        {nonFaqBlocks.length > 0 ? (
-          <CmsPageBlocks blocks={nonFaqBlocks} />
-        ) : cmsBodyEnabled && (
+        {cmsBodyEnabled && (
           <div className={styles.cmsBody}>
             <CmsRichText value={cmsPage?.body} />
           </div>
         )}
+        <CmsPageBlocks blocks={nonFaqBlocks} />
         {/* Annual billing remains implemented on the server but is hidden until enabled. */}
         {annualEnabled && (
           <div className={styles.billingToggle}>

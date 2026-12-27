@@ -15,22 +15,23 @@ WITH stored AS (
   FROM stored
   CROSS JOIN LATERAL regexp_split_to_table(stored.details, '[;\n]+|[.!]\s+(?=[А-ЯЁA-Z«])') WITH ORDINALITY AS sentence(text, no)
   CROSS JOIN LATERAL regexp_split_to_table(sentence.text, ',\s+') WITH ORDINALITY AS item(text, no)
-), rule(price, condition) AS (
+), rule(price, condition, service) AS (
   VALUES (
     '\d\s*(?:бел(?:орусск(?:их|ого|ий|ие))?\.?\s*)?(?:руб|р\.|BYN)',
-    'дет(?:и|ей|ям|ск)|реб[её]н|школьн|студент|учащ|пенсион|инвалид|ветеран|льгот|категори|многодет|сирот|участник|групп|сопровожд|(?:^|\s)до\s+\d|\d\s*лет|понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресен|перв|последн|(?:^|\s)д(?:ень|ня|ни|нях)(?:\s|$)|парков|стоян|экскурс|туалет|wi-?fi|небесплатн|(?:^|\s)не\s+(?:бесплатн|свободн)|кроме|(?:^|\s)если\s|при\s+(?:наличии|предъявлении|покупке)|(?:^|\s)для\s+(?!всех|посетител|гостей|туристов)'
+    'дет(?:и|ей|ям|ск)|реб[её]н|школьн|студент|учащ|пенсион|инвалид|ветеран|льгот|категори|многодет|сирот|участник|групп|сопровожд|(?:^|[^\d\s]\s+)до\s+\d+(?![.:]?\d)|\d\s*лет|понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресен|перв|последн|(?:^|\s)(?<!(?:каждый|любой|весь)\s)д(?:ень|ня|ни|нях)(?:\s|$)|небесплатн|(?:^|\s)не\s+(?:бесплатн|свободн)|кроме|(?:^|\s)если\s|при\s+(?:наличии|предъявлении|покупке)|(?:^|\s)для\s+(?!всех|посетител|гостей|туристов)',
+    'парков|стоян|экскурс|туалет|wi-?fi'
   )
 ), admission AS (
   SELECT part.id,
     bool_or(
-      part.text !~* rule.price AND part.text !~* rule.condition
+      part.text !~* rule.price AND part.text !~* rule.condition AND part.text !~* rule.service
       AND NOT (part.next IS NOT NULL AND part.next ~* rule.condition AND part.next !~* rule.price)
       AND (
         part.text ~* '^(?:[^:–—-]*(?:стоимость|цена|тариф)[^:–—-]*[:–—-])?\s*(?:вход\s*[:–—-])?\s*(?:бесплатно|бесплатн(?:ый|ая|ое)|свободн(?:ый|ая|ое))[\s.!]*$'
         OR (part.text ~* 'свободн|бесплатн' AND part.text ~* 'вход|посещени|доступ|осмотр')
       )
     ) AS free,
-    bool_or(part.text ~* rule.price AND part.text ~* 'билет|вход|посещени|взросл' AND part.text !~* 'экскурс') AS paid
+    bool_or(part.text ~* rule.price AND part.text ~* 'билет|вход|посещени|взросл|музе|экспозици|выставк' AND part.text !~* 'экскурс') AS paid
   FROM part CROSS JOIN rule
   GROUP BY part.id
 ), counted AS (

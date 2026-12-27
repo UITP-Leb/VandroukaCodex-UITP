@@ -1,15 +1,19 @@
 /** Behaviour of the admin panel that needs neither a database nor a browser. */
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { generateImportMap } from "payload";
+import { generateImportMap, getPayload } from "payload";
+import { z } from "zod";
 import { catalogChangeProblem } from "../src/admin/catalogTaxonomy";
 import { csvLine } from "../src/admin/csv";
 import { adminRoleLabel } from "../src/admin/rolePolicy";
 import { changedTripFields, tripRefusalText } from "../src/admin/tripChange";
+import { validationMessage } from "../src/payload/lib/validationMessage";
 import { allEvents } from "../src/landing/data/eventsData";
 import { publicCmsPage } from "../src/lib/publicCmsPage";
+import { validateCmsActionHref, validateRequiredCmsActionHref } from "../src/lib/cmsUrl";
+import { adminLoginPath, adminLoginTarget } from "../src/payload/lib/adminLoginRedirect";
 import { auditActionLabel, auditSectionLabel } from "../src/payload/lib/auditLabels";
 import { formatJsonFieldText, parseJsonFieldText, validateJsonObjectField } from "../src/payload/lib/jsonObjectField";
 
@@ -41,6 +45,77 @@ async function main() {
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+  });
+
+  // `payload migrate:create` compares the collections with the latest snapshot, so an old one repeats old migrations.
+  await test("the latest migration snapshot describes the current collections", async () => {
+    const { default: config } = await import("../src/payload/payload.config");
+    const payload = await getPayload({ config, disableDBConnect: true, disableOnInit: true });
+    const database = payload.db as unknown as {
+      migrationDir: string;
+      requireDrizzleKit: () => { generateDrizzleJson: (schema: unknown) => Promise<unknown> };
+      schema: unknown;
+    };
+    const names = (await readdir(database.migrationDir)).filter((name) => name.endsWith(".json")).sort();
+    const committed = JSON.parse(await readFile(path.join(database.migrationDir, names.at(-1)!), "utf8"));
+    const current = JSON.parse(JSON.stringify(await database.requireDrizzleKit().generateDrizzleJson(database.schema)));
+    for (const part of ["tables", "enums"]) {
+      assert.deepEqual(
+        committed[part], current[part],
+        "Create the CMS migration with `npx payload migrate:create` in client/: it writes the snapshot next to the migration",
+      );
+    }
+  });
+
+  await test("a refused form names the field and the rule in the language of the panel", () => {
+    const schema = z.object({
+      description: z.string().trim().min(10),
+      nameBe: z.string().max(200).nullable(),
+      lat: z.number().min(51.2, "Широта должна быть в границах Беларуси"),
+      rating: z.number().max(5),
+      category: z.enum(["culture", "food"]),
+      name: z.string().min(1),
+      image: z.union([z.literal(""), z.string().refine((value) => value.startsWith("https://"), "Некорректный URL изображения")]),
+    }).refine((value) => value.name !== value.description, "Название и описание совпадают");
+    const valid = { description: "Замок в Мире", nameBe: null, lat: 53, rating: 5, category: "food", name: "Мир", image: "" };
+    const problem = (change: object, labels?: Record<string, string>) => {
+      const { error } = schema.safeParse({ ...valid, ...change });
+      return error ? validationMessage(error, labels) : null;
+    };
+    assert.equal(problem({}), null);
+    assert.equal(problem({ description: "коротко" }), "Описание: не короче 10 символов");
+    assert.equal(problem({ nameBe: "а".repeat(201) }), "Название BE: не длиннее 200 символов");
+    assert.equal(problem({ lat: 40 }), "Широта должна быть в границах Беларуси");
+    assert.equal(problem({ lat: null }), "Широта: укажите число");
+    assert.equal(problem({ rating: 6 }), "Рейтинг из 5: не больше 5");
+    assert.equal(problem({ category: "other" }), "Основная категория: выберите значение из списка");
+    assert.equal(problem({ name: "" }), "Название: заполните поле");
+    assert.equal(problem({ name: "" }, { name: "Имя" }), "Имя: заполните поле");
+    assert.equal(problem({ image: "ftp://a" }), "Изображение: некорректный URL изображения");
+    assert.equal(problem({ name: valid.description }), "Название и описание совпадают");
+    assert.equal(
+      problem({ description: "", rating: 6 }), "Описание: не короче 10 символов. Рейтинг из 5: не больше 5",
+      "several problems are listed together",
+    );
+  });
+
+  await test("a link needs an address; a button of a block does not", () => {
+    for (const empty of ["", "  ", null, undefined]) {
+      assert.equal(typeof validateRequiredCmsActionHref(empty), "string");
+      assert.equal(validateCmsActionHref(empty), true);
+    }
+    assert.equal(validateRequiredCmsActionHref("/events"), true);
+    assert.equal(typeof validateRequiredCmsActionHref("//example.com"), "string");
+  });
+
+  await test("the sign-in returns to the screen that asked for it", () => {
+    const search = (returnTo: string) => new URL(adminLoginPath(returnTo), "https://site.test").search;
+    assert.equal(adminLoginTarget(search("/admin/data?resource=trips")), "/admin/data?resource=trips");
+    assert.equal(adminLoginTarget(search("/admin/collections/pages/4")), "/admin/collections/pages/4");
+    for (const other of ["", "/trips", "/administrator", "https://example.com/admin", "//example.com/admin", "/\\example.com/admin", "/admin/login", "/admin/logout", "/admin/../trips"]) {
+      assert.equal(adminLoginTarget(search(other)), "/admin", other);
+    }
+    assert.equal(adminLoginTarget(""), "/admin");
   });
 
   await test("a JSON field keeps broken text on screen and refuses to save it", () => {

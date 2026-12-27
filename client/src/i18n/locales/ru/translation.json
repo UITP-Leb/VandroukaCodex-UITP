@@ -3320,6 +3320,7 @@
     "trips": "Поездки",
     "chatMessages": "Сообщения в чатах",
     "period": "Период",
+    "periodDays": "{{days}} дней",
     "allTime": "Всё время",
     "platform": "Платформа",
     "newForPeriod": "+{{count}} за период",

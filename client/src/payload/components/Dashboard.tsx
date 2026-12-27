@@ -22,6 +22,7 @@ import "@/i18n/config";
 import { registerMessages } from "@/i18n/messages";
 import ru from "@/i18n/locales/ru/translation.json";
 import { ROLE_SETS } from "@/admin/rolePolicy";
+import { categoryLabels, tripModeLabels } from "../lib/adminLabels";
 import { AdminToast, useAdminToast } from "./AdminToast";
 
 type Range = "7d" | "30d" | "90d" | "365d" | "all";
@@ -45,6 +46,11 @@ type QuickAction = {
 function formatPeriod(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Minsk", day: "2-digit", month: "2-digit", year: "numeric" }).format(date);
+}
+
+/** The answer holds the codes of the database; the screen shows their names. */
+function named(rows: Array<{ label: string; value: number }>, names: Record<string, string>) {
+  return rows.map((row) => ({ ...row, label: names[row.label] ?? row.label }));
 }
 
 const COLORS = ["#2563eb", "#7c3aed", "#0891b2", "#16a34a", "#f59e0b", "#db2777"];
@@ -103,13 +109,14 @@ export default function Dashboard() {
     return () => controller.abort();
   }, [range, t]);
 
+  const catalogCategories = named(overview?.distributions.catalogCategories ?? [], categoryLabels);
   const quickActions = QUICK_ACTIONS.filter((action) => action.roles.includes(role));
 
   return <main className="vandrouka-admin-page">
     <header className="vandrouka-admin-heading">
       <div><h1>{t("adminDashboard.title")}</h1><p>{t("adminDashboard.operationsSubtitle")}</p></div>
       <label>{t("adminDashboard.period")}<select aria-label={t("adminDashboard.period")} value={range} onChange={(event) => setRange(event.target.value as Range)}>
-        <option value="7d">7</option><option value="30d">30</option><option value="90d">90</option><option value="365d">365</option><option value="all">{t("adminDashboard.allTime")}</option>
+        {[7, 30, 90, 365].map((days) => <option key={days} value={`${days}d`}>{t("adminDashboard.periodDays", { days })}</option>)}<option value="all">{t("adminDashboard.allTime")}</option>
       </select></label>
     </header>
 
@@ -134,14 +141,14 @@ export default function Dashboard() {
           </LineChart></ResponsiveContainer>
         </div></article>
         <article className="vandrouka-chart-card"><h2>{t("adminDashboard.catalogByCategory")}</h2><div className="vandrouka-chart">
-          <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={overview.distributions.catalogCategories} dataKey="value" nameKey="label" innerRadius={48} outerRadius={82} paddingAngle={2}>
-            {overview.distributions.catalogCategories.map((item, index) => <Cell key={item.label} fill={COLORS[index % COLORS.length]} />)}
+          <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={catalogCategories} dataKey="value" nameKey="label" innerRadius={48} outerRadius={82} paddingAngle={2}>
+            {catalogCategories.map((item, index) => <Cell key={item.label} fill={COLORS[index % COLORS.length]} />)}
           </Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer>
         </div></article>
       </section>
 
       <section className="vandrouka-distribution-grid">
-        <Distribution title={t("adminDashboard.tripsByType")} rows={overview.distributions.tripModes} emptyLabel={t("adminDashboard.noData")} unspecifiedLabel={t("adminDashboard.unspecified")} />
+        <Distribution title={t("adminDashboard.tripsByType")} rows={named(overview.distributions.tripModes, tripModeLabels)} emptyLabel={t("adminDashboard.noData")} unspecifiedLabel={t("adminDashboard.unspecified")} />
       </section>
 
       <section><h2>{t("adminDashboard.actionQueue")}</h2><div className="vandrouka-stat-grid vandrouka-queue-grid">

@@ -154,6 +154,7 @@ for (const line of ["Адрес:", "Телефон +375", "Стоимость п
 const castleWithHotel = titled("Любчанский замок", "Рядом с замком есть гостиница, а на территории замка работает музейная экспозиция");
 assert(castleWithHotel.objectKind === "attraction" && mentionsLodging(castleWithHotel), "a castle with a hotel next to it is an attraction");
 assert(!mentionsLodging(card) && !mentionsLodging(lodging), "nothing to check");
+assert(titled("Braslaw Lakes Hotel").objectKind === "lodging", "a hotel with a Latin name is lodging");
 
 const culturalRoute = parseBelarusTravelLandmark(
   fixture.replace('<a href="/rubrics/museums">Музеи</a>', '<a href="/rubrics/cultural">Культура</a>')
@@ -346,17 +347,15 @@ const slonimRows = [
   { ...slonim, lat: 53.0925, lon: 25.317, name: "Костёл Святого Андрея", formatted: "Костёл Святого Андрея, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
   { ...slonim, lat: 53.0901, lon: 25.3207, name: "Слонимский районный краеведческий музей", formatted: "Слонимский районный краеведческий музей, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
   { ...slonim, lat: 53.0911, lon: 25.3188, street: "улица Оперная", formatted: "улица Оперная, Слоним, Гродненская область, Беларусь", result_type: "street" },
+  { ...slonim, lat: 53.0881, lon: 25.3122, name: "Парковая улица", street: "Парковая улица", formatted: "Парковая улица, Слоним, Гродненская область, Беларусь", result_type: "street" },
+  { ...slonim, lat: 53.0871, lon: 25.3111, name: "Братская могила", formatted: "Братская могила, Слоним, Гродненская область, Беларусь", result_type: "amenity" },
 ];
-const [slonimCentre, ...slonimPlaces] = slonimRows;
 const originalSetTimeout = globalThis.setTimeout;
 const pointOf = async (found: BelarusTravelCard, provider: "geoapify" | "nominatim") => {
   // The pause between two requests is for the real service.
   globalThis.setTimeout = ((run: () => void, ms = 0) => originalSetTimeout(run, ms > 5_000 ? ms : 0)) as typeof setTimeout;
-  globalThis.fetch = (async (input) => {
-    const asked = decodeURIComponent(String(input)).replaceAll("+", " ").toLowerCase();
-    const hits = slonimPlaces.filter((row) => asked.includes(String((row as { name?: string }).name ?? "улица оперная").toLowerCase().split(" ").at(-1)!));
-    const rows = [slonimCentre!, ...hits];
-    return Response.json(provider === "geoapify" ? { results: rows } : rows.map((row) => ({
+  globalThis.fetch = (async () => {
+    return Response.json(provider === "geoapify" ? { results: slonimRows } : slonimRows.map((row) => ({
       lat: String(row.lat), lon: String(row.lon), name: (row as { name?: string }).name, display_name: row.formatted,
       type: row.result_type === "city" ? "administrative" : row.result_type, addresstype: row.result_type,
       address: { city: row.city, state: row.state, county: row.county, ...("street" in row ? { road: row.street } : {}) },
@@ -377,6 +376,12 @@ for (const provider of ["geoapify", "nominatim"] as const) {
     ["Синагога", undefined, null],
     ["Костёл Непорочного Зачатия", undefined, null],
     ["Канал Огинского в Слониме", undefined, null],
+    ["Слонимская ГЭС", undefined, null],
+    ["Парк в Слониме", undefined, null],
+    ["Музей Янки Купалы", "Гродненская область, г. Слоним, ул. Янки Купалы", null],
+    ["Старая мельница", "Гродненская область, г. Слоним, ул. Гродненская", null],
+    ["Братская могила советских воинов", undefined, null],
+    ["Город Слоним", undefined, [53.0869, 25.3163]],
     ["Старый дом", "Гродненская область, г. Слоним, ул. Оперная", [53.0911, 25.3188]],
   ] as const) {
     const found = await pointOf(withoutHouse(title, address), provider);
