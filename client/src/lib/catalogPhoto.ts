@@ -10,11 +10,16 @@ export function catalogPhotoApiUrl(catalogId: string, image?: string | null): st
   return `${getPublicApiBase()}/locations/catalog/${encodeURIComponent(catalogId)}/photo.webp${version}`;
 }
 
+/** Browsers were once told to keep the address without a version for a year: this one asks past those copies. */
+function pastOldCopies(url: string): string {
+  return url.replace(/(\/locations\/catalog\/[^/?#]+\/photo\.webp)$/, "$1?v=current");
+}
+
 /** The server names a stored photo by its own path `/api/...`, which the browser reaches through the public API base. */
 export function publicImageSrc(image?: string | null): string | undefined {
   const value = image?.trim();
   if (!value) return undefined;
-  return value.startsWith("/api/") ? `${getPublicApiBase()}${value.slice(4)}` : value;
+  return pastOldCopies(value.startsWith("/api/") ? `${getPublicApiBase()}${value.slice(4)}` : value);
 }
 
 export function isStoredCatalogPhotoRef(image: string | undefined, catalogId: string): boolean {
@@ -38,7 +43,7 @@ export function resolveCatalogImageSrc(input: {
   category?: string;
 }): string {
   if (input.hasStoredPhoto || isStoredCatalogPhotoRef(input.image, input.id)) {
-    return catalogPhotoApiUrl(input.id);
+    return pastOldCopies(catalogPhotoApiUrl(input.id));
   }
 
   const image = input.image?.trim() ?? "";

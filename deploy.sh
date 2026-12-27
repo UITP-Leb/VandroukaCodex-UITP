@@ -626,7 +626,8 @@ pm2 stop vandrouka-client vandrouka-server >/dev/null 2>&1 || true
 cd "$RELEASE_DIR/server"
 echo "[deploy] Creating pre-migration database backup while writes are stopped..."
 BACKUP_BEFORE="$(ls -1t "$BACKUP_DIR"/*.dump 2>/dev/null | head -1 || true)"
-NODE_ENV=production APP_ENV=production DB_BACKUP_DIR="$BACKUP_DIR" npm run backup:db
+# A rollback restores exactly this dump, so it holds the data of every table, whatever the daily copy leaves out.
+NODE_ENV=production APP_ENV=production DB_BACKUP_DIR="$BACKUP_DIR" DB_BACKUP_EXCLUDE_TABLE_DATA="" npm run backup:db
 DB_BACKUP="$(ls -1t "$BACKUP_DIR"/*.dump 2>/dev/null | head -1 || true)"
 if [ -z "$DB_BACKUP" ] || [ ! -f "$DB_BACKUP" ] || [ "$DB_BACKUP" = "$BACKUP_BEFORE" ]; then
   echo "[deploy] ERROR: a fresh database backup was not created"
