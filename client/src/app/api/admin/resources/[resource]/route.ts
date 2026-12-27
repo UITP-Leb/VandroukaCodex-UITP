@@ -66,8 +66,10 @@ function catalogConditions(req: NextRequest, params: unknown[]) {
   }
 
   const rag = trimmedFilter(req, "rag", 64);
-  if (rag === "none") conditions.push(`(l.rag_status IS NULL OR l.rag_status = '')`);
-  else if (rag) conditions.push(`l.rag_status = ${add(rag)}`);
+  // Alesya's index takes only published, active places that are open to her.
+  const inIndexScope = "(l.is_active AND l.content_status = 'published' AND l.alesya_enabled)";
+  if (rag === "none") conditions.push(`NOT ${inIndexScope}`);
+  else if (rag) conditions.push(`${inIndexScope} AND l.rag_status = ${add(rag)}`);
 
   return conditions;
 }

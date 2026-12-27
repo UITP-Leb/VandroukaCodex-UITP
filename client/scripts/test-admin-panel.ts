@@ -4,6 +4,7 @@ import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { generateImportMap } from "payload";
+import { catalogChangeProblem } from "../src/admin/catalogTaxonomy";
 import { formatJsonFieldText, parseJsonFieldText, validateJsonObjectField } from "../src/payload/lib/jsonObjectField";
 
 let passed = 0;
@@ -48,6 +49,30 @@ async function main() {
 
     assert.equal(parseJsonFieldText("  "), null, "an emptied field clears the value");
     assert.equal(validateJsonObjectField(null), true);
+  });
+
+  await test("an imported place is saved with its own values; new values follow the form", () => {
+    const stored = {
+      category: "church",
+      city: "д. ".padEnd(183, "о"),
+      region: "Минская область",
+      theme_tags: ["calendar-event", "event"],
+      protected_area_tags: ["protected-area"],
+    };
+    const card = {
+      category: stored.category,
+      city: stored.city,
+      region: stored.region,
+      themeTags: [...stored.theme_tags],
+      protectedAreaTags: [...stored.protected_area_tags],
+    };
+    assert.equal(catalogChangeProblem(card, stored), null, "an unchanged card");
+    assert.equal(catalogChangeProblem({ ...card, category: "culture", themeTags: ["event", "sightseeing"] }, stored), null);
+    assert.match(catalogChangeProblem({ ...card, category: "hotel" }, stored)!, /hotel/);
+    assert.match(catalogChangeProblem({ ...card, themeTags: ["nature"] }, stored)!, /nature/);
+    assert.match(catalogChangeProblem({ ...card, protectedAreaTags: ["UNESCO-MAB"] }, stored)!, /UNESCO-MAB/);
+    assert.match(catalogChangeProblem({ ...card, city: `${stored.city}!` }, stored)!, /160/);
+    assert.equal(catalogChangeProblem({ city: null, themeTags: [] }, { ...stored, city: null, theme_tags: null }), null);
   });
 
   console.log(`admin panel tests: ${passed} passed`);
