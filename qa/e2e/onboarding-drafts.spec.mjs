@@ -228,6 +228,59 @@ test("a trip left on the summary is a trip: a new wizard starts anew and opening
   }
 });
 
+test("what a friend has added stays when the wizard ends", async ({ page, request }) => {
+  const me = await person(request, "ORGANIZER_B");
+  const friend = await person(request, "MEMBER");
+  try {
+    const { body: catalog } = await me.call("GET", "/locations/catalog?limit=6");
+    const ids = catalog.items.slice(0, 6).map((place) => place.id);
+    const dates = (first, last) => ({ departureDate: isoDay(first), returnDate: isoDay(last), flexibleDates: false });
+    const draftWithFriend = async (step, count) => {
+      const tripId = await createDraft(me, {
+        tripType: "friends", step, travelDates: dates(20, 23),
+        routePlanning: { routeInitialized: true, selectedRouteStops: ids.slice(0, count).map((placeId, order) => ({ placeId, order })) },
+      });
+      expect((await me.call("PATCH", `/trips/${tripId}`, { startDate: isoDay(20), endDate: isoDay(23) })).status).toBe(200);
+      const invited = await me.call("POST", `/trips/${tripId}/invite`, { emails: [friend.email] });
+      const token = new URL(invited.body.results[0].url).searchParams.get("token");
+      expect((await friend.call("POST", `/trips/invites/${encodeURIComponent(token)}/accept`, {})).status).toBe(200);
+      expect((await friend.call("POST", `/trips/${tripId}/locations/selections`, { catalog_location_id: ids[5] })).status).toBe(201);
+      return tripId;
+    };
+    const content = async (tripId) => ({
+      stops: (await me.call("GET", `/trips/${tripId}/route`)).body.stops,
+      friendsPlaces: (await me.call("GET", `/trips/${tripId}/locations`)).body.selected
+        .filter((place) => place.addedBy === friend.id).map((place) => place.id),
+    });
+
+    // The dates become shorter than the route the friend has begun.
+    const first = await draftWithFriend("transport", 2);
+    const { body: begun } = await friend.call("GET", `/trips/${first}/route`);
+    const own = { type: "custom", day: 4, time: "15:00", name: "Бабушкин дом", description: "", coordinates: [53.5, 27.5], source: "user-choice" };
+    expect((await friend.call("PUT", `/trips/${first}/route`, { ...begun, stops: [...begun.stops, own] })).status).toBe(200);
+    await me.call("PATCH", `/trips/${first}/creation`, { travelDates: dates(20, 21) });
+    await openWizard(page, me);
+    await press(page, "Следующий шаг");
+    await press(page, "Перейти в планировщик");
+    await expect(page).toHaveURL(new RegExp(`/dashboard/trip/${first}`), { timeout: 60_000 });
+    const finished = await content(first);
+    expect(finished.stops.map((stop) => stop.placeId ?? stop.name).sort()).toEqual([own.name, ids[0], ids[1], ids[5]].sort());
+    expect(finished.stops.find((stop) => stop.name === own.name)).toMatchObject({ day: 2, time: own.time });
+    expect(finished.friendsPlaces).toEqual([ids[5]]);
+
+    // A trip left on the summary: the free plan has room for four places beside the one of the friend.
+    const second = await draftWithFriend("placeholder", 5);
+    await page.goto(`/ru/dashboard/trip/${second}/route`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("На бесплатном тарифе можно добавить не более 5 локаций в маршрут.")).toBeVisible({ timeout: 30_000 });
+    await eventually(async () => (await me.call("GET", `/trips/${second}/creation`)).body.onboardingCompleted).toBe(true);
+    const opened = await content(second);
+    expect(opened.stops.map((stop) => stop.placeId).sort()).toEqual([...ids.slice(0, 4), ids[5]].sort());
+    expect(opened.friendsPlaces).toEqual([ids[5]]);
+  } finally {
+    await me.cleanUp();
+  }
+});
+
 test("the budget survives a change of currency and a skipped step sets no limit", async ({ page, request }) => {
   const me = await person(request, "ORGANIZER_B");
   try {

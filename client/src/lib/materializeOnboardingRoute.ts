@@ -1,4 +1,4 @@
-import { saveLocationSelections } from "@/hooks/useTripWorkspaceSections";
+import { saveLocationSelections, type TripLocationSelection } from "@/hooks/useTripWorkspaceSections";
 import type {
   RouteServiceStopSelection,
   RouteStop as OnboardingRouteStop,
@@ -21,6 +21,7 @@ import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import type { ServiceStopPlaceInput } from "@/lib/routeServicePlaces";
 import { fetchLegacyPlaces, localizedText, type LegacyPlace } from "@/lib/placeDirectory";
+import { routePointLimitFromError } from "@/lib/routePointLimit";
 import { tripDurationDays } from "@/lib/tripTravelDates";
 import type { TripCreationState } from "@/types/tripCreationState";
 
@@ -80,6 +81,45 @@ async function hasPersistedRoute(tripId: string, expectedStops: number): Promise
   return Array.isArray(data.stops) && data.stops.length >= expectedStops;
 }
 
+type SavedWizardPlaces = {
+  /** The trip has places or own points that did not come from the wizard. */
+  hasOthers: boolean;
+  savedIds: string[];
+  /** What the plan allows, when for that reason not every chosen place was saved. */
+  maxPoints: number | null;
+};
+
+/**
+ * Makes the chosen places the wizard's part of the trip instead of those of an earlier attempt.
+ * A friend may have joined while the wizard was still open: what they have added stays.
+ */
+export async function saveWizardPlaces(tripId: string, chosenIds: string[]): Promise<SavedWizardPlaces> {
+  const [{ selected = [] }, { stops = [] }] = await Promise.all([
+    api.get<{ selected?: TripLocationSelection[] }>(`/trips/${tripId}/locations`, { retry: true }),
+    api.get<{ stops?: RouteStop[] }>(`/trips/${tripId}/route`, { retry: true }),
+  ]);
+  const others = selected.filter((place) => place.source !== "onboarding").map((place) => place.id);
+  const ownPoints = stops.filter((stop) => stop.type === "custom").length;
+  const hasOthers = others.length + ownPoints > 0;
+  const ids = chosenIds.filter((id) => !others.includes(id));
+  const save = (added: string[]) => saveLocationSelections(tripId, [...others, ...added], "onboarding");
+  try {
+    await save(ids);
+    return { hasOthers, savedIds: chosenIds, maxPoints: null };
+  } catch (error) {
+    const max = routePointLimitFromError(error);
+    // Too many chosen places are refused in the open. Here the room is taken by what is in the trip already.
+    if (max === null || !hasOthers || chosenIds.length > max) throw error;
+    const fitting = ids.slice(0, Math.max(0, max - others.length - ownPoints));
+    if (fitting.length > 0) await save(fitting);
+    return {
+      hasOthers,
+      savedIds: chosenIds.filter((id) => others.includes(id) || fitting.includes(id)),
+      maxPoints: fitting.length < ids.length ? max : null,
+    };
+  }
+}
+
 export async function materializeOnboardingRoute(
   tripId: string,
   stops: unknown[],
@@ -87,7 +127,11 @@ export async function materializeOnboardingRoute(
     locale?: string;
     selectedServiceStops?: RouteServiceStopSelection[];
   },
-): Promise<{ routePoints: Trip["routePoints"]; plan: { stops: RouteStop[]; legs: RouteLeg[] } } | null> {
+): Promise<{
+  routePoints: Trip["routePoints"];
+  plan: { stops: RouteStop[]; legs: RouteLeg[] };
+  maxPoints?: number | null;
+} | null> {
   const orderedStops = parseOnboardingStops(stops);
   const orderedIds = orderedStops.map((stop) => stop.placeId);
   if (orderedIds.length === 0) return null;
@@ -146,7 +190,16 @@ export async function materializeOnboardingRoute(
 
   await ensureTripOnServer(tripId);
   if (catalogLocationIds.length > 0) {
-    await saveLocationSelections(tripId, catalogLocationIds, "onboarding");
+    const saved = await saveWizardPlaces(tripId, catalogLocationIds);
+    if (saved.hasOthers) {
+      // The server has put the chosen places into the route of the trip. A route made here would replace it.
+      dispatchItineraryUpdated(tripId);
+      return {
+        routePoints: routePoints.filter((point) => saved.savedIds.includes(point.id)),
+        plan,
+        maxPoints: saved.maxPoints,
+      };
+    }
   }
   await syncLocationSelectionsToRoute(tripId, allPlaces, tripDays, routeOptions);
 
