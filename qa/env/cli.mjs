@@ -18,6 +18,7 @@ const destroyData = process.argv.includes("--destroy-data");
 const production = process.argv.includes("--production");
 // Use a PostgreSQL that already runs on QA_DB_PORT with the QA user and database instead of Docker.
 const externalDatabase = process.argv.includes("--external-db");
+const serviceScript = path.join(repoRoot, "qa", "env", "run-service.mjs");
 const composeArgs = ["compose", "-p", "vandrouka-qa", "-f", path.join(repoRoot, "docker-compose.qa.yml")];
 
 function safeRuntime() {
@@ -121,13 +122,30 @@ function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
+/** The command line of a process. It is empty when the process has finished. */
+function commandLineOf(pid) {
+  if (process.platform === "linux") {
+    try { return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " "); } catch { return ""; }
+  }
+  const probe = process.platform === "win32"
+    ? spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter \"ProcessId = ${pid}\").CommandLine`], { encoding: "utf8", windowsHide: true })
+    : spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+  if (probe.error) throw new Error(`Cannot tell which program has PID ${pid}: ${probe.error.message}`);
+  return String(probe.stdout);
+}
+
+/** A saved number proves nothing by itself: after a restart of the computer it may belong to another program. */
+function isRunning(name, record) {
+  return isAlive(record?.pid) && commandLineOf(record.pid).replaceAll('"', "").includes(`${serviceScript} ${name}`);
+}
+
 function startService(name, env) {
   const processes = readProcesses();
-  if (isAlive(processes[name]?.pid)) return processes[name];
+  if (isRunning(name, processes[name])) return processes[name];
   fs.mkdirSync(logDir, { recursive: true });
   const logPath = path.join(logDir, `${name}.log`);
   const output = fs.openSync(logPath, "a");
-  const child = spawn(process.execPath, [path.join(repoRoot, "qa", "env", "run-service.mjs"), name], {
+  const child = spawn(process.execPath, [serviceScript, name], {
     cwd: repoRoot,
     env,
     detached: true,
@@ -136,19 +154,27 @@ function startService(name, env) {
   });
   child.unref();
   fs.closeSync(output);
-  processes[name] = { pid: child.pid, startedAt: new Date().toISOString(), logPath };
+  processes[name] = { pid: child.pid, startedAt: new Date().toISOString(), logPath, ...(production ? { production } : {}) };
   writeProcesses(processes);
   return processes[name];
 }
 
-function stopService(name, record) {
-  if (!isAlive(record?.pid)) return;
-  if (process.platform === "win32") {
-    const probe = spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter \"ProcessId = ${record.pid}\").CommandLine`], { encoding: "utf8", windowsHide: true });
-    if (!String(probe.stdout).includes("qa\\env\\run-service.mjs")) throw new Error(`Refusing to stop unverified PID ${record.pid} for ${name}`);
-    run("taskkill.exe", ["/PID", String(record.pid), "/T", "/F"], { label: `stop ${name}` });
-  } else {
-    process.kill(-record.pid, "SIGTERM");
+/** Signals the service together with the programs it started. False when none of them is left. */
+function signalGroup(pid, signal) {
+  try { process.kill(-pid, signal); return true; } catch (error) {
+    if (error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+async function stopServices() {
+  for (const [name, record] of Object.entries(readProcesses())) {
+    if (!isRunning(name, record)) continue;
+    if (process.platform === "win32") {
+      run("taskkill.exe", ["/PID", String(record.pid), "/T", "/F"], { label: `stop ${name}` });
+    } else if (signalGroup(record.pid, "SIGTERM")) {
+      await waitFor(`Stop of ${name}`, () => !signalGroup(record.pid, 0), 30_000);
+    }
   }
 }
 
@@ -166,6 +192,8 @@ async function startDatabase(env) {
 async function up() {
   const env = safeRuntime();
   const versions = checkPrerequisites();
+  // A running server keeps the build it has started with, and a new build replaces its files.
+  if (production || Object.values(readProcesses()).some((record) => record.production)) await stopServices();
   if (!externalDatabase) await startDatabase(env);
   npmRun(path.join(repoRoot, "server"), "migrate", env);
   npmRun(path.join(repoRoot, "client"), "payload:migrate", env);
@@ -207,26 +235,24 @@ async function status() {
   for (const [name, url] of Object.entries(urls)) {
     let ready = false;
     try { const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(3_000) }); ready = response.status < 500; } catch { /* not ready */ }
-    services[name] = { processAlive: isAlive(processes[name]?.pid), ready };
+    services[name] = { processAlive: isRunning(name, processes[name]), ready };
   }
   const ok = postgres && Object.values(services).every((service) => service.processAlive && service.ready);
   console.log(JSON.stringify({ ok, postgres, services, ...publicRuntimeSummary(env) }, null, 2));
   if (!ok) process.exitCode = 1;
 }
 
-function down() {
-  const env = loadRuntimeEnv(false);
-  if (!Object.keys(env).length) {
+async function down() {
+  if (!Object.keys(loadRuntimeEnv(false)).length) {
     console.log("[qa-env] already down; no runtime state exists");
     return;
   }
-  safeRuntime();
-  const processes = readProcesses();
-  for (const [name, record] of Object.entries(processes)) stopService(name, record);
-  writeProcesses({});
+  const env = safeRuntime();
+  await stopServices();
   if (!externalDatabase) {
     docker(destroyData ? ["down", "--volumes", "--remove-orphans"] : ["down", "--remove-orphans"], env, { capture: false });
   }
+  writeProcesses({});
   if (destroyData) {
     const resolved = path.resolve(runtimeDir);
     const expected = path.resolve(repoRoot, "qa", ".runtime");
@@ -238,5 +264,5 @@ function down() {
 
 if (command === "up") await up();
 else if (command === "status") await status();
-else if (command === "down") down();
+else if (command === "down") await down();
 else throw new Error("Usage: node qa/env/cli.mjs <up|status|down> [--production] [--external-db] [--destroy-data]");
