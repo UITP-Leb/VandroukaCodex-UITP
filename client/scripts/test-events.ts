@@ -333,6 +333,12 @@ test("missing coordinates stay empty and unsafe links are dropped", () => {
   assert.equal(event.sourceRow, 150);
   assert.equal(event.sourceYear, 2024);
 });
+test("a catalog photo of the import is given at the address that visitors can open", () => {
+  const image = (value: string) => publicEventsFromRows([row("photo", "published", "verified", { image: value })])[0]!.image;
+  assert.equal(image("/api/locations/catalog/mir/photo.webp"), "/remote-api/locations/catalog/mir/photo.webp");
+  assert.equal(image("/api/cms/media/file/1.webp"), "/api/cms/media/file/1.webp", "media of the CMS stay where they are");
+  assert.equal(image("https://example.org/a.jpg"), "https://example.org/a.jpg");
+});
 test("Alesya reads the same publication state on top of the 179 records", () => {
   const events = alesyaEventsFromRows([
     row("glusha", "published", "verified", { title: "Глушанский хуторок, редакция", description: "Проверенный новый текст", source_year: 2024, source_row: 150 }),
