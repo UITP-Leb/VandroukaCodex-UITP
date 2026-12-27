@@ -13,6 +13,7 @@ import {
   publicRating,
   validatePublicRemoteUrl,
 } from "../src/catalog/contracts.js";
+import { wishWordPatterns } from "../src/catalog/wishSearch.js";
 import type { LocationRow } from "../src/rag/indexer.js";
 import { TOP_BELARUS_ATTRACTIONS } from "../src/seeds/attractions.js";
 import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js";
@@ -205,6 +206,18 @@ for (const place of TOP_BELARUS_ATTRACTIONS) {
     if (value) assert.ok(knownTerms[field]?.has(comparableTerm(value)), `${place.id}: no translation of ${field} "${value}"`);
   }
 }
+
+// A wish in free words is searched by its meaningful words, whatever their endings are.
+const answers = (wish: string, name: string) =>
+  wishWordPatterns(wish).some((word) => new RegExp(word.replace("\\m", "(?<!\\p{L})"), "iu").test(name));
+assert.equal(wishWordPatterns("Хочу увидеть зоопарк и поесть драников").length, 2);
+assert.ok(answers("Хочу увидеть зоопарк и поесть драников", "Минский зоопарк"));
+assert.ok(answers("хочу посмотреть замки", "Мирский замок"));
+assert.ok(answers("Хачу паглядзець касцёлы", "Касцёл Святога Роха"));
+assert.ok(answers("I want to see castles", "Mir Castle"));
+assert.ok(!answers("Хочу увидеть зоопарк", "Мирский замок"));
+assert.deepEqual(wishWordPatterns("хочу поехать"), []);
+assert.ok(wishWordPatterns("a.*(b|c)[ (((замок)))").every((word) => new RegExp(word.replace("\\m", ""), "u")));
 
 const photoImporter = readFileSync(resolve("src/catalog/photos.ts"), "utf8");
 assert.match(photoImporter, /hostname: resolved\.address/, "photo downloads must connect to the validated DNS address");

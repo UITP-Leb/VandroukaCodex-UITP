@@ -41,11 +41,7 @@ function sendError(res: Response, error: unknown) {
   if (error instanceof ParticipantTransportError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
-  console.error("[participant-transport] operation failed", error);
-  return res.status(500).json({
-    error: "Participant transport operation failed",
-    code: "PARTICIPANT_TRANSPORT_FAILED",
-  });
+  throw error;
 }
 
 participantTransportRouter.get("/", async (req: AuthedRequest, res) => {

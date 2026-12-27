@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { attachAuthCookies } from "@/lib/authCookies";
 import { clientIpHeaders } from "@/lib/backendClientIp";
 import { getBackendApiUrl } from "@/lib/backendUrl";
+import { readJsonObject } from "@/lib/requestBody";
 
 const BACKEND_API_URL = getBackendApiUrl();
 
@@ -15,7 +16,7 @@ function safeResponse(data: Record<string, unknown>, status: number) {
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => ({}));
+  const body = await readJsonObject(req);
   const email = String(body.email ?? "").trim().toLowerCase();
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

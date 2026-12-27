@@ -57,6 +57,8 @@ export const DEFAULT_DEPARTURE: DepartureLocation = {
   city: "Minsk",
   country: "Belarus",
   source: "default",
+  lat: 53.9006,
+  lng: 27.559,
 };
 
 export type OnboardingStep =
@@ -101,6 +103,10 @@ export interface RoutePlanningState {
   /** Food/lodging explicitly selected by the user for a route attraction. */
   selectedServiceStops: RouteServiceStopSelection[];
   recommendedPlaceIds: string[];
+  /** The answers the route was built from; empty while it is unknown. */
+  routeBasis?: string;
+  /** The person changed the built route: it is never built again over their choice. */
+  routeEdited?: boolean;
   dismissedSuggestedPlaceIds?: string[];
   dismissedSuggestedEventIds?: string[];
   selectedPlaceModalId: string | null;

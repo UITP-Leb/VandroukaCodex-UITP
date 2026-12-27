@@ -129,6 +129,17 @@ try {
     assert.equal((await login(email, "third-password")).status, 401);
   });
 
+  await check("a form sent several times at once makes one account that every answer can confirm", async () => {
+    const email = address("double");
+    const replies = await Promise.all(Array.from({ length: 4 }, () => register(email, "double-password")));
+    assert.deepEqual(replies.map((reply) => reply.status).sort(), [201, 202, 202, 202], JSON.stringify(replies));
+    assert.equal((await query("SELECT 1 FROM users WHERE email = $1", [email])).length, 1);
+    const { registrationId } = replies.find((reply) => reply.status === 202)!.body;
+    assert.equal((await post("/auth/verify-email", { email, code: lastMail(email).code, registrationId })).status, 200);
+    assert.equal((await login(email, "double-password")).status, 200);
+    assert.equal((await post("/auth/register", { email: address("zero"), password: "zero-password", name: "zero\0byte" })).status, 400);
+  });
+
   await check("the browser that registered gets its own password, whichever code is typed", async () => {
     const email = address("owner");
     await register(email, "stranger-password");

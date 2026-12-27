@@ -134,7 +134,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const body = (await req.json().catch(() => null)) ?? {};
     const title = sanitizeText(body.title, 120);
     const excerpt = sanitizeText(body.excerpt, 240);
     const content = sanitizeText(body.content, 12000);

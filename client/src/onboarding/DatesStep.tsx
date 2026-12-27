@@ -44,8 +44,9 @@ function getDaysInMonth(year: number, month: number): number {
   return new Date(year, month + 1, 0).getDate();
 }
 
-function getFirstDayOfWeek(year: number, month: number): number {
-  return new Date(year, month, 1).getDay();
+/** Empty cells before the first day of the month. */
+function getMonthOffset(year: number, month: number, weekStart: number): number {
+  return (new Date(year, month, 1).getDay() - weekStart + 7) % 7;
 }
 
 const WEEKDAY_KEYS = [
@@ -96,7 +97,9 @@ export function DatesStep({
   const dragChangedRef = useRef(false);
 
   const daysInMonth = getDaysInMonth(visibleMonth.year, visibleMonth.month);
-  const firstDay = getFirstDayOfWeek(visibleMonth.year, visibleMonth.month);
+  // The week starts on Sunday in English and on Monday in the other languages.
+  const weekStart = i18n.language.startsWith("en") ? 0 : 1;
+  const firstDay = getMonthOffset(visibleMonth.year, visibleMonth.month, weekStart);
   const monthLabel = `${t(MONTH_KEYS[visibleMonth.month])} ${visibleMonth.year}`;
 
   const cells = useMemo(() => {
@@ -237,7 +240,7 @@ export function DatesStep({
           onPointerLeave={stopDrag}
         >
           <div className={styles.weekdays}>
-            {WEEKDAY_KEYS.map((k) => (
+            {[...WEEKDAY_KEYS.slice(weekStart), ...WEEKDAY_KEYS.slice(0, weekStart)].map((k) => (
               <span key={k} className={styles.weekdayCell}>{t(k)}</span>
             ))}
           </div>

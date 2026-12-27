@@ -13,60 +13,44 @@ export function haversineKm(
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export function haversineKmFromDeparture(
-  departure: { lat?: number; lng?: number },
-  coordinates: [number, number],
-  fallbackLat = 53.9006,
-  fallbackLng = 27.559
-): number {
-  const lat = departure.lat ?? fallbackLat;
-  const lng = departure.lng ?? fallbackLng;
-  return haversineKm(lat, lng, coordinates[0], coordinates[1]);
-}
-
 type GeoPlace = { id: string; coordinates: [number, number] };
 
-/** Greedy nearest-neighbor ordering from departure through catalog stops. */
-export function orderPlacesFromDeparture<T extends GeoPlace>(
-  places: T[],
-  departure: { lat?: number; lng?: number },
-  maxStops: number,
-  fallbackLat = 53.9006,
-  fallbackLng = 27.559
-): { route: T[]; recommended: T[] } {
-  if (places.length === 0) return { route: [], recommended: [] };
-
-  const startLat = departure.lat ?? fallbackLat;
-  const startLng = departure.lng ?? fallbackLng;
-  const pool = new Map(places.map((place) => [place.id, place]));
-  const route: T[] = [];
-  let currentLat = startLat;
-  let currentLng = startLng;
-
-  while (route.length < maxStops && pool.size > 0) {
-    let best: T | null = null;
+/** Greedy nearest-neighbor chain; without a known start it begins at the first place. */
+function nearestChain<T extends GeoPlace>(places: T[], start: [number, number] | null, maxStops: number): T[] {
+  const pool = [...places];
+  const chain: T[] = [];
+  let current = start ?? places[0]?.coordinates;
+  while (current && chain.length < maxStops && pool.length > 0) {
+    let best = 0;
     let bestKm = Infinity;
-
-    for (const place of pool.values()) {
-      const km = haversineKm(currentLat, currentLng, place.coordinates[0], place.coordinates[1]);
+    pool.forEach((place, index) => {
+      const km = haversineKm(current![0], current![1], place.coordinates[0], place.coordinates[1]);
       if (km < bestKm) {
         bestKm = km;
-        best = place;
+        best = index;
       }
-    }
-
-    if (!best) break;
-    route.push(best);
-    pool.delete(best.id);
-    currentLat = best.coordinates[0];
-    currentLng = best.coordinates[1];
+    });
+    const [next] = pool.splice(best, 1);
+    chain.push(next!);
+    current = next!.coordinates;
   }
+  return chain;
+}
 
-  const recommended = [...pool.values()].sort(
-    (a, b) =>
-      haversineKm(startLat, startLng, a.coordinates[0], a.coordinates[1]) -
-      haversineKm(startLat, startLng, b.coordinates[0], b.coordinates[1])
-  );
-
+/** Orders the stops from the departure. The wished places get their seats before the nearest ones. */
+export function orderPlacesFromDeparture<T extends GeoPlace>(
+  places: T[],
+  start: [number, number] | null,
+  maxStops: number,
+  wishedIds: string[] = []
+): { route: T[]; recommended: T[] } {
+  const wished = places.filter((place) => wishedIds.includes(place.id)).slice(0, maxStops);
+  const others = places.filter((place) => !wished.includes(place));
+  const route = nearestChain([...wished, ...nearestChain(others, start, maxStops - wished.length)], start, maxStops);
+  const recommended = places.filter((place) => !route.includes(place));
+  if (start) {
+    const km = (place: T) => haversineKm(start[0], start[1], place.coordinates[0], place.coordinates[1]);
+    recommended.sort((a, b) => km(a) - km(b));
+  }
   return { route, recommended };
 }
