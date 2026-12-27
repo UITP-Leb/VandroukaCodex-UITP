@@ -2,7 +2,8 @@
 set -euo pipefail
 
 REPO_DIR="${DEPLOY_DIR:-/var/www/vandrouka-git}"
-SERVER_ENV="${DEPLOY_SERVER_ENV_SOURCE:-/var/www/vandrouka/server/.env}"
+# The same file as in deploy.sh: every release links it as server/.env.
+SERVER_ENV="${DEPLOY_SERVER_ENV_SOURCE:-${DEPLOY_SHARED_SERVER_DIR:-/var/www/vandrouka/server}/.env.production}"
 STATE_DIR="${DEPLOY_STATE_DIR:-/var/lib/vandrouka-deploy}"
 ROTATE_SECRET=0
 DEPLOY_NOW=0
@@ -19,10 +20,12 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "Run this bootstrap as root."
   exit 1
 fi
-if [ ! -f "$REPO_DIR/deploy.sh" ] || [ ! -f "$SERVER_ENV" ]; then
-  echo "Expected repo or server .env is missing."
-  exit 1
-fi
+for required in "$REPO_DIR/deploy.sh" "$SERVER_ENV"; do
+  if [ ! -f "$required" ]; then
+    echo "Expected file is missing: $required"
+    exit 1
+  fi
+done
 
 # The repository that may release: the given one, the one already set on this server, or the origin of the
 # checkout, which the runner fetches from in any case.
@@ -52,7 +55,12 @@ upsert_env DEPLOY_LOG_PATH "$STATE_DIR/deploy.log"
 upsert_env DEPLOY_EXPECTED_REPO "$EXPECTED_REPO"
 upsert_env DEPLOY_TIMEOUT_MS "1800000"
 
-if [ "$ROTATE_SECRET" -eq 1 ] || ! grep -q '^DEPLOY_SECRET=.' "$SERVER_ENV"; then
+read_secret() {
+  sed -n 's/^DEPLOY_SECRET=//p' "$SERVER_ENV" | tail -n 1 | tr -d "\"'\r"
+}
+
+old_secret="$(read_secret)"
+if [ "$ROTATE_SECRET" -eq 1 ] || [ -z "$old_secret" ]; then
   secret="$(openssl rand -hex 32)"
   upsert_env DEPLOY_SECRET "$secret"
   umask 077
@@ -63,7 +71,6 @@ fi
 
 # Without --update-env: it would store the variables of this shell in PM2, where they win over the file.
 pm2 restart vandrouka-server
-sleep 3
 
 echo "Autodeploy VPS bootstrap installed."
 echo "DEPLOY_SCRIPT_PATH=$STATE_DIR/deploy-runner.sh"
@@ -75,3 +82,28 @@ if [ "$DEPLOY_NOW" -eq 1 ]; then
   DEPLOY_BRANCH=deploy DEPLOY_REPO="$EXPECTED_REPO" DEPLOY_EXPECTED_REPO="$EXPECTED_REPO" \
     bash "$STATE_DIR/deploy-runner.sh"
 fi
+
+# What the running server answers to a token. The token goes through standard input, not into the process list.
+deploy_status_code() {
+  printf 'header = "Authorization: Bearer %s"\n' "$1" \
+    | curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 --config - \
+      "http://127.0.0.1:4000/api/deploy/status" || true
+}
+
+echo "Checking that the running server uses the token of $SERVER_ENV..."
+answer=000
+for _ in $(seq 1 30); do
+  answer="$(deploy_status_code "$(read_secret)")"
+  if [ "$answer" != 000 ]; then break; fi
+  sleep 2
+done
+if [ "$answer" != 200 ]; then
+  echo "ERROR: the running server refuses the current deploy token (answer $answer)."
+  echo "It still works with other settings. Finish a release with --deploy-now, then run this script again."
+  exit 1
+fi
+if [ -n "$old_secret" ] && [ "$old_secret" != "$(read_secret)" ] && [ "$(deploy_status_code "$old_secret")" != 401 ]; then
+  echo "ERROR: the running server still accepts the previous deploy token."
+  exit 1
+fi
+echo "The running server accepts the current deploy token only."
