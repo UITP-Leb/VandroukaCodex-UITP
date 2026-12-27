@@ -464,7 +464,7 @@ const LODGING = /(?:гостинич|гостиниц|отел(?:ь|я|и|ей)|
 
 /** A castle with a hotel next to it is still a castle: only the title and the tags of the source tell the kind. */
 function objectKind(title: string, tags: string[]): BelarusTravelObjectKind {
-  return LODGING.test(title) || /hostel|hotel|sanator/i.test(tags.join(" ")) ? "lodging" : "attraction";
+  return LODGING.test(title) || /hostel|hotel|sanator/i.test(`${title} ${tags.join(" ")}`) ? "lodging" : "attraction";
 }
 
 /** The description of an attraction speaks of lodging: the reports name such a card for a manual check. */
@@ -511,9 +511,11 @@ const FREE = /свободн|бесплатн/i;
 const ADMISSION = /вход|посещени|доступ|осмотр/i;
 /** The whole price is one word: «Бесплатно», «Стоимость: бесплатно». */
 const ONLY_FREE = /^(?:[^:–—-]*(?:стоимость|цена|тариф)[^:–—-]*[:–—-])?\s*(?:вход\s*[:–—-])?\s*(?:бесплатно|бесплатн(?:ый|ая|ое)|свободн(?:ый|ая|ое))[\s.!]*$/i;
-/** Free for some visitors, on some days or for a service next to the admission. */
-const CONDITION = /дет(?:и|ей|ям|ск)|реб[её]н|школьн|студент|учащ|пенсион|инвалид|ветеран|льгот|категори|многодет|сирот|участник|групп|сопровожд|(?:^|\s)до\s+\d|\d\s*лет|понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресен|перв|последн|(?:^|\s)д(?:ень|ня|ни|нях)(?:\s|$)|парков|стоян|экскурс|туалет|wi-?fi|небесплатн|(?:^|\s)не\s+(?:бесплатн|свободн)|кроме|(?:^|\s)если\s|при\s+(?:наличии|предъявлении|покупке)|(?:^|\s)для\s+(?!всех|посетител|гостей|туристов)/i;
-const PAID_ADMISSION = /билет|вход|посещени|взросл/i;
+/** Free for some visitors or on some days. The hours of a free place («с 9 до 18», «каждый день») are no condition. */
+const CONDITION = /дет(?:и|ей|ям|ск)|реб[её]н|школьн|студент|учащ|пенсион|инвалид|ветеран|льгот|категори|многодет|сирот|участник|групп|сопровожд|(?:^|[^\d\s]\s+)до\s+\d+(?![.:]?\d)|\d\s*лет|понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресен|перв|последн|(?:^|\s)(?<!(?:каждый|любой|весь)\s)д(?:ень|ня|ни|нях)(?:\s|$)|небесплатн|(?:^|\s)не\s+(?:бесплатн|свободн)|кроме|(?:^|\s)если\s|при\s+(?:наличии|предъявлении|покупке)|(?:^|\s)для\s+(?!всех|посетител|гостей|туристов)/i;
+/** A service next to the admission. What is free then is the service, unless it is named in a part of its own. */
+const SERVICE = /парков|стоян|экскурс|туалет|wi-?fi/i;
+const PAID_ADMISSION = /билет|вход|посещени|взросл|музе|экспозици|выставк/i;
 
 /**
  * The admission fee from the text of the source. Zero means a free general admission: a free place for
@@ -536,7 +538,7 @@ export function entryFeeFromPriceDetails(details: string | null): number | null 
         return;
       }
       const next = parts[index + 1];
-      const conditional = CONDITION.test(part) || (next != null && CONDITION.test(next) && !prices(next).length);
+      const conditional = CONDITION.test(part) || SERVICE.test(part) || (next != null && CONDITION.test(next) && !prices(next).length);
       if (!conditional && (ONLY_FREE.test(part) || (FREE.test(part) && ADMISSION.test(part)))) free = true;
     });
   }
@@ -1162,6 +1164,7 @@ type GeocodeEvidence = {
   strongAddress: boolean;
   settlement: boolean;
   namesPlace: boolean;
+  onStreet: boolean;
 };
 
 /** A geocoder answers an address without a house with the settlement or the district itself: its centre is not the place. */
@@ -1174,21 +1177,32 @@ const GENERIC_TITLE_WORDS = new Set(`
   комплекс центр гостиница ресторан кафе бар охотничий физкультурно оздоровительный туристический
   музей краеведческий исторический историко архитектурный районный городской народный национальный имени
   костел церковь храм собор часовня монастырь синагога мечеть святого святой святых свято пресвятой девы марии божией матери богородицы
-  усадьба дворец замок парк дом здание памятник мемориал мемориальный ансамбль озеро заказник улица площадь старый новый бывший
+  усадьба агроусадьба агроэкоусадьба хутор дворец замок парк дом здание ансамбль озеро заказник улица площадь старый новый бывший
+  памятник мемориал мемориальный братская могила захоронение жертв жертвам фашизма воинам воинов советских погибшим войны великой отечественной
 `.split(/\s+/));
+const STREET_PART = /(?:ул\.|улиц|просп|пр-т|переул|пер\.|шоссе|тракт|площад)/i;
+const AREA_KEYS = new Set([
+  "city", "town", "village", "hamlet", "municipality", "suburb", "city_district", "district", "county", "state_district", "state", "region", "country",
+]);
 
-/** The words of a title that are not the name of its city, district or region. */
+/** The words of a title that are not the name of its city, district or region. A street may bear the name of the place itself. */
 function ownTitleWords(card: BelarusTravelCard): string[] {
-  const around = normalizeComparableText(`${card.address ?? ""} ${card.city ?? ""} ${card.region ?? ""} город деревня агрогородок поселок Беларусь`)
-    .split(" ").filter((word) => word.length >= 3);
+  const localities = (card.address ?? "").split(",").filter((part) => !STREET_PART.test(part)).join(" ");
+  const around = normalizeComparableText(`${localities} ${card.city ?? ""} ${card.region ?? ""} город деревня агрогородок аг поселок Беларусь`)
+    .split(" ").filter((word) => word.length >= 2);
   const ofAddress = (word: string) => around.some((known) => known.slice(0, 5) === word.slice(0, 5));
-  return [...new Set(normalizeComparableText(card.title).split(" ").filter((word) => word.length >= 4 && !ofAddress(word)))];
+  const own = [...new Set(normalizeComparableText(card.title).split(" ").filter((word) => word.length >= 2 && !ofAddress(word)))];
+  // A short word counts when the title has nothing longer: «Гродненская ГЭС» is not Grodno.
+  const long = own.filter((word) => word.length >= 4);
+  return long.length ? long : own;
 }
 
 /** Whether the result names the place: by all words of the title, or by two of them when one belongs to this title only. */
 function namesPlace(card: BelarusTravelCard, haystack: string): boolean {
   const words = ownTitleWords(card);
-  const found = words.filter((word) => haystack.includes(word));
+  const shown = haystack.split(" ");
+  // «Парк» is not «Парковая улица».
+  const found = words.filter((word) => shown.some((other) => other.startsWith(word) && other.length <= word.length + 2));
   return found.length === words.length || (found.length >= 2 && found.some((word) => !GENERIC_TITLE_WORDS.has(word)));
 }
 
@@ -1263,6 +1277,9 @@ function addressEvidence(card: BelarusTravelCard, row: NominatimRow): GeocodeEvi
   if (houseMatches) score += 5;
   else if (houseSamePrimary) score += 2;
 
+  // «ул. Минская» is not shown by the name of the region.
+  const streetText = normalizeComparableText([row.name, ...Object.entries(row.address ?? {}).filter(([key]) => !AREA_KEYS.has(key)).map(([, value]) => value)].join(" "));
+
   const strongAddress = Boolean(sourceHouse && /(?:ул\.|улиц|просп|переул|шоссе|тракт|площад|сельсовет|деревня|агрогородок|пос[её]лок)/i.test(card.address ?? ""));
   return {
     score, titleMatches, addressMatches, streetMatches, ruralMatches, cityMatches, regionMatches,
@@ -1270,6 +1287,7 @@ function addressEvidence(card: BelarusTravelCard, row: NominatimRow): GeocodeEvi
     // A title may also be the settlement: «Агрогородок Мотоль».
     settlement: [row.type, row.addresstype].some((type) => SETTLEMENT_TYPES.has(String(type ?? "").toLowerCase())) && ownTitleWords(card).length > 0,
     namesPlace: namesPlace(card, haystack),
+    onStreet: tokenMatchesFromSegment(streetSegment, streetText) > 0,
   };
 }
 
@@ -1277,7 +1295,7 @@ function strongGeoapifyPoiNameMatch(card: BelarusTravelCard, row: GeoapifyRow): 
   const candidate = normalizeComparableText(row.name ?? "");
   const title = normalizeComparableText(card.title);
   if (candidate.length < 4 || title.length < 4) return false;
-  if (candidate.includes(title) || (title.includes(candidate) && !GENERIC_TITLE_WORDS.has(candidate))) return true;
+  if (candidate.includes(title) || (title.includes(candidate) && candidate.split(" ").some((word) => !GENERIC_TITLE_WORDS.has(word)))) return true;
 
   const titleTokens = ownTitleWords(card).filter((word) => !GENERIC_TITLE_WORDS.has(word));
   return candidate.split(" ").some((word) => titleTokens.includes(word));
@@ -1297,7 +1315,7 @@ function acceptableGeocodeCandidate(card: BelarusTravelCard, evidence: GeocodeEv
   if (!evidence.strongAddress) {
     // A card with a point of its own only asks for its locality.
     if (card.latitude != null && card.longitude != null) return evidence.score >= 4;
-    if (evidence.settlement || !(evidence.namesPlace || evidence.streetMatches > 0)) return false;
+    if (evidence.settlement || !(evidence.namesPlace || evidence.onStreet)) return false;
     return card.city ? evidence.score >= 5 : evidence.score >= 4;
   }
   if (evidence.settlement) return false;
