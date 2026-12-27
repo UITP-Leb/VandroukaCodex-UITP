@@ -33,6 +33,9 @@ export const routePlanningSchema = z.object({
   recommendedPlaceIds: z.array(z.string()),
   dismissedSuggestedPlaceIds: z.array(z.string().max(160)).max(1000).optional().default([]),
   dismissedSuggestedEventIds: z.array(z.string().max(160)).max(1000).optional().default([]),
+  /** The answers the wizard built the route from and whether the person changed it afterwards. */
+  routeBasis: z.string().max(1000).optional(),
+  routeEdited: z.boolean().optional(),
   selectedPlaceModalId: z.string().nullable(),
   lastAlesyaQuery: z.string(),
 });
@@ -94,6 +97,8 @@ export function defaultTripCreationState(
       city: "Minsk",
       country: "Belarus",
       source: "default",
+      lat: 53.9006,
+      lng: 27.559,
     },
     selectedTripGoal: "culture",
     selectedTripGoals: ["culture"],
@@ -177,7 +182,12 @@ export function mergeCreationState(
   current: TripCreationState,
   patch: Record<string, unknown>
 ): TripCreationState {
-  const merged = deepMerge(current as unknown as Record<string, unknown>, patch);
+  const base: Record<string, unknown> = { ...current };
+  if (patch.departureLocation && typeof patch.departureLocation === "object" && "label" in patch.departureLocation) {
+    // Another place never keeps the coordinates of the previous one.
+    base.departureLocation = { ...current.departureLocation, lat: undefined, lng: undefined };
+  }
+  const merged = deepMerge(base, patch);
   if (current.onboardingCompleted === true) {
     // The wizard saves its draft with an explicit `false`: a tab left open must not
     // reopen a finished trip and write its old answers over it.
@@ -190,6 +200,17 @@ export function mergeCreationState(
 export function parseCreationState(raw: unknown): TripCreationState | null {
   const parsed = tripCreationStateSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
+}
+
+/** Whom the organizer invited in the wizard is the organizer's to know: everybody else gets only the number of people. */
+export function creationStateForRole(state: TripCreationState, role: string | undefined): TripCreationState {
+  if (role === "organizer") return state;
+  const withoutDetails = (people: unknown[]) => people.map(() => ({}));
+  return {
+    ...state,
+    selectedFriends: withoutDetails(state.selectedFriends),
+    emailInvites: withoutDetails(state.emailInvites),
+  };
 }
 
 /** Load creation state; initialize default JSON when column is null. */

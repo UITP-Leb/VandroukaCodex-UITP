@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { convertBudgetAmount, convertToEur } from "@/lib/currencyRates";
 import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
@@ -46,6 +47,7 @@ import {
   writeOnboardingDraft,
 } from "@/lib/onboardingDraft";
 import { categoryLimitsFromAllocation } from "@/lib/budgetAllocation";
+import { departureCity } from "@/lib/departureLabel";
 import { saveOnboardingRoute } from "@/lib/materializeOnboardingRoute";
 import { saveLocationSelections, saveTripBudget } from "@/hooks/useTripWorkspaceSections";
 import { routePointLimitFromError } from "@/lib/routePointLimit";
@@ -101,6 +103,8 @@ const DEFAULT_ROUTE_PLANNING: RoutePlanningState = {
   servicePlaceIds: [],
   selectedServiceStops: [],
   recommendedPlaceIds: [],
+  routeBasis: "",
+  routeEdited: false,
   dismissedSuggestedPlaceIds: [],
   dismissedSuggestedEventIds: [],
   selectedPlaceModalId: null,
@@ -163,12 +167,12 @@ const GOAL_LABEL_KEYS: Record<TripGoal, string> = {
   family:   "onboarding.tripGoalFamily",
 };
 
-function buildTripName(state: OnboardingState, locale: string, t: (key: string, options?: Record<string, unknown>) => string) {
+function buildTripName(state: OnboardingState, locale: string, t: TFunction) {
   const firstStopId = state.routePlanning.selectedRouteStops[0]?.placeId;
   if (firstStopId) {
     return t("onboarding.tripNameFromPlace", { place: placeName(firstStopId, locale) });
   }
-  const city = state.departureLocation.city || t("onboarding.countryFallback");
+  const city = departureCity(state.departureLocation, t) || t("onboarding.countryFallback");
   const customGoal = state.customTripGoal.trim();
   const goalLabel = customGoal || t(GOAL_LABEL_KEYS[state.selectedTripGoal] || GOAL_LABEL_KEYS.culture);
   return t("onboarding.tripNameFromGoal", { city, goal: goalLabel });
@@ -242,7 +246,8 @@ function onboardingStateFromLocal(saved: Partial<OnboardingState>): OnboardingSt
     ...DEFAULT_STATE,
     ...saved,
     budgetAllocation: { ...DEFAULT_STATE.budgetAllocation, ...saved.budgetAllocation },
-    departureLocation: { ...DEFAULT_STATE.departureLocation, ...saved.departureLocation },
+    // One answer: a place that was not found must not get the coordinates of the default start.
+    departureLocation: saved.departureLocation ?? { ...DEFAULT_STATE.departureLocation },
     travelDates: { ...DEFAULT_STATE.travelDates, ...saved.travelDates },
     routePlanning: { ...DEFAULT_STATE.routePlanning, ...saved.routePlanning },
     transport: { ...DEFAULT_STATE.transport, ...saved.transport },
@@ -668,8 +673,9 @@ export function OnboardingFlow() {
     }));
   }, []);
 
-  const handleRoutePlanningChange = useCallback((rp: RoutePlanningState) => {
-    setState((s) => ({ ...s, routePlanning: rp }));
+  // Two changes of one click must add up, so each one starts from the latest state.
+  const handleRoutePlanningChange = useCallback((change: (current: RoutePlanningState) => RoutePlanningState) => {
+    setState((s) => ({ ...s, routePlanning: change(s.routePlanning) }));
   }, []);
 
   const handleTransportChange = useCallback((transport: TransportState) => {

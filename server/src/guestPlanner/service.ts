@@ -1,8 +1,10 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { query, withTransaction } from "../db.js";
 import type { DbClient } from "../db.js";
 import { catalogPhotoPublicPath } from "../catalog/photos.js";
 import { LEGACY_CATEGORY_GROUPS, isPhotoPublishable, publicRating, validatePublicRemoteUrl } from "../catalog/contracts.js";
 import { PUBLIC_TOURIST_CANONICAL_SQL } from "../catalog/publicPolicy.js";
+import { geocodeSearch } from "../lib/geocoder.js";
 import { defaultTripCreationState } from "../trips/creationState.js";
 import { seedTripWorkspace } from "../trips/onboarding.js";
 import { addActivitySelectionInTx } from "../trips/activitySelections.js";
@@ -283,29 +285,16 @@ export async function loadGuestPlannerPlaces(input: GuestPlannerInput): Promise<
   return places;
 }
 
+/** The route is asked for afterwards, and the browser waits 20 seconds for both. */
+const DEPARTURE_WAIT_MS = 8_000;
+
 async function geocodeDeparture(label: string): Promise<{ lat: number; lng: number } | null> {
-  const base = (process.env.NOMINATIM_BASE ?? "https://nominatim.openstreetmap.org").replace(/\/$/, "");
-  const url = `${base}/search?${new URLSearchParams({ q: label, format: "json", addressdetails: "1", limit: "3" }).toString()}`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch(url, {
-      headers: { "User-Agent": process.env.NOMINATIM_USER_AGENT ?? "Vandrouka/1.0 (contact@vandrouka.by)", Accept: "application/json" },
-      signal: controller.signal,
-    });
-    if (!response.ok) return null;
-    const rows = await response.json() as Array<{ lat?: string; lon?: string }>;
-    const hit = rows.find((row) => Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lon)));
-    if (!hit) return null;
-    const lat = Number(hit.lat);
-    const lng = Number(hit.lon);
-    if (lat === 0 && lng === 0) return null;
-    return { lat, lng };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
+  const { hit } = await Promise.race([
+    geocodeSearch(label, { allowOutsideBelarus: true }),
+    sleep(DEPARTURE_WAIT_MS, { hit: undefined }, { ref: false }),
+  ]);
+  if (!hit || !Number.isFinite(hit.lat) || !Number.isFinite(hit.lon) || (hit.lat === 0 && hit.lon === 0)) return null;
+  return { lat: hit.lat, lng: hit.lon };
 }
 
 export async function resolveGuestDeparture(input: GuestPlannerInput): Promise<GuestPlannerInput> {

@@ -36,6 +36,14 @@ export function tripDurationDays(startDate: string, endDate: string): number {
   return Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
 }
 
+/** Date of a trip day (the first one is 1), the same in every time zone and never after the return. */
+export function tripDayDate(startDate: string, day: number, endDate = ""): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return "";
+  const [year, month, date] = startDate.split("-").map(Number);
+  const result = new Date(Date.UTC(year!, month! - 1, date! + day - 1)).toISOString().slice(0, 10);
+  return endDate && result > endDate ? endDate : result;
+}
+
 export function tripDurationDaysFromTrip(trip: Trip | undefined): number {
   const start = resolveTripStartDate(trip);
   const end = resolveTripEndDate(trip);

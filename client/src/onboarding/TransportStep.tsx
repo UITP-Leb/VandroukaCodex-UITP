@@ -11,16 +11,14 @@ import {
   catalogDisplayName,
   fetchCatalogLocationsByIds,
 } from "@/lib/catalogLocations";
+import { resolveTransportSegmentAction } from "@/lib/onboardingTransportLinks";
+import { preferredTransportToLegMode } from "@/lib/routeLegRouting";
 import {
-  fetchTransportSegmentSchedule,
-  resolveTransportSegmentAction,
-  type TransportSegmentAction,
-} from "@/lib/onboardingTransportLinks";
-import {
-  isSameCity,
-  resolveBusTransportNode,
-  resolveTransportNode,
-} from "@/lib/transportNodeResolver";
+  resolveTravelDateString,
+  scheduleRouteSlots,
+  tripDayDate,
+  tripDurationDays,
+} from "@/lib/tripTravelDates";
 import { TransportDestinationsPanel } from "@/components/trip-workspace/TransportDestinationsPanel";
 import type { CatalogLocation } from "@/types/tripLocationsCatalog";
 import type {
@@ -28,7 +26,6 @@ import type {
   PreferredTransport,
   RouteStop,
   TransportMode,
-  TransportScheduleOption,
   TransportSegment,
   TransportState,
   TravelDates,
@@ -70,16 +67,6 @@ function formatDuration(minutes?: number) {
   if (!hours) return `${mins}m`;
   if (!mins) return `${hours}h`;
   return `${hours}h ${mins}m`;
-}
-
-function dayDateFromIndex(travelDates: TravelDates, idx: number): string {
-  const base = travelDates.departureDate ?? travelDates.startDate;
-  if (!base || !/^\d{4}-\d{2}-\d{2}$/.test(base)) return "";
-  const start = new Date(`${base}T00:00:00`);
-  if (Number.isNaN(start.getTime())) return "";
-  const day = new Date(start);
-  day.setDate(start.getDate() + idx);
-  return day.toISOString().slice(0, 10);
 }
 
 interface SegmentSource {
@@ -236,15 +223,6 @@ function providerForMode(mode: TransportMode, idx: number, t: TFunction): string
   return t("onboarding.providerMixedTransport");
 }
 
-function scheduleFetchKey(segment: TransportSegment, dayDate: string): string {
-  return `${segment.fromPlaceId}|${segment.toPlaceId}|${segment.mode}|${segment.actionType}|${dayDate}`;
-}
-
-type ScheduleState = {
-  options: TransportScheduleOption[];
-  unavailable: boolean;
-};
-
 export function TransportStep({
   transport,
   departureLocation,
@@ -258,8 +236,6 @@ export function TransportStep({
     () => new Map(),
   );
   const [pendingSegment, setPendingSegment] = useState<TransportSegment | null>(null);
-  const [scheduleByKey, setScheduleByKey] = useState<Record<string, ScheduleState>>({});
-  const fetchedKeysRef = useRef<Set<string>>(new Set());
   const orderedRouteStops = useMemo(
     () => [...routeStops].sort((a, b) => a.order - b.order),
     [routeStops],
@@ -289,19 +265,38 @@ export function TransportStep({
     [catalogById, departureLocation, orderedRouteStops, i18n.language],
   );
 
-  const segmentDateBase = travelDates.departureDate ?? travelDates.startDate ?? null;
+  // A leg is travelled on the day of the stop it leads to.
+  const segmentDates = useMemo(() => {
+    const startDate = resolveTravelDateString(travelDates.departureDate ?? travelDates.startDate);
+    const endDate = resolveTravelDateString(travelDates.returnDate ?? travelDates.endDate);
+    return scheduleRouteSlots(
+      orderedRouteStops.map((stop) => ({
+        coordinates: catalogById.get(stop.placeId)?.coordinates ?? stop.coordinates,
+        durationMinutes: 120,
+      })),
+      tripDurationDays(startDate, endDate),
+      preferredTransportToLegMode(transport.preferredTransport),
+    ).map((slot) => tripDayDate(startDate, slot.day, endDate));
+  }, [
+    catalogById,
+    orderedRouteStops,
+    transport.preferredTransport,
+    travelDates.departureDate,
+    travelDates.endDate,
+    travelDates.returnDate,
+    travelDates.startDate,
+  ]);
 
   const segments = useMemo<TransportSegment[]>(() => {
     if (sources.length === 0) return [];
     return sources.map((source, idx) => {
-      const dayDate = dayDateFromIndex(travelDates, idx) || segmentDateBase || "";
       const travelDatesWithDay: TravelDates = {
         ...travelDates,
-        departureDate: dayDate || travelDates.departureDate,
+        departureDate: segmentDates[idx] || travelDates.departureDate,
       };
       return buildSegment(transport.preferredTransport, source, travelDatesWithDay, i18n.language, idx, t);
     });
-  }, [sources, transport.preferredTransport, travelDates, segmentDateBase, i18n.language, t]);
+  }, [sources, segmentDates, transport.preferredTransport, travelDates, i18n.language, t]);
 
   // Push segments to parent (controlled component).
   const lastEmittedRef = useRef<string>("");
@@ -339,145 +334,11 @@ export function TransportStep({
   }, [catalogById, departureLocation, orderedRouteStops, i18n.language, t]);
 
   const selectTransport = (preferredTransport: PreferredTransport) => {
-    fetchedKeysRef.current = new Set();
-    setScheduleByKey({});
     onTransportChange({ preferredTransport, segments: [] });
   };
 
-  // Async live-schedule fetch for "schedule" / "schedule-help" segments.
-  useEffect(() => {
-    let cancelled = false;
-    const dateCache =
-      segmentDateBase && /^\d{4}-\d{2}-\d{2}$/.test(segmentDateBase) ? segmentDateBase : "";
-    if (!dateCache) return;
-
-    const runnable = segments.map((segment, index) => ({ segment, index })).filter(({ segment, index }) => {
-      const dayDate = dayDateFromIndex(travelDates, index) || dateCache;
-      const key = scheduleFetchKey(segment, dayDate);
-      if (fetchedKeysRef.current.has(key)) return false;
-      return (
-        segment.actionType === "schedule" ||
-        segment.actionType === "train-schedule" ||
-        segment.actionType === "bus-schedule" ||
-        segment.actionType === "schedule-help"
-      );
-    });
-
-    if (runnable.length === 0) return;
-
-    void Promise.all(
-      runnable.map(async ({ segment, index }) => {
-        const dayDate = dayDateFromIndex(travelDates, index) || dateCache;
-        const key = scheduleFetchKey(segment, dayDate);
-        fetchedKeysRef.current.add(key);
-
-        // Bus mode uses the dedicated bus resolver so the curated bus hub table
-        // resolves natural POIs ("Dzerzhinskaya Hill" → "Dzerzhinsk") before
-        // the Yandex schedule fetch. Other modes use the generic resolver.
-        const useBusResolver = segment.mode === "bus";
-        const fromNode = useBusResolver
-          ? resolveBusTransportNode(segment.fromLabel)
-          : resolveTransportNode(segment.fromLabel);
-        const toNode = useBusResolver
-          ? resolveBusTransportNode(segment.toLabel)
-          : resolveTransportNode(segment.toLabel);
-        if (isSameCity(fromNode as never, toNode as never)) {
-          return { key, options: [], unavailable: true };
-        }
-
-        const action: TransportSegmentAction = {
-          fromLabel: segment.fromLabel,
-          toLabel: segment.toLabel,
-          fromCity: fromNode.city ?? segment.fromLabel,
-          toCity: toNode.city ?? segment.toLabel,
-          fromTitle: segment.fromTitle ?? segment.fromLabel,
-          toTitle: segment.toTitle ?? segment.toLabel,
-          displayTitle: segment.displayTitle ?? `${segment.fromLabel} → ${segment.toLabel}`,
-          displaySubtitleKey: segment.displaySubtitleKey ?? "onboarding.transportActionHelp",
-          isSameCity: false,
-          actionType: segment.actionType,
-          actionUrl: segment.actionUrl,
-          isValidLink: !!segment.actionUrl,
-          isValidPrimaryAction: segment.actionProvider === "yandex-rasp",
-          actionProvider: segment.actionProvider,
-          // Forward curated Yandex station codes through to the API caller:
-          // bus mode carries them on the segment, populated by the bus resolver.
-          fromStationCode: useBusResolver
-            ? (fromNode as { yandexCode?: string }).yandexCode ?? null
-            : null,
-          toStationCode: useBusResolver
-            ? (toNode as { yandexCode?: string }).yandexCode ?? null
-            : null,
-        };
-
-        const result = await fetchTransportSegmentSchedule(action, {
-          date: dayDate,
-          mode: segment.mode === "bus" ? "bus" : segment.mode === "mixed" ? "mixed" : "train",
-          lang: localeToYandex(i18n.language),
-        });
-        return { key, options: result.options, unavailable: result.unavailable };
-      }),
-    ).then((results) => {
-      if (cancelled) return;
-      setScheduleByKey((prev) => {
-        const next = { ...prev };
-        for (const result of results) {
-          if (!result) continue;
-          next[result.key] = { options: result.options, unavailable: result.unavailable };
-        }
-        return next;
-      });
-    });
-
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segments, segmentDateBase, i18n.language]);
-
-  // Merge live-schedule state into segments for rendering + emit.
-  const mergedSegments = useMemo<TransportSegment[]>(() => {
-    return segments.map((segment, idx) => {
-      const dayDate = dayDateFromIndex(travelDates, idx) || segmentDateBase || "";
-      const key = scheduleFetchKey(segment, dayDate);
-      const state = scheduleByKey[key];
-      if (!state) return segment;
-      const firstOption = state.options[0];
-      const resolvedMode =
-        firstOption?.transportType === "bus" ||
-        firstOption?.transportType === "train" ||
-        firstOption?.transportType === "suburban"
-          ? firstOption.transportType
-          : segment.mode;
-      return {
-        ...segment,
-        mode: resolvedMode,
-        scheduleOptions: state.options.length ? state.options : undefined,
-        scheduleUnavailable: state.unavailable ? true : undefined,
-        durationMinutes: firstOption?.durationMinutes ?? segment.durationMinutes,
-        priceByn: firstOption?.price?.amount ?? segment.priceByn,
-        actionType: state.unavailable ? "schedule-unavailable" : segment.actionType,
-        actionProvider: state.unavailable ? "none" : segment.actionProvider,
-        actionUrl: state.unavailable ? "" : segment.actionUrl,
-        actionReasonKey: state.unavailable
-          ? (segment.mode === "bus"
-            ? "onboarding.transportNoBusScheduleFound"
-            : "onboarding.transportNoTrainScheduleFound")
-          : segment.actionReasonKey,
-      };
-    });
-  }, [segments, scheduleByKey, travelDates, segmentDateBase]);
-
-  useEffect(() => {
-    const signature = JSON.stringify(mergedSegments);
-    if (signature === lastEmittedRef.current) return;
-    lastEmittedRef.current = signature;
-    onTransportChange({ preferredTransport: transport.preferredTransport, segments: mergedSegments });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mergedSegments]);
-
   const totals = useMemo(() => {
-    return mergedSegments.reduce(
+    return segments.reduce(
       (acc, segment) => ({
         duration: acc.duration + (segment.durationMinutes ?? 0),
         price: acc.price + (segment.priceByn ?? 0),
@@ -486,7 +347,7 @@ export function TransportStep({
       }),
       { duration: 0, price: 0, hasDuration: false, hasPrice: false },
     );
-  }, [mergedSegments]);
+  }, [segments]);
 
   const openPendingSegment = () => {
     if (!pendingSegment?.actionUrl) return;
@@ -558,7 +419,7 @@ export function TransportStep({
         })}
       </div>
 
-      {mergedSegments.length > 0 ? (
+      {segments.length > 0 ? (
         <section className={styles.transportMain}>
           <div className={styles.mapSide}>
             <YandexTransportMap
@@ -572,7 +433,7 @@ export function TransportStep({
               routeStops={orderedRouteStops}
               catalogById={catalogById}
               locale={i18n.language}
-              segments={mergedSegments}
+              segments={segments}
               onSegmentClick={setPendingSegment}
             />
           </div>
@@ -783,13 +644,6 @@ export function TransportStep({
       </Modal>
     </div>
   );
-}
-
-function localeToYandex(locale: string): string {
-  if (locale.startsWith("en")) return "en_US";
-  if (locale.startsWith("be")) return "be_BY";
-  if (locale.startsWith("uk")) return "uk_UA";
-  return "ru_RU";
 }
 
 // ── Action label / subtitle helpers ────────────────────────────────────────────

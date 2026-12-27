@@ -5,6 +5,7 @@ import en from "@/i18n/locales/en/translation.json";
 import be from "@/i18n/locales/be/translation.json";
 import zh from "@/i18n/locales/zh/translation.json";
 import { isSupportedLocale, SUPPORTED_LOCALES, type AppLocale } from "@/i18n/locales";
+import { requireSession } from "@/lib/alesyaTripAccess";
 
 const localeResources = { ru, en, be, zh } as const;
 const localeNames = { ru: "Russian", en: "English", be: "Belarusian", zh: "Simplified Chinese" } as const;
@@ -33,6 +34,9 @@ function requestLocale(req: NextRequest): keyof typeof localeResources {
 }
 
 export async function POST(req: NextRequest) {
+  const unauthorized = await requireSession(req);
+  if (unauthorized) return unauthorized;
+
   const locale = requestLocale(req);
   const fallbackName = localeResources[locale].aiFallback.newTrip;
   if (!isAiConfigured()) {

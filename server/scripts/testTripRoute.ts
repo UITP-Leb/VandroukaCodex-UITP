@@ -16,6 +16,7 @@ const { createApp } = await import("../src/app.js");
 const { signAccess } = await import("../src/auth/jwt.js");
 const { pool, query, queryOne } = await import("../src/db.js");
 const { defaultTripCreationState } = await import("../src/trips/creationState.js");
+const { fetchTripContext } = await import("../src/rag/tripContext.js");
 const { backfillMissingRoutesFromSelections } = await import("../src/trips/routeFromSelections.js");
 const { hub } = await import("../src/ws/hub.js");
 const { toDateKey } = await import("../src/lib/dates.js");
@@ -408,6 +409,71 @@ try {
     assert.equal((await chosen(emptied)).length, 0);
     assert.equal((await chosen(draft)).length, 0);
     assert.equal((await route(broken)).stops.length, 2);
+  });
+
+  await check("a new start of the trip does not keep the point of the previous one", async () => {
+    const tripId = await newTrip(defaultTripCreationState({ onboardingCompleted: false }));
+    const departure = async (departureLocation: object) => {
+      const saved = await call(owner, "PATCH", `/trips/${tripId}/creation`, { departureLocation });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      const [row] = await query<{ value: Record<string, unknown> }>(
+        "SELECT creation_state_json->'departureLocation' AS value FROM trips WHERE id = $1",
+        [tripId]
+      );
+      return row!.value;
+    };
+    const found = { label: "Гродно", city: "Гродно", country: "", source: "geocode", lat: 53.67, lng: 23.81 };
+    assert.deepEqual(await departure(found), found);
+    const unknown = { label: "Гомелль", city: "Гомелль", country: "", source: "manual" };
+    assert.deepEqual(await departure(unknown), unknown);
+  });
+
+  await check("the answers a route was built from are saved with the draft", async () => {
+    const tripId = await newTrip(defaultTripCreationState({ onboardingCompleted: false }));
+    const { routePlanning } = defaultTripCreationState();
+    const saved = await call(owner, "PATCH", `/trips/${tripId}/creation`, {
+      routePlanning: { ...routePlanning, routeBasis: "culture||53.9,27.6", routeEdited: true },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const [row] = await query<{ basis: string; edited: boolean }>(
+      `SELECT creation_state_json->'routePlanning'->>'routeBasis' AS basis,
+              (creation_state_json->'routePlanning'->>'routeEdited')::boolean AS edited
+       FROM trips WHERE id = $1`,
+      [tripId]
+    );
+    assert.deepEqual(row, { basis: "culture||53.9,27.6", edited: true });
+  });
+
+  await check("the catalog answers a wish by its words, a name before a description", async () => {
+    for (const [name, title, description] of [["wish-text", "Усадьба", "Рядом работает зубропарк."], ["wish-name", "Зубропарк", "Описание."]]) {
+      await query(
+        `INSERT INTO location_catalog (id, name_key, name, name_ru, description_key, description, category, rating, price, duration,
+                                       image, lat, lng, content_status, is_active)
+         VALUES ($1, 'k', $2, $2, 'k', $3, 'culture', 0, '', '', '', 53.9, 27.56, 'published', true)`,
+        [place(name!), title, description]
+      );
+    }
+    const wished = async (wish: string) => {
+      const reply = await call(owner, "GET", `/locations/catalog?limit=24&wish=${encodeURIComponent(wish)}`);
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      return reply.body.items.map((item: any) => item.id);
+    };
+    assert.deepEqual(await wished("Хочу погулять по зубропаркам"), [place("wish-name"), place("wish-text")]);
+    assert.deepEqual(await wished("хочу поехать"), []);
+  });
+
+  await check("Alesya reads the journeys of the members in Minsk time", async () => {
+    const tripId = await newTrip();
+    await query(
+      `INSERT INTO participant_travel_plans (id, trip_id, membership_id, user_id, origin_json, destination_json, return_json,
+                                             outbound_at, return_at, mode, currency, color_key)
+       VALUES ($1, $2, $3, $4, '{"label":"Брест"}', '{"label":"Минск"}', '{"label":"Брест"}',
+               '2027-05-10T05:00:00Z', '2027-05-15T21:30:00Z', 'bus', 'BYN', 'blue')`,
+      [randomUUID(), tripId, await membership(tripId, owner), owner]
+    );
+    const context = await fetchTripContext(tripId, { currentUserId: owner });
+    assert.match(context ?? "", /отправление 2027-05-10 08:00/);
+    assert.match(context ?? "", /возвращение 2027-05-16 00:30/);
   });
 
   await check("a deleted trip closes for everybody and leaves nothing behind", async () => {

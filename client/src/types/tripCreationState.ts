@@ -44,6 +44,8 @@ export interface TripRoutePlanning {
   dismissedSuggestedPlaceIds?: string[];
   /** Event IDs removed from route corridor recommendations, persisted per trip. */
   dismissedSuggestedEventIds?: string[];
+  routeBasis?: string;
+  routeEdited?: boolean;
   selectedPlaceModalId: string | null;
   lastAlesyaQuery: string;
 }
@@ -100,6 +102,8 @@ export const DEFAULT_TRIP_CREATION_STATE: TripCreationState = {
     city: "Minsk",
     country: "Belarus",
     source: "default",
+    lat: 53.9006,
+    lng: 27.559,
   },
   selectedTripGoal: "culture",
   selectedTripGoals: ["culture"],

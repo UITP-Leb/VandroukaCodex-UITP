@@ -67,6 +67,16 @@ assert.equal(sent("/trips")[0]!.authorization, "Bearer token-anna");
 sent("/trips")[0]!.answer(200, []);
 await trips;
 
+// A request to a person who had asked first is an accepted one: the friend appears without a reload.
+const waiting = { token: "t", inviterId: "f", inviterName: "Friend", inviterEmail: "friend@example.test" };
+useFriendsStore.setState({ incomingRequests: [waiting] as never });
+const mutual = useFriendsStore.getState().sendFriendRequest("Friend@example.test");
+await tick();
+sent("/friends/requests", "POST")[0]!.answer(202, { friend: { id: "f", name: "Friend", email: "friend@example.test", note: "", shared: 0, avatar: "F" } });
+await mutual;
+assert.deepEqual(useFriendsStore.getState().friends.map((friend) => friend.id), ["f"]);
+assert.deepEqual(useFriendsStore.getState().incomingRequests, []);
+
 // Signing out empties the stores of the account, and a late answer does not fill them again.
 useProfileStore.setState((current) => ({ profile: { ...current.profile, name: "Anna", bio: "secret" } }));
 useFriendsStore.setState({ friends: [{ id: "f", name: "Friend", email: "friend@example.test", note: "", shared: 0, avatar: "" }] });

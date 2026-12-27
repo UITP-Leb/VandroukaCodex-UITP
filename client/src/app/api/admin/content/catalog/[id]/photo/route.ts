@@ -70,7 +70,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       const before = await client.query("SELECT * FROM public.location_catalog WHERE id=$1 FOR UPDATE", [id]);
       if (!before.rows[0]) throw new AdminHttpError(404, "Место не найдено");
 
-      // The replaced photo stays in the history that the photo rollback reads.
+      // The replaced photo stays in the history that the photo rollback reads. The same
+      // file sent again replaces nothing: a copy of it would push the previous photo out.
       await client.query(
         `INSERT INTO public.location_catalog_photo_history (
            catalog_id, had_stored_photo, webp, width, height, byte_size, content_hash, source_url,
@@ -84,8 +85,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
                 l.photo_license_url, l.photo_verified_at, COALESCE(l.photo_approved, false), 'admin-upload'
            FROM public.location_catalog l
            LEFT JOIN public.location_catalog_photos p ON p.catalog_id = l.id
-          WHERE l.id = $1`,
-        [id],
+          WHERE l.id = $1
+            AND (p.content_hash, p.attribution, p.license_code, p.source_page_url, p.is_approved, l.photo_approved)
+                IS DISTINCT FROM ($2, $3, $4, $5, true, true)`,
+        [id, contentHash, attribution, licenseCode, sourcePageUrl],
       );
 
       await client.query(

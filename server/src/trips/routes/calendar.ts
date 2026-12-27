@@ -11,6 +11,7 @@ import { toDateKey } from "../../lib/dates.js";
 import { syncRouteFromCalendar } from "../routeFromCalendar.js";
 import { catalogPhotoPublicPath } from "../../catalog/photos.js";
 import { ensureCalendarMatchesRoute } from "../calendarFromRoute.js";
+import { existingBookingIds } from "../bookingLinks.js";
 import { CALENDAR_EVENT_TYPES } from "../calendarEventTypes.js";
 import { ensureTripTravelDatesInTx, loadTripTravelDates } from "../../lib/tripTravelDates.js";
 import { strictIsoDate } from "../../lib/strictTripDates.js";
@@ -218,6 +219,7 @@ calendarRouter.put("/events", async (req: AuthedRequest, res) => {
   if (GENERATED_EVENT_ID.test(id) && !(await query("SELECT 1 FROM calendar_events WHERE id = $1", [id])).length) {
     return res.status(409).json(STALE_CALENDAR);
   }
+  const bookingIds = await existingBookingIds(tripId, [parsed.data.booking_id]);
   const saved = await query<{ id: string }>(
     `INSERT INTO calendar_events (id, trip_id, date, type, title_key, title, tag_key, tag, lines_json, image, booking_id, start_time, position)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::time, $13)
@@ -246,7 +248,7 @@ calendarRouter.put("/events", async (req: AuthedRequest, res) => {
       parsed.data.tag ?? null,
       JSON.stringify(parsed.data.lines ?? []),
       parsed.data.image ?? null,
-      parsed.data.booking_id ?? null,
+      parsed.data.booking_id && bookingIds.has(parsed.data.booking_id) ? parsed.data.booking_id : null,
       parsed.data.time ?? null,
       parsed.data.position ?? 0,
     ]
@@ -274,6 +276,7 @@ calendarRouter.put("/events/batch", async (req: AuthedRequest, res) => {
   if (new Set(requestedIds).size !== requestedIds.length) {
     return res.status(400).json({ error: "Duplicate event IDs", code: "CALENDAR_DUPLICATE_IDS" });
   }
+  const bookingIds = await existingBookingIds(tripId, parsed.data.events.map((event) => event.booking_id));
   const values: unknown[] = [];
   const tuples = parsed.data.events.map((event, index) => {
     const offset = index * 13;
@@ -288,7 +291,7 @@ calendarRouter.put("/events/batch", async (req: AuthedRequest, res) => {
       event.tag ?? null,
       JSON.stringify(event.lines ?? []),
       event.image ?? null,
-      event.booking_id ?? null,
+      event.booking_id && bookingIds.has(event.booking_id) ? event.booking_id : null,
       event.time ?? null,
       event.position ?? 0,
     );

@@ -36,6 +36,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   catalogCleanName,
   catalogCategoryLabel,
+  catalogDescription,
   catalogDisplayName,
   fetchCatalogLocationsByIds,
   fetchCatalogSuggestionsForPreferences,
@@ -46,16 +47,15 @@ import { getAccessToken } from "@/lib/apiClient";
 import {
   buildOriginStop,
   ORIGIN_STOP_ID,
+  resolveDepartureCoordinates,
 } from "@/lib/routeLegRouting";
 import {
   buildRoutePlanFromPlaces,
   type RouteEnhancementOptions,
   type RoutePlaceInput,
 } from "@/lib/tripLocationRouteSync";
-import {
-  haversineKmFromDeparture,
-  orderPlacesFromDeparture,
-} from "@/lib/routeGeo";
+import { departureLabel } from "@/lib/departureLabel";
+import { haversineKm, orderPlacesFromDeparture } from "@/lib/routeGeo";
 import { resolveTravelDateString, tripDurationDays } from "@/lib/tripTravelDates";
 import type { RouteLeg, RouteStop as TripMapStop } from "@/types/tripRoute";
 import type { CatalogLocation } from "@/types/tripLocationsCatalog";
@@ -80,8 +80,8 @@ const TripRouteMap = dynamic(
   { ssr: false },
 );
 
-const MINSK_LAT = 53.9006;
-const MINSK_LNG = 27.559;
+/** Places of the first route that may come from the free-text wish; the rest are the nearest ones. */
+const MAX_WISHED_STOPS = 3;
 
 function catalogServiceKind(place: CatalogLocation): "accommodation" | "restaurant" | null {
   const value = `${place.category} ${place.sourceCategory ?? ""}`.toLowerCase();
@@ -100,6 +100,13 @@ function uniquePlaceIds(ids: string[]) {
   });
 }
 
+/** The answers a route is built from: another value means that the built route is outdated. */
+function routeBasisOf(goals: TripGoal[], wish: string, start: [number, number] | null, label: string): string {
+  // About ten kilometres: the same town found once more is not another start.
+  const place = start ? start.map((value) => value.toFixed(1)).join(",") : label.slice(0, 200);
+  return [[...goals].sort().join(","), wish.trim(), place].join("|");
+}
+
 interface RoutePlanningStepProps {
   departureLocation: DepartureLocation;
   selectedTripGoal: TripGoal;
@@ -115,7 +122,7 @@ interface RoutePlanningStepProps {
   budgetCurrency: BudgetCurrency;
   budgetAllocation: BudgetAllocation;
   routePlanning: RoutePlanningState;
-  onRoutePlanningChange: (state: RoutePlanningState) => void;
+  onRoutePlanningChange: (change: (current: RoutePlanningState) => RoutePlanningState) => void;
 }
 
 function SortableStop({
@@ -213,12 +220,14 @@ function DiscoverCard({
   isInRoute,
   onAddToRoute,
   onOpenDetails,
+  onImageError,
 }: {
   place: CatalogLocation;
   locale: string;
   isInRoute: boolean;
   onAddToRoute: () => void;
   onOpenDetails: () => void;
+  onImageError: () => void;
 }) {
   const { t } = useTranslation();
   const name = catalogDisplayName(place, locale);
@@ -226,19 +235,15 @@ function DiscoverCard({
   const imageSrc = resolveCatalogImageSrc(place);
 
   const reasonText = useMemo(() => {
-    const desc = place.description;
+    const desc = catalogDescription(place, locale);
     if (!desc) return "";
-    const sentences = desc.split(/[.]/);
+    const sentences = desc.split(/[.。]/);
     const firstSentence = sentences[0]?.trim() || "";
     const maxLen = 100;
     if (firstSentence.length <= maxLen) return firstSentence;
-    return (
-      firstSentence.slice(
-        0,
-        firstSentence.lastIndexOf(" ", maxLen),
-      ) + "..."
-    );
-  }, [place.description]);
+    const lastSpace = firstSentence.lastIndexOf(" ", maxLen);
+    return firstSentence.slice(0, lastSpace > 0 ? lastSpace : maxLen) + "...";
+  }, [locale, place]);
 
   if (!imageSrc) return null;
 
@@ -275,9 +280,7 @@ function DiscoverCard({
             alt={name}
             className={styles.discoverImage}
             loading="lazy"
-            onError={(e) => {
-              (e.currentTarget.closest(`.${styles.discoverCard}`) as HTMLElement | null)?.remove();
-            }}
+            onError={onImageError}
           />
         ) : (
           <div className={styles.discoverImageFallback} />
@@ -349,6 +352,16 @@ export function RoutePlanningStep({
     () => new Map(),
   );
 
+  const [brokenImageIds, setBrokenImageIds] = useState<string[]>([]);
+
+  const departureCoordinates = useMemo(() => resolveDepartureCoordinates(departureLocation), [departureLocation]);
+  const departureName = departureLabel(departureLocation, t);
+  const goals = useMemo(
+    () => (selectedTripGoals.length > 0 ? selectedTripGoals : [selectedTripGoal]),
+    [selectedTripGoal, selectedTripGoals],
+  );
+  const routeBasis = routeBasisOf(goals, customTripGoal, departureCoordinates, departureLocation.label);
+
   const routeStops = routePlanning.selectedRouteStops;
   const routePlaceIds = useMemo(
     () => routeStops.map((s) => s.placeId),
@@ -395,26 +408,18 @@ export function RoutePlanningStep({
   }, [catalogById, mergeCatalogPlaces, routePlaceIds, routePlanning.recommendedPlaceIds]);
 
   const recommendedPlaces = useMemo(() => {
-    const departure = {
-      lat: departureLocation.lat ?? MINSK_LAT,
-      lng: departureLocation.lng ?? MINSK_LNG,
-    };
-    return routePlanning.recommendedPlaceIds
+    const places = routePlanning.recommendedPlaceIds
       .map((id) => catalogById.get(id))
       .filter((place): place is CatalogLocation => place != null)
       .filter((place) => catalogServiceKind(place) == null)
-      .sort(
-        (a, b) =>
-          haversineKmFromDeparture(departure, a.coordinates) -
-          haversineKmFromDeparture(departure, b.coordinates),
-      )
-      .slice(0, 4);
-  }, [
-    catalogById,
-    departureLocation.lat,
-    departureLocation.lng,
-    routePlanning.recommendedPlaceIds,
-  ]);
+      // A place without a photo has no card.
+      .filter((place) => Boolean(resolveCatalogImageSrc(place)) && !brokenImageIds.includes(place.id));
+    if (departureCoordinates) {
+      const km = (place: CatalogLocation) => haversineKm(...departureCoordinates, ...place.coordinates);
+      places.sort((a, b) => km(a) - km(b));
+    }
+    return places.slice(0, 4);
+  }, [brokenImageIds, catalogById, departureCoordinates, routePlanning.recommendedPlaceIds]);
 
   const routePlaces = useMemo(() => {
     return routePlaceIds
@@ -456,12 +461,12 @@ export function RoutePlanningStep({
       }];
     }).map((stop, order) => ({ ...stop, order }));
     if (!changed) return;
-    onRoutePlanningChange({
-      ...routePlanning,
+    onRoutePlanningChange((current) => ({
+      ...current,
       selectedRouteStops: hydrated,
       servicePlaceIds: [],
       selectedServiceStops: [],
-    });
+    }));
   }, [catalogById, locale, onRoutePlanningChange, routePlanning, routeStops]);
 
   const startDate = resolveTravelDateString(travelDates.departureDate ?? travelDates.startDate);
@@ -482,14 +487,15 @@ export function RoutePlanningStep({
     return buildOriginStop(
       departureLocation,
       t("tripWorkspace.route.myLocation"),
+      departureName,
     );
-  }, [departureLocation, t]);
+  }, [departureLocation, departureName, t]);
 
   const tripMapPlan = useMemo(() => {
     const places: RoutePlaceInput[] = routePlaces.map((place) => ({
       id: place.id,
       name: catalogDisplayName(place, locale),
-      description: place.description,
+      description: catalogDescription(place, locale),
       coordinates: place.coordinates,
       image: resolveCatalogImageSrc(place),
       city: place.city,
@@ -536,8 +542,21 @@ export function RoutePlanningStep({
   }, [loadingSteps.length, showRouteLoading]);
 
   useEffect(() => {
-    if (routeStops.length > 0 || routePlanning.routeInitialized) {
+    const isBuilt = routeStops.length > 0 || routePlanning.routeInitialized;
+    const isOutdated = Boolean(routePlanning.routeBasis) && routePlanning.routeBasis !== routeBasis;
+    if (isBuilt && !isOutdated) {
       setInitialRouteLoading(false);
+      return;
+    }
+    if (isBuilt && !routePlanning.routeEdited) {
+      // Nobody touched the route of the earlier answers: build another one.
+      onRoutePlanningChange((current) => ({
+        ...current,
+        routeInitialized: false,
+        selectedRouteStops: [],
+        recommendedPlaceIds: [],
+        routeBasis: "",
+      }));
       return;
     }
 
@@ -551,9 +570,11 @@ export function RoutePlanningStep({
       const serviceIds = new Set(servicePlaceIds);
       const visitPlaceIds = nextRoutePlaceIds.filter((id) => !serviceIds.has(id));
       if (cancelled || visitPlaceIds.length === 0) return;
-      onRoutePlanningChange({
-        ...routePlanning,
+      onRoutePlanningChange((current) => ({
+        ...current,
         routeInitialized: true,
+        routeBasis,
+        routeEdited: false,
         selectedRouteStops: visitPlaceIds.map((placeId, order) => ({
           placeId,
           order,
@@ -561,8 +582,12 @@ export function RoutePlanningStep({
         servicePlaceIds: [],
         selectedServiceStops: [],
         recommendedPlaceIds: uniquePlaceIds(recommendedPlaceIds).filter((id) => !serviceIds.has(id)),
-      });
+      }));
     }
+
+    /** Only a place with a photo has a card among the recommendations. */
+    const pickRecommended = (places: CatalogLocation[]) =>
+      places.filter((place) => Boolean(resolveCatalogImageSrc(place))).slice(0, 4).map((place) => place.id);
 
     async function loadInitialRouteFromCatalog() {
       if (!subscriptionResolved) {
@@ -573,21 +598,29 @@ export function RoutePlanningStep({
       setInitialRouteLoading(true);
       setLoadingStep(0);
       try {
-        const goals = selectedTripGoals.length > 0 ? selectedTripGoals : [selectedTripGoal];
         // Every plan uses all selected categories + free-text wishes to build a
         // verified catalog pool. Paid plans additionally let Alesya rank that
         // pool semantically, so custom wishes influence the first route.
-        const suggestions = await fetchCatalogSuggestionsForPreferences(
+        const { places, wishedIds } = await fetchCatalogSuggestionsForPreferences(
           goals,
           customTripGoal,
           paidAlesyaEnabled ? 48 : 24,
-          {
-            lat: departureLocation.lat,
-            lng: departureLocation.lng,
-          },
+          departureCoordinates ? { lat: departureCoordinates[0], lng: departureCoordinates[1] } : undefined,
         );
+        // Food and lodging are not stops of the route.
+        const suggestions = places.filter((place) => catalogServiceKind(place) == null);
         if (cancelled || suggestions.length === 0) return;
         mergeCatalogPlaces(suggestions);
+
+        if (isBuilt) {
+          // The person's own route stays; only the places offered beside it follow the new answers.
+          onRoutePlanningChange((current) => {
+            const inRoute = new Set(current.selectedRouteStops.map((stop) => stop.placeId));
+            const recommendedPlaceIds = pickRecommended(suggestions.filter((place) => !inRoute.has(place.id)));
+            return { ...current, routeBasis, recommendedPlaceIds };
+          });
+          return;
+        }
 
         if (paidAlesyaEnabled) {
           const token = getAccessToken();
@@ -637,11 +670,13 @@ export function RoutePlanningStep({
               });
               if (aiResponse.ok) {
                 const aiSelection = await aiResponse.json() as { routeIds?: string[]; recommendedIds?: string[] };
-                const allowed = new Set(suggestions.map((place) => place.id));
+                const allowed = new Map(suggestions.map((place) => [place.id, place]));
                 const aiRouteIds = uniquePlaceIds(aiSelection.routeIds ?? []).filter((id) => allowed.has(id)).slice(0, 5);
-                const aiRecommended = uniquePlaceIds(aiSelection.recommendedIds ?? [])
-                  .filter((id) => allowed.has(id) && !aiRouteIds.includes(id))
-                  .slice(0, 4);
+                const aiRecommended = pickRecommended(
+                  uniquePlaceIds(aiSelection.recommendedIds ?? [])
+                    .filter((id) => !aiRouteIds.includes(id))
+                    .flatMap((id) => allowed.get(id) ?? []),
+                );
                 if (aiRouteIds.length > 0) {
                   applyGeneratedRoute(aiRouteIds, aiRecommended, []);
                   return;
@@ -656,15 +691,13 @@ export function RoutePlanningStep({
 
         const { route, recommended } = orderPlacesFromDeparture(
           suggestions,
-          {
-            lat: departureLocation.lat,
-            lng: departureLocation.lng,
-          },
+          departureCoordinates,
           Math.min(5, suggestions.length),
+          wishedIds.filter((id) => suggestions.some((place) => place.id === id)).slice(0, MAX_WISHED_STOPS),
         );
         applyGeneratedRoute(
           route.map((place) => place.id),
-          recommended.slice(0, 4).map((place) => place.id),
+          pickRecommended(recommended),
           [],
         );
       } finally {
@@ -678,14 +711,19 @@ export function RoutePlanningStep({
       cancelled = true;
     };
   }, [
+    departureCoordinates,
+    departureLocation.city,
+    departureLocation.label,
     departureLocation.lat,
     departureLocation.lng,
     mergeCatalogPlaces,
     onRoutePlanningChange,
-    routePlanning,
+    routeBasis,
+    routePlanning.routeBasis,
+    routePlanning.routeEdited,
+    routePlanning.routeInitialized,
     routeStops.length,
-    selectedTripGoal,
-    selectedTripGoals,
+    goals,
     customTripGoal,
     paidAlesyaEnabled,
     subscriptionResolved,
@@ -712,21 +750,20 @@ export function RoutePlanningStep({
         showToast.error(t("tripWorkspace.locations.freeRoutePointLimit", { max: maxRoutePoints }));
         return;
       }
-      const newStops = [
-        ...routeStops,
-        { placeId, order: routeStops.length },
-      ];
-      onRoutePlanningChange({
-        ...routePlanning,
+      onRoutePlanningChange((current) => ({
+        ...current,
         routeInitialized: true,
-        selectedRouteStops: newStops,
-      });
+        routeEdited: true,
+        selectedRouteStops: [
+          ...current.selectedRouteStops,
+          { placeId, order: current.selectedRouteStops.length },
+        ],
+      }));
     },
     [
       maxRoutePoints,
-      routeStops,
+      routeStops.length,
       routePlaceIds,
-      routePlanning,
       onRoutePlanningChange,
       t,
     ],
@@ -734,52 +771,52 @@ export function RoutePlanningStep({
 
   const removeFromRoute = useCallback(
     (placeId: string) => {
-      const newStops = routeStops
-        .filter((s) => s.placeId !== placeId)
-        .map((s, i) => ({ ...s, order: i }));
-      onRoutePlanningChange({
-        ...routePlanning,
+      onRoutePlanningChange((current) => ({
+        ...current,
         routeInitialized: true,
-        selectedRouteStops: newStops,
+        routeEdited: true,
+        selectedRouteStops: current.selectedRouteStops
+          .filter((s) => s.placeId !== placeId)
+          .map((s, i) => ({ ...s, order: i })),
         servicePlaceIds: [],
         selectedServiceStops: [],
-      });
+      }));
     },
-    [routeStops, routePlanning, onRoutePlanningChange],
+    [onRoutePlanningChange],
   );
 
   const reorderStops = useCallback(
     (oldIndex: number, newIndex: number) => {
-      const reordered = arrayMove(
-        routeStops,
-        oldIndex,
-        newIndex,
-      ).map((s, i) => ({ ...s, order: i }));
-      onRoutePlanningChange({
-        ...routePlanning,
+      onRoutePlanningChange((current) => ({
+        ...current,
         routeInitialized: true,
-        selectedRouteStops: reordered,
-      });
+        routeEdited: true,
+        selectedRouteStops: arrayMove(
+          current.selectedRouteStops,
+          oldIndex,
+          newIndex,
+        ).map((s, i) => ({ ...s, order: i })),
+      }));
     },
-    [routeStops, routePlanning, onRoutePlanningChange],
+    [onRoutePlanningChange],
   );
 
   const openDetails = useCallback(
     (placeId: string) => {
-      onRoutePlanningChange({
-        ...routePlanning,
+      onRoutePlanningChange((current) => ({
+        ...current,
         selectedPlaceModalId: placeId,
-      });
+      }));
     },
-    [routePlanning, onRoutePlanningChange],
+    [onRoutePlanningChange],
   );
 
   const closeModal = useCallback(() => {
-    onRoutePlanningChange({
-      ...routePlanning,
+    onRoutePlanningChange((current) => ({
+      ...current,
       selectedPlaceModalId: null,
-    });
-  }, [routePlanning, onRoutePlanningChange]);
+    }));
+  }, [onRoutePlanningChange]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -895,7 +932,7 @@ export function RoutePlanningStep({
                   {t("onboarding.startingPoint")}
                 </span>
                 <span className={styles.departureName}>
-                  {departureLocation.label}
+                  {departureName}
                 </span>
               </div>
             )}
@@ -972,6 +1009,7 @@ export function RoutePlanningStep({
                     isInRoute={routePlaceIds.includes(place.id)}
                     onAddToRoute={() => addToRoute(place.id)}
                     onOpenDetails={() => openDetails(place.id)}
+                    onImageError={() => setBrokenImageIds((ids) => [...ids, place.id])}
                   />
                 ))}
               </div>

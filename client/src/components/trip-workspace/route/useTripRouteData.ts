@@ -8,6 +8,7 @@ import {
   enrichRouteLegsWithRouting,
   type OriginLegSegment,
 } from "@/lib/routeLegRouting";
+import { departureLabel } from "@/lib/departureLabel";
 import { onTripSyncMany } from "@/lib/tripSyncBus";
 import type { SavedRoute } from "@/lib/routeEdits";
 import { useAuthStore } from "@/store/authStore";
@@ -134,7 +135,8 @@ export function useTripRouteData(tripId: string) {
     if (!departure?.label?.trim()) return null;
     return buildOriginStop(
       departure,
-      t("tripWorkspace.route.myLocation")
+      t("tripWorkspace.route.myLocation"),
+      departureLabel(departure, t)
     );
   }, [departure, t]);
   const firstRealStop = useMemo(

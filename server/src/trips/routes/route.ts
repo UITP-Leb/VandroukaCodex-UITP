@@ -7,6 +7,7 @@ import { touchTrip } from "../onboarding.js";
 import { loadRouteSection } from "../sectionLoaders.js";
 import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
+import { existingBookingIds } from "../bookingLinks.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import { estimateLocalTransportBetweenCoordinates } from "../transportEstimator.js";
@@ -267,7 +268,12 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
       );
     }
 
+    const bookingIds = await existingBookingIds(
+      tripId,
+      parsed.data.legs.map((leg) => leg.booked_booking_id ?? leg.bookedBookingId)
+    );
     for (const [idx, leg] of parsed.data.legs.entries()) {
+      const bookingId = leg.booked_booking_id ?? leg.bookedBookingId;
       const fromRaw = leg.from_stop_id ?? leg.fromStopId ?? "";
       const toRaw = leg.to_stop_id ?? leg.toStopId ?? "";
       // Never use arbitrary client-provided route_stops IDs as foreign keys.
@@ -301,7 +307,7 @@ routeRouter.put("/", async (req: AuthedRequest, res) => {
           distance,
           via,
           (leg.segments_json ?? leg.segments) ? JSON.stringify(leg.segments_json ?? leg.segments) : null,
-          leg.booked_booking_id ?? leg.bookedBookingId ?? null,
+          bookingId && bookingIds.has(bookingId) ? bookingId : null,
           leg.position ?? idx,
         ]
       );

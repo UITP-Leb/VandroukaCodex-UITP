@@ -275,7 +275,9 @@ export async function fetchTripContext(
   }>(
     `SELECT p.membership_id, p.user_id::text, COALESCE(u.name, '') AS user_name,
             p.origin_json, p.destination_json, p.return_json,
-            p.outbound_at::text, p.return_at::text, p.mode, p.estimated_duration_minutes,
+            to_char(p.outbound_at AT TIME ZONE 'Europe/Minsk', 'YYYY-MM-DD HH24:MI') AS outbound_at,
+            to_char(p.return_at AT TIME ZONE 'Europe/Minsk', 'YYYY-MM-DD HH24:MI') AS return_at,
+            p.mode, p.estimated_duration_minutes,
             p.estimated_distance_km::text, p.estimated_cost::text, p.currency,
             p.provider_source, p.status, p.legs_json
      FROM participant_travel_plans p
@@ -308,7 +310,7 @@ export async function fetchTripContext(
         return `${direction}: ${fromLabel} → ${toLabel}, ${legDuration}, ${legDistance}, ${source}`;
       }).filter((value): value is string => Boolean(value));
       const legsText = legDetails.length ? `; сегменты: ${legDetails.join(" / ")}` : "";
-      return `${isCurrent ? "[ТЕКУЩИЙ ПОЛЬЗОВАТЕЛЬ] " : ""}${plan.user_name}: ${origin} → ${destination}; ${plan.mode}; отправление ${plan.outbound_at}; возвращение ${plan.return_at} → ${returnPlace}; ${duration}; ${distance}; ${cost}; статус ${plan.status}; источник ETA ${plan.provider_source ?? "local-transport-model"}${legsText}. ETA является ориентировочной оценкой, а не расписанием рейса.`;
+      return `${isCurrent ? "[ТЕКУЩИЙ ПОЛЬЗОВАТЕЛЬ] " : ""}${plan.user_name}: ${origin} → ${destination}; ${plan.mode}; отправление ${plan.outbound_at} (минское время); возвращение ${plan.return_at} (минское время) → ${returnPlace}; ${duration}; ${distance}; ${cost}; статус ${plan.status}; источник ETA ${plan.provider_source ?? "local-transport-model"}${legsText}. ETA является ориентировочной оценкой, а не расписанием рейса.`;
     });
     parts.push(`Транспорт участников (индивидуальные планы, не смешивать с переездами внутри поездки): ${lines.join(" | ")}`);
   } else {

@@ -1,10 +1,14 @@
-/** What the browser asks the server for when it lists, opens and deletes trips. */
+/** What the browser asks the server for when it lists, opens and deletes trips and invites people. */
 import assert from "node:assert/strict";
+import type { TFunction } from "i18next";
 import { ensureTripOnServer } from "../src/lib/ensureTripWorkspaceTrip";
 import { initTokens } from "../src/lib/apiClient";
+import { inviteErrorText, isInviteEmail } from "../src/lib/inviteEmails";
 import { holdTripConnection } from "../src/lib/tripRealtime";
 import { useAuthStore } from "../src/store/authStore";
+import { useFriendsStore } from "../src/store/friendsStore";
 import { useSubscriptionStore } from "../src/store/subscriptionStore";
+import { InviteDeliveryError } from "../src/store/trips/membersSlice";
 import { useTripsStore } from "../src/store/tripsStore";
 
 const OWNER = "owner";
@@ -21,7 +25,7 @@ let answers: Record<string, unknown> = {};
 let requests: string[] = [];
 let deletionStatus = 204;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  const path = new URL(String(input), "http://qa.invalid").pathname.replace(/^.*?\/(trips|billing)/, "/$1");
+  const path = new URL(String(input), "http://qa.invalid").pathname.replace(/^.*?\/(trips|billing|friends)/, "/$1");
   const request = `${init?.method ?? "GET"} ${path}`;
   requests.push(request);
   if (request.startsWith("DELETE ")) {
@@ -146,4 +150,34 @@ answers = { "GET /billing/me": { tier: "PAID", subscription: null, payments: [],
 await useSubscriptionStore.getState().loadSubscription();
 assert.equal(useSubscriptionStore.getState().isLoaded, true);
 assert.equal(useSubscriptionStore.getState().tier, "PAID");
+// The form refuses the addresses the server refuses: one of them would stop the whole list.
+for (const email of ["anna@example.com", " Anna.K+trip@mail.example.by "]) assert.equal(isInviteEmail(email), true, email);
+for (const email of ["", "anna", "anna@example", "anna@@example.com", ".anna@example.com", "an..na@example.com", "анна@example.com", "a b@example.com"]) {
+  assert.equal(isInviteEmail(email), false, email);
+}
+
+// The organizer learns who was not invited and why.
+const say = ((key: string, values?: { names?: string }) => (values?.names ? `${key}(${values.names})` : key)) as unknown as TFunction;
+const failure = (email: string, status: "delivery_failed" | "group_full") => ({ email, status });
+assert.equal(
+  inviteErrorText(new InviteDeliveryError([failure("a@qa.invalid", "delivery_failed"), failure("b@qa.invalid", "group_full")]), say),
+  "onboarding.inviteNotSent(a@qa.invalid) tripWorkspace.group.groupFull: b@qa.invalid",
+);
+assert.equal(inviteErrorText(new Error("offline"), say), "tripWorkspace.group.inviteError");
+
+// A friend link that the server did not make is never handed out, and a failed check is not called invalid.
+const friends = () => useFriendsStore.getState();
+answers = { "GET /friends/invites/good": { token: "good", inviterName: "Anna" }, "POST /friends/invites": { token: "new", url: "http://qa.invalid/dashboard/friends?invite=new" } };
+assert.equal((await friends().createInviteLink()).token, "new");
+assert.equal((await friends().previewInvite("good")).ok, true);
+assert.deepEqual(await friends().previewInvite("unknown"), { ok: false, code: "invalid" });
+assert.deepEqual(await friends().acceptInvite("unknown"), { ok: false, code: "invalid" });
+const answer = globalThis.fetch;
+globalThis.fetch = (async () => Response.json({ error: "down" }, { status: 500 })) as typeof fetch;
+await assert.rejects(friends().createInviteLink());
+assert.deepEqual(await friends().previewInvite("good"), { ok: false, code: "unavailable" });
+assert.deepEqual(await friends().acceptInvite("good"), { ok: false, code: "unavailable" });
+assert.deepEqual(friends().friends, []);
+assert.deepEqual(friends().outgoingInvites.map(({ token }) => token), ["new"]);
+globalThis.fetch = answer;
 console.log("trip store checks passed");
