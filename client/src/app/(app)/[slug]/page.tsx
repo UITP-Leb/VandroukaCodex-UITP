@@ -68,16 +68,12 @@ export default async function CmsDynamicPage({ params }: { params: Promise<{ slu
   const slug = safeSlug(rawSlug);
   if (!slug) notFound();
 
-  try {
-    const page = await loadPage(slug);
-    if (!page) notFound();
-    return (
-      <PublicLayout>
-        <DynamicCmsPage page={page} />
-      </PublicLayout>
-    );
-  } catch (error) {
-    console.error(`[cms/dynamic-page/${slug}]`, error);
-    notFound();
-  }
+  // A failed read stays an error: a 404 would tell search engines to drop a published page.
+  const page = await loadPage(slug);
+  if (!page) notFound();
+  return (
+    <PublicLayout>
+      <DynamicCmsPage page={page} />
+    </PublicLayout>
+  );
 }

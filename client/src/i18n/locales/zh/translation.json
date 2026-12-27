@@ -4331,6 +4331,7 @@
     "error": "提交失败。请检查填写内容后重试。"
   },
   "sharedTrip": {
+    "pageTitle": "共享行程",
     "loading": "正在加载路线…",
     "notFoundTitle": "路线不可用",
     "notFoundText": "链接已过期、已停用，或该行程已不可用。",

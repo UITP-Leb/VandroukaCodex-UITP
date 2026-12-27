@@ -4331,6 +4331,7 @@
     "error": "Could not submit the application. Check the fields and try again."
   },
   "sharedTrip": {
+    "pageTitle": "Shared trip",
     "loading": "Loading route…",
     "notFoundTitle": "Route unavailable",
     "notFoundText": "The link has expired, was disabled, or the trip is no longer available.",
