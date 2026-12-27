@@ -6,15 +6,22 @@ export function postAddress(post: Pick<BlogPost, "id" | "slug">): string {
   return post.slug || post.id;
 }
 
+/** The lines of a list as the blog and the journal show them. */
+export function articleListItems(block: string): string[] {
+  return block.split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2));
+}
+
 /** A CMS post as an article of the journal. `tag` is the visible name of its category. */
 export function postToArticle(post: BlogPost, tag: string): Article {
-  const content = String(post.content || "")
+  const content: ArticleContentBlock[] = String(post.content || "")
     .split(/\n{2,}/)
     .map((text) => text.trim())
     .filter(Boolean)
-    .map((text) => text.startsWith("## ")
-      ? { type: "header" as const, text: text.slice(3).trim() }
-      : { type: "paragraph" as const, text });
+    .map((text) => {
+      if (text.startsWith("## ")) return { type: "header", text: text.slice(3).trim() };
+      if (text.startsWith("- ")) return { type: "list", items: articleListItems(text) };
+      return { type: "paragraph", text };
+    });
 
   return {
     id: postAddress(post),

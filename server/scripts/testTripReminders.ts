@@ -1,4 +1,5 @@
 import "../src/env.js";
+import "./qaDatabase.js";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";

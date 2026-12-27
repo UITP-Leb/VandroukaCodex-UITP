@@ -3,6 +3,7 @@
  * and a calendar opened earlier cannot undo the work of another member.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import http from "node:http";

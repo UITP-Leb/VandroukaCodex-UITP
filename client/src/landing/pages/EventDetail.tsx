@@ -19,6 +19,7 @@ import { useTripsStore } from "@/store/tripsStore";
 import { addCalendarEventToTrip, canAddEventToRoute, eventHasRouteCoordinates, tripForEvent } from "@/lib/calendarEventRoute";
 import { getListedTrips } from "@/lib/tripList";
 import { getAccessToken } from "@/lib/apiClient";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { showToast, Toaster } from "@/lib/toast";
 
 /** The public pages do not load the colours of the app that the messages are painted with. */
@@ -105,7 +106,7 @@ function EventDetail({ id, known }: { id: string; known: AppEvent | null }) {
       } else if (error instanceof Error && error.message === "EVENT_ALREADY_ADDED") {
         showToast.info(t("onboarding.alreadyInRoute"));
       } else {
-        showToast.error(t("tripWorkspace.route.nearbySuggestion.addError"));
+        showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.nearbySuggestion.addError"));
       }
     } finally {
       setAdding(false);

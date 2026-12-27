@@ -149,7 +149,7 @@ const smtpServer = net.createServer((socket) => {
           state.mail.push({
             recipient: recipients[0] || "",
             subjectKey: headerValue(raw, "X-QA-Subject-Key") || "application-generated",
-            hasLocalLink: /http:\/\/(?:127\.0\.0\.1|localhost):3100[\s\S]{0,80}(?:verify-email|auth)/i.test(searchable),
+            hasLocalLink: /http:\/\/(?:127\.0\.0\.1|localhost):3100[\s\S]{0,80}(?:verify-email|reset-password|auth)/i.test(searchable),
           });
           persist();
           dataMode = false; dataLines = []; recipients = [];

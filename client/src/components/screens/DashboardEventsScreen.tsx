@@ -15,6 +15,7 @@ import { BROWSER_LOCALE_TAGS, normalizeAppLocale, withLocale } from "@/i18n/loca
 import { cn } from "@/lib/utils";
 import { useTripsStore } from "@/store/tripsStore";
 import { addCalendarEventToTrip, canAddEventToRoute } from "@/lib/calendarEventRoute";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { showToast } from "@/lib/toast";
 import styles from "./DashboardEventsScreen.module.scss";
 
@@ -65,7 +66,7 @@ function DashboardEventsScreenView() {
       } else if (error instanceof Error && error.message === "EVENT_ALREADY_ADDED") {
         showToast.info(t("onboarding.alreadyInRoute"));
       } else {
-        showToast.error(t("tripWorkspace.route.nearbySuggestion.addError"));
+        showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.nearbySuggestion.addError"));
       }
     } finally {
       setAddingEventId(null);

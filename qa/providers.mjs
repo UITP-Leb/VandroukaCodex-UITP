@@ -10,8 +10,8 @@ const checkWith = (keys, name, fn) => {
   return missing.length ? report.skip(name, `${missing.join(", ")} is not set`) : report.check(name, fn);
 };
 const google = ["AUTH_GOOGLE_ID", "AUTH_GOOGLE_SECRET"];
-/** A production build signs in only at the public address, whatever host the stack has; its cookies are marked as secure. */
-const isPublicAddress = (cookies) => cookies.includes("__Host-authjs.csrf-token=");
+/** Next names every loopback address "localhost". */
+const loopback = (url) => url?.replace("//localhost:", "//127.0.0.1:");
 
 await checkWith(google, "Google OAuth provider is configured", async () => {
   const { response, body } = await request("/api/auth/providers", { base: baseUrl });
@@ -37,8 +37,7 @@ await checkWith(google, "Google OAuth callback matches current host", async () =
   assert(typeof authorizationUrl === "string" && authorizationUrl.includes("accounts.google.com"), `Google authorization URL ${signInResponse.status}`);
   const googleUrl = new URL(authorizationUrl);
   const redirectUri = googleUrl.searchParams.get("redirect_uri");
-  const signInOrigin = isPublicAddress(cookie) ? "https://beltripplanner.com" : baseUrl;
-  assert(redirectUri === `${signInOrigin}/api/auth/callback/google`, `Google redirect_uri ${redirectUri}`);
+  assert(loopback(redirectUri) === loopback(`${baseUrl}/api/auth/callback/google`), `Google redirect_uri ${redirectUri}`);
   assert(googleUrl.searchParams.get("prompt") === "select_account", "Google must require explicit account selection");
 });
 
@@ -49,8 +48,7 @@ await report.check("Auth.js logout clears Google session cookie", async () => {
     ? csrfResponse.headers.getSetCookie()
     : [csrfResponse.headers.get("set-cookie") ?? ""];
   const cookie = csrfCookies.map((value) => value.split(";", 1)[0]).filter(Boolean).join("; ");
-  const secureCookiePrefix = isPublicAddress(cookie) ? "__Secure-" : "";
-  const sessionCookieName = `${secureCookiePrefix}authjs.session-token`;
+  const sessionCookieName = "authjs.session-token";
   const response = await fetch(`${baseUrl}/api/auth/signout`, {
     method: "POST",
     redirect: "manual",

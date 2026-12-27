@@ -152,7 +152,25 @@ await report.check("two authenticated WebSocket clients synchronize", async () =
     const received = waitForMessage(memberSocket, (message) => message.type === "typing" && message.userId === organizer.user.id);
     organizerSocket.send(JSON.stringify({ type: "typing" }));
     const event = await received;
-    return { eventType: event.type, senderAlias: "organizer-a", receiverAlias: "member" };
+
+    // A travel plan that the member saves reaches the open page of the organizer.
+    const transport = `${apiUrl}/api/trips/${tripId}/participant-transport`;
+    const authorization = `Bearer ${member.accessToken}`;
+    const { participants, plans } = (await jsonFetch(transport, { headers: { authorization } })).body;
+    const { membershipId } = participants.find((participant) => participant.userId === member.user.id);
+    const announced = waitForMessage(organizerSocket, (message) => message.type === "participant_transport_updated" && message.membershipId === membershipId);
+    const saved = await jsonFetch(`${transport}/${membershipId}`, {
+      method: "PUT",
+      headers: { authorization },
+      body: JSON.stringify({
+        revision: plans.find((plan) => plan.membershipId === membershipId)?.revision ?? 0,
+        originQuery: "Moscow, Russia", returnQuery: "Moscow, Russia", destinationStopId: "30000000-0000-4000-8000-000000000002",
+        outboundAt: "2026-08-10T06:00:00.000Z", returnAt: "2026-08-13T18:00:00.000Z", mode: "car", confirm: true,
+      }),
+    });
+    assert(saved.response.status === 200, `travel plan ${saved.response.status}`);
+    assert((await announced).revision === saved.body.plan.revision, "the announced travel plan is not the saved one");
+    return { eventTypes: [event.type, "participant_transport_updated"], senderAlias: "organizer-a", receiverAlias: "member" };
   } finally {
     organizerSocket.close(); memberSocket.close();
   }

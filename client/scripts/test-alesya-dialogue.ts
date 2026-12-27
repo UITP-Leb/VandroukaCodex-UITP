@@ -17,7 +17,7 @@ delete process.env.OPENROUTER_API_KEY;
 delete process.env.SERVICE_TOKEN;
 
 const { detectAlesyaLanguage } = await import("../src/lib/alesyaLocalization");
-const { ALESYA_ID, ALESYA_MENTION, addressesAlesya } = await import("../src/lib/alesyaMentions");
+const { ALESYA_ID, ALESYA_MENTION, addressesAlesya, stripAlesyaMention } = await import("../src/lib/alesyaMentions");
 const { classifyAlesyaScope } = await import("../src/lib/alesyaCore");
 const { hideSourceCoverage } = await import("../src/lib/alesyaReplyGuard");
 
@@ -57,6 +57,12 @@ for (const [message, locale, expected] of [
   ["米尔城堡在哪里？", "ru", "zh"],
   ["«Берагіня»", "be", "be"],
   ["Мирский замок", "be", "be"],
+  ["Музей истории Минска", "be", "be"],
+  ["Дзе музей истории Минска?", "be", "be"],
+  ["Маршрут па замках", "be", "be"],
+  ["Что посмотреть рядом с Мірскім замкам?", "be", "ru"],
+  ["Покажи замки рядом", "be", "ru"],
+  ["Спасибо!", "be", "ru"],
   ["OK", "zh", "zh"],
 ] as const) {
   assert.equal(detectAlesyaLanguage(message, locale), expected, `${message} (${locale})`);
@@ -92,6 +98,12 @@ for (const [text, people, picked, expected] of [
   ["обычное сообщение", [anna, bot], true, false],
 ] as const) {
   assert.equal(addressesAlesya(text, people, picked), expected, text);
+}
+for (const [text, question] of [
+  ["@Алеся, привет", "привет"], ["@Алеся: что рядом?", "что рядом?"], ["Привет, @Алеся", "Привет,"],
+  ["@Alesya怎么去米尔？", "怎么去米尔？"], ["@Алеся", ""], ["@Алеся!", ""],
+] as const) {
+  assert.equal(stripAlesyaMention(text), question, text);
 }
 
 // ── Russian and Belarusian words decide the scope as well as English ones ──

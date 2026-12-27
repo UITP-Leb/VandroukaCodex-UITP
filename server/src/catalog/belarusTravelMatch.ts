@@ -1,5 +1,6 @@
 import { query, queryOne } from "../db.js";
 import { stableBelarusTravelId, type BelarusTravelCard } from "./belarusTravel.js";
+import { mergedCardSql } from "./contracts.js";
 
 export type BelarusTravelRow = {
   id: string;
@@ -32,7 +33,8 @@ function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): num
 /**
  * The catalog row of a source page. The page itself decides: its address, its reference or the id made of them.
  * A row found by its name must not belong to another page of the source and must stand at the same place,
- * because many places share a name («Агроэкоусадьба», «Памятник Ленину»), also within one city.
+ * because many places share a name («Агроэкоусадьба», «Памятник Ленину»), also within one city. The archived
+ * record of a merged place has the same name and point as the card that stays, so it is left out.
  */
 export async function findBelarusTravelRow(card: BelarusTravelCard, ids: Array<string | undefined> = []): Promise<BelarusTravelRow | null> {
   const own = await queryOne<BelarusTravelRow>(
@@ -51,6 +53,7 @@ export async function findBelarusTravelRow(card: BelarusTravelCard, ids: Array<s
        )) = $1
        AND COALESCE(source_url, '') !~* '^https?://([a-z0-9-]+\\.)*belarus\\.travel/'
        AND COALESCE(source_reference, '') NOT LIKE 'belarus.travel:%'
+       AND NOT ${mergedCardSql("location_catalog")}
      ORDER BY id`,
     [normalize(card.title)],
   );
