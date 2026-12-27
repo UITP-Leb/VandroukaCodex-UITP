@@ -7,9 +7,9 @@ import { ZodError } from "zod";
 import config from "@payload-config";
 import { requireServerEnv } from "@/lib/env";
 import { adminIpAllowed } from "@/middleware";
+import { validationMessage } from "@/payload/lib/validationMessage";
 import { csvLine } from "./csv";
 import { ADMIN_ROLES, isAdminRole, type AdminRole } from "./rolePolicy";
-import { validationMessage } from "./validationMessage";
 
 export { ADMIN_ROLES, type AdminRole } from "./rolePolicy";
 

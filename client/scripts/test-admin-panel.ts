@@ -9,7 +9,7 @@ import { catalogChangeProblem } from "../src/admin/catalogTaxonomy";
 import { csvLine } from "../src/admin/csv";
 import { adminRoleLabel } from "../src/admin/rolePolicy";
 import { changedTripFields, tripRefusalText } from "../src/admin/tripChange";
-import { validationMessage } from "../src/admin/validationMessage";
+import { validationMessage } from "../src/payload/lib/validationMessage";
 import { allEvents } from "../src/landing/data/eventsData";
 import { publicCmsPage } from "../src/lib/publicCmsPage";
 import { validateCmsActionHref, validateRequiredCmsActionHref } from "../src/lib/cmsUrl";
