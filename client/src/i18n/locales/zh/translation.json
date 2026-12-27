@@ -3320,6 +3320,7 @@
     "trips": "行程",
     "chatMessages": "聊天消息",
     "period": "时间范围",
+    "periodDays": "{{days}} 天",
     "allTime": "全部时间",
     "platform": "平台",
     "newForPeriod": "本期新增 {{count}}",
@@ -3901,7 +3902,9 @@
     "label": "主题",
     "light": "浅色",
     "system": "跟随系统",
-    "dark": "深色"
+    "dark": "深色",
+    "toLight": "切换到浅色主题",
+    "toDark": "切换到深色主题"
   },
   "errorBoundary": {
     "title": "出了点问题",

@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { hiddenSiteTextKeysForAccess, isCmsEditableSiteTextKey } from "../lib/siteTextPolicy";
 import { canDeleteContent, canManageContent } from "./contentAccess";
@@ -73,10 +74,11 @@ export const SiteTexts: CollectionConfig = {
           unique: true,
           index: true,
           admin: { description: "Например landing.footerContacts или auth.login.title. Ключ меняйте только если знаете соответствующий i18n-ключ." },
-          validate: (value) =>
-            isCmsEditableSiteTextKey(String(value ?? ""))
-              ? true
-              : "Системные тексты BELTRIP Admin не редактируются через контентную CMS.",
+          validate: (value) => {
+            const key = String(value ?? "").trim();
+            if (!key) return "Укажите ключ текста";
+            return isCmsEditableSiteTextKey(key) || "Системные тексты BELTRIP Admin не редактируются через контентную CMS.";
+          },
         },
         { name: "description", type: "textarea", label: "Где используется", admin: { description: "Служебная заметка для редакторов. На сайте не показывается." } },
       ],
@@ -107,7 +109,7 @@ export const SiteTexts: CollectionConfig = {
           const hasLocalizedValue = ["value_ru", "value_be", "value_en", "value_zh"]
             .some((key) => String(merged[key] ?? "").trim().length > 0);
           if (!hasLocalizedValue) {
-            throw new Error("Перед публикацией текста заполните хотя бы одно языковое значение");
+            throw editorError("Перед публикацией текста заполните хотя бы одно языковое значение");
           }
         }
         if (req.user) data.updated_by = (req.user as any).email ?? String((req.user as any).id);

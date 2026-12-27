@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
 import { DEFAULT_CMS_SITE_SETTINGS } from "@/lib/cmsSiteContent";
-import { hasCmsBody, hasCmsBlocks, useCmsPage } from "@/lib/useCmsPage";
+import { hasCmsBody, useCmsPage } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 import styles from "./PublicPage.module.scss";
@@ -24,7 +24,6 @@ export function PaymentInfoContent() {
   const { settings } = useCmsSiteContent();
   const cmsPage = useCmsPage("payment-info");
   const cmsBodyEnabled = hasCmsBody(cmsPage);
-  const cmsBlocksEnabled = hasCmsBlocks(cmsPage);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
 
   useEffect(() => {
@@ -58,13 +57,12 @@ export function PaymentInfoContent() {
         <p className={styles.heroSubtitle}>{cmsPage?.subtitle || t("paymentInfo.subtitle")}</p>
       </div>
 
-      {cmsBlocksEnabled ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : cmsBodyEnabled ? (
+      {cmsBodyEnabled && (
         <div className={styles.prose}>
           <CmsRichText value={cmsPage?.body} />
         </div>
-      ) : null}
+      )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
 
       <div className={styles.paymentPartnerCard}>
         <PaymentMarks />
