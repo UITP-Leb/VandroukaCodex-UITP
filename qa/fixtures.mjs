@@ -114,7 +114,7 @@ try {
   for (const [alias, id, ownerId, name, mode, start, end] of trips) {
     // Same shape as the snapshot the product saves for a trip.
     const routeJson = alias === "group-trip" ? {
-      destination: "belarus",
+      destination: "Беларусь",
       departure: { name: "Москва", country: "Россия", coordinates: [55.7558, 37.6173], kind: "departure" },
       points: [
         { id: ids.mirStop, name: "Мирский замок", coordinates: [53.4515, 26.4731], kind: "attraction" },

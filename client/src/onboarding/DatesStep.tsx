@@ -200,7 +200,7 @@ export function DatesStep({
 
   const durationText = useMemo(() => {
     if (!tripDays) return t("onboarding.invalidDateRange");
-    return `${tripDays.days} ${t("onboarding.days")}, ${tripDays.nights} ${t("onboarding.nights")}`;
+    return `${t("common.dayCount", { count: tripDays.days })}, ${t("common.nightCount", { count: tripDays.nights })}`;
   }, [tripDays, t]);
 
   const rangeIsValid = isValidRange(departure, returnD);

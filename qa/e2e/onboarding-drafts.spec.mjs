@@ -203,6 +203,9 @@ test("a trip left on the summary is a trip: a new wizard starts anew and opening
     await press(page, "Следующий шаг");
     const summary = page.getByRole("button", { name: "Перейти в планировщик", exact: true });
     await expect(summary).toBeVisible();
+    await expect(page.getByText("4 дня, 3 ночи", { exact: true })).toBeVisible();
+    const year = isoDay(20).slice(0, 4);
+    await expect(page.getByText(new RegExp(`^\\d{1,2} [а-я]+ ${year} — \\d{1,2} [а-я]+ \\d{4}$`))).toBeVisible();
     await eventually(async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.step).toBe("placeholder");
     await page.waitForTimeout(1_000);
     await page.reload({ waitUntil: "domcontentloaded" });

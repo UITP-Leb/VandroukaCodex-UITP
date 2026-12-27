@@ -311,6 +311,44 @@ test("Alesya names the year of the known edition", () => {
   assert.match(text, /2024/);
   assert.doesNotMatch(text, /подтверждённая дата выпуска 2027/);
 });
+test("Alesya presents an event with a coming date as confirmed", () => {
+  const year = new Date().getFullYear() + 1;
+  const events = alesyaEventsFromRows([
+    row("coming", "published", "verified", { title: "Фестиваль нового огня", event_date: `${year}-07-10` }),
+    row("past", "published", "verified", { title: "Праздник старой мельницы", event_date: "2021-07-10" }),
+    row("moved", "published", "verified", { title: "Ярмарка трёх рек", event_date: `${year}-08-01`, source_year: 2024 }),
+  ]);
+  const card = (question: string) => buildAnnualEventKnowledgeForAlesya(question, { events, limit: 1 }).split("\n").at(-1)!;
+  const coming = card("Фестиваль нового огня");
+  assert.match(coming, new RegExp(`мероприятие с подтверждённой датой \\| подтверждённая дата: ${year}-07-10`));
+  assert.doesNotMatch(coming, /2024|справка по выпуску/);
+  assert.match(card("Праздник старой мельницы"), /справка по выпуску 2021 года \| подтверждённая дата выпуска 2021: 2021-07-10/);
+  assert.doesNotMatch(card("Ярмарка трёх рек"), /2024/);
+});
+test("a month counts only when it is a word of its own", () => {
+  const months = (question: string, options = {}) => new Set(findAnnualEventMatches(question, { limit: 8, ...options })
+    .map(({ event }) => Number(event.eventDate?.slice(5, 7))));
+  const fairs = ["2024-05-11", "2024-09-14"].map((eventDate) => ({ ...base, id: eventDate, title: "Ярмарка мастеров", eventDate, eventEndDate: undefined }));
+  const september = { startDate: "2027-09-10", endDate: "2027-09-14", events: fairs, limit: 1 };
+  assert.deepEqual([...months("Какая самая интересная ярмарка?", september)], [9], "the dates of the trip decide");
+  assert.deepEqual([...months("Какая ярмарка бывает в мае?", september)], [5], "a named month decides");
+  for (const question of ["Какие мероприятия в июле?", "Абсолютно любые мероприятия в июле", "Мероприятия в июле для самых красивых снежинок", "Which events may be interesting in July?", "Які конкурс будзе ў ліпені, што ён мае?"]) {
+    assert.ok(months(question).has(7), question);
+    assert.ok(![2, 4, 5, 12].some((month) => months(question).has(month)), question);
+  }
+  for (const [question, month] of [
+    ["Мероприятия в мае", 5], ["праздники мая", 5], ["Events in May", 5], ["Які конкурс ідзе ў траўні?", 5],
+    ["Фестивали в феврале", 2], ["Які конкурс будзе ў лютым?", 2], ["Мероприятия в декабре", 12], ["Конкурс у снежні", 12],
+    ["Концерты в апреле", 4], ["Концерты в августе", 8], ["Конкурс у жніўні", 8], ["Концерты в сентябре", 9], ["Конкурс у верасні", 9],
+  ] as const) {
+    assert.ok(months(question).has(month), question);
+  }
+});
+test("a question about a ball reaches the events", () => {
+  assert.ok(needsAnnualEventKnowledge("Хотим на бал в замке", []));
+  assert.ok(needsAnnualEventKnowledge("Когда проходят балы?", []));
+  assert.ok(!needsAnnualEventKnowledge("С какого балкона виден балет?", []));
+});
 
 const found = (question: string, startDate: string, endDate: string, extra: AppEvent[] = []) =>
   findAnnualEventMatches(question, { startDate, endDate, events: [...researchedEvents, ...extra] }).map(({ event }) => event);
