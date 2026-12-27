@@ -39,9 +39,11 @@ function EventDetail({ id }: { id: string }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [tinyImage, setTinyImage] = useState(false);
-  // A few source photos are thumbnails: they keep their size, the full width would only show a blur.
+  // A few source photos are thumbnails: enlarged more than twice they are only a blur, so there they keep their size.
   const measureImage = useCallback((image: HTMLImageElement | null) => {
-    if (image?.complete && image.naturalWidth) setTinyImage(image.naturalWidth < 400);
+    if (!image?.complete || !image.naturalWidth || !image.naturalHeight) return;
+    const enlarged = Math.max(image.clientWidth / image.naturalWidth, image.clientHeight / image.naturalHeight);
+    setTinyImage(image.naturalWidth < 400 && enlarged > 2);
   }, []);
 
   useEffect(() => {
