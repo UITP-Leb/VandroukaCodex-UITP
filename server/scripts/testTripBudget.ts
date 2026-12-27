@@ -341,6 +341,18 @@ try {
     assert.equal((await budgetOf(curator, trip)).total_spent, 0);
   });
 
+  await check("a payment shared with somebody who left can still be cancelled", async () => {
+    const trip = await newTrip();
+    const shared = { type: "hotel", category: "accommodation", title: "Room", amount: 50, currency: "BYN", splitWith: [owner, member] };
+    const booking = await ok(owner, "POST", `/${trip}/bookings`, { ...shared, status: "confirmed" });
+    await query("DELETE FROM trip_members WHERE trip_id = $1 AND user_id = $2", [trip, member]);
+    await ok(owner, "PATCH", `/${trip}/bookings/${booking.id}`, { status: "cancelled" });
+    assert.equal((await budgetOf(curator, trip)).total_spent, 0);
+    // Nobody from outside the trip can be added, also not the one who left.
+    const refused = await call(owner, "POST", `/${trip}/bookings`, shared);
+    assert.deepEqual([refused.status, refused.body.code], [400, "BOOKING_PARTICIPANT_NOT_FOUND"]);
+  });
+
   await check("a new trip starts in BYN", async () => {
     const created = await ok(owner, "POST", "", { name: "New trip", description: "" });
     trips.push(created.id);

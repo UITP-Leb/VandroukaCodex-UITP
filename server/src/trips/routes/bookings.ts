@@ -82,10 +82,13 @@ const bookingCreateSchema = z.object({
   offer_id: z.string().optional(),
 });
 
-/** Same active-participant boundary as the group expense ledger. */
+/**
+ * Same active-participant boundary as the group expense ledger. Whoever is named in the stored booking
+ * may stay in it: a payment shared with somebody who has left can still be cancelled or corrected.
+ */
 async function validateBookingParticipants(
   tripId: string, actorId: string, actorRole: string,
-  paidBy: string, splitWith: string[]
+  paidBy: string, splitWith: string[], alreadyNamed: string[] = []
 ): Promise<{ status: number; code: string } | null> {
   if (actorRole === "member" && paidBy !== actorId) {
     return { status: 403, code: "BOOKING_PAYER_FORBIDDEN" };
@@ -98,7 +101,7 @@ async function validateBookingParticipants(
      WHERE trip_id = $1 AND COALESCE(status, 'active') NOT IN ('removed','left','declined','inactive')`,
     [tripId]
   );
-  const memberIds = new Set(active.map((row) => row.user_id));
+  const memberIds = new Set([...active.map((row) => row.user_id), ...alreadyNamed]);
   if (!memberIds.has(paidBy) || splitWith.some((id) => !memberIds.has(id))) {
     return { status: 400, code: "BOOKING_PARTICIPANT_NOT_FOUND" };
   }
@@ -233,7 +236,8 @@ bookingsRouter.patch("/:bookingId", async (req: AuthedRequest, res) => {
       req.user!.sub,
       access.role,
       paidBy ?? booking.paid_by,
-      splitWith ?? booking.split_with ?? []
+      splitWith ?? booking.split_with ?? [],
+      [booking.paid_by, ...(booking.split_with ?? [])]
     );
     if (participantError) return { ok: false, ...participantError, error: "Invalid booking participants" };
 
