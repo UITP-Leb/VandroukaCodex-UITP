@@ -1421,9 +1421,9 @@
     "openBooking": "Перайсці да браніравання",
     "aiGuideHint": "Напішыце @AI Гід — размеркуе месцы з улікам пераваг",
     "aiQuickActions": [
-      "Optimize route",
-      "Consider diets",
-      "Split budget"
+      "Аптымізаваць маршрут",
+      "Улічыць харчаванне",
+      "Падзяліць бюджэт"
     ],
     "alisaHelp": "Дапамажы спланаваць паездку",
     "viewOnMap": "На мапе",
@@ -1491,9 +1491,9 @@
       "alesyaTyping": "Алеся друкуе…",
       "alesyaHint": "Тэгайце @Алеся ў чаце",
       "quickActions": [
-        "Optimize route",
-        "Consider diets",
-        "Split budget"
+        "Аптымізаваць маршрут",
+        "Улічыць харчаванне",
+        "Падзяліць бюджэт"
       ],
       "mockAction": "{{label}} — хутка",
       "actionSaved": "{{label}}",
@@ -1544,28 +1544,28 @@
         },
         "alesyaItems": [
           {
-            "label": "Optimize route",
-            "prompt": "optimize the route for fewer transfers"
+            "label": "Аптымізаваць маршрут",
+            "prompt": "аптымізуй маршрут, каб было менш пераездаў"
           },
           {
-            "label": "Find hotels",
-            "prompt": "suggest 4–5 star hotels in the city center"
+            "label": "Знайсці гатэлі",
+            "prompt": "падбяры гатэлі па маршруце з улікам бюджэту"
           },
           {
-            "label": "Pick restaurants",
-            "prompt": "restaurants with Belarusian cuisine"
+            "label": "Падабраць ежу",
+            "prompt": "падбяры рэстараны і кафэ па маршруце з улікам харчавання"
           },
           {
-            "label": "Compare transport",
-            "prompt": "how to get to the castles"
+            "label": "Параўнаць транспарт",
+            "prompt": "як дабрацца паміж пунктамі маршруту"
           },
           {
-            "label": "Split budget",
-            "prompt": "split the budget for our group"
+            "label": "Падзяліць бюджэт",
+            "prompt": "падзялі бюджэт для нашай групы"
           },
           {
-            "label": "Trip summary",
-            "prompt": "give me a short trip summary"
+            "label": "Зводка паездкі",
+            "prompt": "дай кароткую зводку паездкі"
           }
         ]
       },
