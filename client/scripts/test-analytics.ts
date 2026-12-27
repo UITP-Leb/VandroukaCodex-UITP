@@ -76,13 +76,15 @@ assert.deepEqual(accepted.map(({ event, properties }) => [event, properties.toke
 ]);
 assert.equal(JSON.stringify(accepted).includes("hidden"), false);
 
-// The switch of the account in the privacy settings.
-for (const [optedOut, events] of [[true, 2], [false, 3]] as const) {
-  setAnalyticsOptOut(optedOut);
-  analyticsTrack("page_viewed", { pathname: "/ru", locale: "ru" });
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(accepted.length, events, `account opted out: ${optedOut}`);
-}
+// The switch in the privacy settings of the account stops the events and lets them go again.
+setAnalyticsOptOut(true);
+analyticsTrack("pricing_viewed", { locale: "ru" });
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.equal(accepted.length, 2);
+setAnalyticsOptOut(false);
+analyticsTrack("pricing_viewed", { locale: "ru" });
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.equal(accepted.length, 3);
 
 console.log("analytics privacy checks passed");
 process.exit(0);

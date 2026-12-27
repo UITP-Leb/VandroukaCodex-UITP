@@ -125,11 +125,10 @@ test("the security page leads to the profile form and to the password form", asy
   const current = page.locator('input[autocomplete="current-password"]');
   await expect(current).toHaveAttribute("type", "password");
   const eye = page.getByRole("button", { name: "Показать пароль" }).first();
-  // The form is still opening: hovering waits until the button stands in its place.
-  await eye.hover();
   const box = await eye.boundingBox();
   // A click presses and releases at one point: the button must not move away in between.
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 2);
+  // hover() waits until the form has opened, which moves the button.
+  await eye.hover({ position: { x: box.width / 2, y: box.height / 2 - 2 } });
   await page.mouse.down();
   await page.waitForTimeout(300);
   await page.mouse.up();

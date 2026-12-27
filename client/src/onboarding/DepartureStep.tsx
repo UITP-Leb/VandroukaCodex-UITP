@@ -66,7 +66,7 @@ export function DepartureStep({
     async function initMap() {
       if (!mapRef.current) return;
 
-      const leaflet = await import("leaflet");
+      const [leaflet] = await Promise.all([import("leaflet"), import("@/lib/leafletUnload")]);
       const L = (leaflet.default ?? leaflet) as typeof import("leaflet");
 
       if (mapInstanceRef.current) {

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 import type { GuestPlannerPlace } from "@/lib/guestPlanner";
+import "@/lib/leafletUnload";
 
 function FitRoute({ points }: { points: [number, number][] }) {
   const map = useMap();
