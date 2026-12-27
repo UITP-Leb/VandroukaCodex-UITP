@@ -6,10 +6,13 @@ import { Plus, Trash2, X } from "lucide-react";
 import L from "leaflet";
 import { useMap } from "react-leaflet";
 import { useTranslation } from "react-i18next";
+import { formatEventDate } from "@/landing/lib/calendar";
 import type { RouteNearbySuggestion } from "@/lib/routeNearbySuggestions";
+import { MAP_CARD_MARGIN } from "./MapPointCard";
 import styles from "./RouteSuggestionCard.module.scss";
 
 const EXIT_MS = 220;
+const CARD_GAP = 8;
 
 interface RouteSuggestionCardProps {
   suggestion: RouteNearbySuggestion;
@@ -51,6 +54,18 @@ export function RouteSuggestionCard({
   }, [suggestion.id, suggestion.image]);
 
   useEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    // The card opens above its marker: move the map when a part of the card would be cut off.
+    const point = map.latLngToContainerPoint(suggestion.coordinates);
+    const left = point.x - card.offsetWidth / 2 - CARD_GAP;
+    const right = point.x + card.offsetWidth / 2 + CARD_GAP - map.getSize().x;
+    const top = point.y - card.offsetHeight - MAP_CARD_MARGIN;
+    const offset: [number, number] = [left < 0 ? left : Math.max(0, right), Math.min(0, top)];
+    if (offset[0] || offset[1]) map.panBy(offset);
+  }, [map, suggestion.coordinates]);
+
+  useEffect(() => {
     updatePosition();
     map.on("move zoom resize", updatePosition);
     map.on("click", requestClose);
@@ -75,6 +90,24 @@ export function RouteSuggestionCard({
       if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
     };
   }, [requestClose]);
+
+  const eventDate = suggestion.kind === "event"
+    ? [
+        formatEventDate(
+          {
+            dateLabel: suggestion.eventDateLabel,
+            eventDate: suggestion.eventStartDate,
+            eventEndDate: suggestion.eventEndDate,
+          },
+          i18n.language,
+        ),
+        suggestion.eventTime,
+      ].filter(Boolean).join(" · ")
+    : "";
+  const description = [
+    eventDate && t("tripWorkspace.route.nearbySuggestion.event", { date: eventDate }),
+    suggestion.description?.trim(),
+  ].filter(Boolean).join(" ");
 
   const container = map.getContainer();
   return createPortal(
@@ -113,9 +146,7 @@ export function RouteSuggestionCard({
           })}
         </div>
         <strong className={styles.title}>{suggestion.name}</strong>
-        {suggestion.description?.trim() ? (
-          <p className={styles.description}>{suggestion.description}</p>
-        ) : null}
+        {description ? <p className={styles.description}>{description}</p> : null}
         <p className={styles.reason}>{t("tripWorkspace.route.nearbySuggestion.reason")}</p>
 
         <div className={styles.actions}>

@@ -80,7 +80,10 @@ export function eventMonthAndYear(event: AppEvent) {
   };
 }
 
-export function formatEventDate(event: AppEvent, localeTag: string) {
+export function formatEventDate(
+  event: Pick<AppEvent, "dateLabel" | "eventDate" | "eventEndDate">,
+  localeTag: string,
+) {
   // Preserve the original Russian editorial label. For other languages prefer
   // an explicitly translated date note (e.g. "edition unconfirmed") over
   // reducing it to a misleading calendar date.

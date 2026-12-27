@@ -2011,6 +2011,7 @@
       "orderSaveError": "Could not update route order",
       "nearbySuggestion": {
         "kicker": "Worth a stop on the way",
+        "event": "Event: {{date}}.",
         "distance": "{{distance}} km from route",
         "reason": "Matched to your interests and located within 10 km of the route line.",
         "add": "Add to route",
