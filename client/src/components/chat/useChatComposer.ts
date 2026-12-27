@@ -1,7 +1,7 @@
 /** Writing a message: text, mentions, replies and sending. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ALESYA_ID, ALESYA_NAME, addressesAlesya } from "../../lib/alesyaMentions";
+import { ALESYA_ID, ALESYA_MENTION, ALESYA_NAME, addressesAlesya } from "../../lib/alesyaMentions";
 import { ApiError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { useTripsStore, type GroupMessage } from "../../store/tripsStore";
@@ -139,11 +139,13 @@ export function useChatComposer(
   };
 
   const handleSelectMention = (name: string, id: string) => {
-    if (id === ALESYA_ID) pickedAlesya.current = true;
     const cursorPos = textareaRef.current?.selectionStart ?? input.length;
     const textBeforeCursor = input.slice(0, cursorPos);
     const textAfterCursor = input.slice(cursorPos);
     const replaced = textBeforeCursor.replace(/@([\p{L}\p{N}_-]*)$/u, `@${name}, `);
+    // A member picked in place of the assistant takes that choice back.
+    const otherText = textBeforeCursor.replace(/@([\p{L}\p{N}_-]*)$/u, "") + textAfterCursor;
+    pickedAlesya.current = id === ALESYA_ID || (pickedAlesya.current && ALESYA_MENTION.test(otherText));
     setInput(replaced + textAfterCursor);
     setMentionQuery(null);
     setTimeout(() => {

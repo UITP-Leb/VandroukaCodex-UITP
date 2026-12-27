@@ -21,10 +21,10 @@ export function addressesAlesya(
   participants: ReadonlyArray<{ id: string; name: string }> = [],
   pickedInList = false,
 ): boolean {
-  if (pickedInList) return ALESYA_MENTION.test(text);
   const names = participants
     .filter(({ id, name }) => id !== ALESYA_ID && name.trim())
     .map(({ name }) => name.trim())
+    .filter((name) => !pickedInList || `@${name}`.replace(ALESYA_MENTION, ""))
     .sort((first, second) => second.length - first.length);
   const withoutPeople = names.reduce((rest, name) => rest.replace(
     new RegExp(`@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu"), " ",
