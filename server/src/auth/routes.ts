@@ -813,7 +813,7 @@ const oauthSchema = z.object({
   provider: z.enum(["google", "apple", "telegram"]),
   providerId: z.string().min(1),
   email: z.string().email(),
-  /** The provider's own statement about the address; missing means it makes none. */
+  /** The provider's own statement about the address. Google always makes one; only a client of the previous release leaves it out. */
   emailVerified: z.boolean().optional(),
   name: z.string(),
   avatar: z.string().nullish(),
@@ -892,9 +892,10 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
 
     if (!user) return res.status(500).json({ error: "Failed to resolve user" });
 
+    let passwordCleared = false;
     if (!user.is_verified && parsed.data.emailVerified !== false && user.email.toLowerCase() === email) {
       // The provider vouches for the mailbox, which confirms the account like a code does.
-      await completeEmailVerification(user.id);
+      ({ passwordCleared } = await completeEmailVerification(user.id));
       user = (await queryOne<UserRow>("SELECT * FROM users WHERE id = $1", [user.id])) ?? user;
     }
 
@@ -909,7 +910,7 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
     }
 
     const tokens = await issueTokens(user);
-    res.json({ user: publicUser(user), ...tokens });
+    res.json({ user: publicUser(user), ...tokens, passwordCleared });
   } catch (err) {
     console.error("[auth] oauth failed", err);
     res.status(503).json({ error: "Auth service temporarily unavailable" });

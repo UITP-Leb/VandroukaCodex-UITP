@@ -196,10 +196,11 @@ try {
     const claimed = await oauth(email, `g-${run}`, { emailVerified: true });
     assert.equal(claimed.status, 200);
     assert.equal(claimed.body.user.isVerified, true);
+    assert.equal(claimed.body.passwordCleared, true);
     assert.equal((await login(email, "earlier-password")).status, 401);
 
     const known = await account("googleknown");
-    assert.equal((await oauth(known.email, `k-${run}`)).status, 200);
+    assert.equal((await oauth(known.email, `k-${run}`)).body.passwordCleared, false);
     assert.equal((await login(known.email, known.password)).status, 200, "a confirmed account keeps its password");
     await query("UPDATE users SET is_verified = false WHERE id = $1", [known.id]);
     assert.equal((await oauth(known.email, `k-${run}`)).body.user.isVerified, true, "an account linked earlier is confirmed too");
