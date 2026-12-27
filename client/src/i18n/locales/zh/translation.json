@@ -228,6 +228,7 @@
     "groupPaymentPending": "组织者选择为整个团队付款。组织者付款确认后将开放访问。",
     "goToBilling": "前往支付",
     "accessCheckFailed": "无法确认您的聊天权限。",
+    "alesyaCheckFailed": "无法确认您对 Alesya 的使用权限。",
     "tiers": {
       "free": "免费",
       "paid": "付费",

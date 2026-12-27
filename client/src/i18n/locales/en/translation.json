@@ -228,6 +228,7 @@
     "groupPaymentPending": "The organizer chose to pay for the whole group. Access will open after the organizer payment is confirmed.",
     "goToBilling": "Go to billing",
     "accessCheckFailed": "Could not check your access to the chat.",
+    "alesyaCheckFailed": "Could not check your access to Alesya.",
     "tiers": {
       "free": "Free",
       "paid": "Paid",
