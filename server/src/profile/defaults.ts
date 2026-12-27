@@ -1,3 +1,5 @@
+import type { PublicMessageLocale } from "../lib/publicMessageCopy.js";
+
 export const DEFAULT_PROFILE_FIELDS = {
   cover: "",
   bio: "",
@@ -46,10 +48,12 @@ export const DEFAULT_SECURITY = {
   ],
 } as const;
 
-export function buildRegistrationDefaults(name: string, email: string, avatar: string) {
+/** The language of the site at registration: letters and reminders use it before the profile is filled in. */
+export function buildRegistrationDefaults(name: string, email: string, avatar: string, language: PublicMessageLocale | null) {
   return {
     profile_json: {
       ...DEFAULT_PROFILE_FIELDS,
+      language: language ?? "",
       name,
       email,
       avatar,

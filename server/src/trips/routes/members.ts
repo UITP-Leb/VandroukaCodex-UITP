@@ -11,6 +11,7 @@ import { uuid } from "../../lib/ids.js";
 import { messageToApi } from "../mapper.js";
 import { sendMail } from "../../lib/email.js";
 import { actionEmailHtml, tripInviteEmailCopy, normalizePublicMessageLocale } from "../../lib/publicMessageCopy.js";
+import { noticeFailed } from "../../notifications/outgoingNotices.js";
 import { notificationEnabled } from "../../profile/defaults.js";
 import { releaseMemberPlacesInTx } from "../selectionChanges.js";
 import { revokeShareLinksOfMemberInTx } from "../shareService.js";
@@ -164,6 +165,7 @@ async function deliverInvites(
     } catch (error) {
       console.warn("[invite] delivery failed", error);
       await rememberDelivery(invite.id, token, false);
+      if (invite.noticeId) await noticeFailed(invite.noticeId);
       return { id: invite.id, email: invite.email, status: "delivery_failed", url, expiresAt: invite.expiresAt };
     }
   }));

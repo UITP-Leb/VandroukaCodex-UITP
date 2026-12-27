@@ -7,10 +7,12 @@ import { hub } from "../../ws/hub.js";
 import {
   ImpossibleTripAnswersError,
   OnboardingAlreadyCompletedError,
+  creationStateForRole,
   ensureTripCreationState,
   patchTripCreationState,
   saveTripCreationState,
   tripCreationStateSchema,
+  type TripCreationState,
 } from "../creationState.js";
 
 export const creationRouter = Router({ mergeParams: true });
@@ -21,8 +23,14 @@ creationRouter.get("/", async (req: AuthedRequest, res) => {
   if (!access) return res.status(404).json({ error: "Trip not found" });
 
   const state = await ensureTripCreationState(tripId);
-  res.json(state);
+  res.json(creationStateForRole(state, access.role));
 });
+
+function announceCreationState(tripId: string, organizerId: string, state: TripCreationState, updatedBy: string) {
+  const message = (creationState: TripCreationState) => ({ type: "creation_state_updated", creationState, updatedBy });
+  hub.sendToUsers(tripId, [organizerId], message(state));
+  hub.broadcast(tripId, message(creationStateForRole(state, "member")), { exceptUser: organizerId });
+}
 
 const replaceSchema = tripCreationStateSchema;
 
@@ -68,12 +76,8 @@ creationRouter.put("/", async (req: AuthedRequest, res) => {
     return saveFailed(res, error);
   }
   await touchTrip(tripId);
-  hub.broadcast(tripId, {
-    type: "creation_state_updated",
-    creationState: saved,
-    updatedBy: req.user!.sub,
-  });
-  res.json(saved);
+  announceCreationState(tripId, access.trip.owner_id, saved, req.user!.sub);
+  res.json(creationStateForRole(saved, access.role));
 });
 
 creationRouter.patch("/", async (req: AuthedRequest, res) => {
@@ -93,10 +97,6 @@ creationRouter.patch("/", async (req: AuthedRequest, res) => {
     return saveFailed(res, error);
   }
   await touchTrip(tripId);
-  hub.broadcast(tripId, {
-    type: "creation_state_updated",
-    creationState: saved,
-    updatedBy: req.user!.sub,
-  });
-  res.json(saved);
+  announceCreationState(tripId, access.trip.owner_id, saved, req.user!.sub);
+  res.json(creationStateForRole(saved, access.role));
 });
