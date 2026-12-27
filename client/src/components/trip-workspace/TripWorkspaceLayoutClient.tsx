@@ -80,7 +80,15 @@ export function TripWorkspaceLayoutClient({
   // trip starts on the route; the chat tab still explains the plan.
   const isEnteringRef = useRef(true);
   const redirectRepeatRef = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(redirectRepeatRef.current), [pathname]);
+  useEffect(() => {
+    // The repeat is for a person who only waits: a click may already have asked for another page.
+    const cancelRepeat = () => window.clearTimeout(redirectRepeatRef.current);
+    window.addEventListener("click", cancelRepeat, true);
+    return () => {
+      window.removeEventListener("click", cancelRepeat, true);
+      cancelRepeat();
+    };
+  }, [pathname]);
   useEffect(() => {
     if (!hasTrip || !isEnteringRef.current || !isHydrated || isGuest || !isAuthenticated) return;
     isEnteringRef.current = false;

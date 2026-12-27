@@ -337,20 +337,45 @@ try {
     assert.deepEqual([foreign.status, foreign.body.code], [409, "BOOKING_ID_TAKEN"]);
   });
 
-  await check("a booking is deleted by its payer or by the organizer", async () => {
+  await check("a booking is changed or deleted by its payer or by the organizer", async () => {
     const trip = await newTrip();
     const book = async (user: string) =>
       (await ok(user, "POST", `/${trip}/bookings`, { type: "hotel", category: "accommodation", title: "Room", amount: 50, currency: "BYN", status: "confirmed" })).id;
     const byOwner = await book(owner);
     const refused = await call(member, "DELETE", `/${trip}/bookings/${byOwner}`);
     assert.deepEqual([refused.status, refused.body.code], [403, "BOOKING_PAYER_FORBIDDEN"]);
+    for (const body of [{ status: "cancelled" }, { paid_by: member }, { paidBy: member, amount: 1 }]) {
+      const change = await call(member, "PATCH", `/${trip}/bookings/${byOwner}`, body);
+      assert.deepEqual([change.status, change.body.code], [403, "BOOKING_PAYER_FORBIDDEN"], JSON.stringify(body));
+    }
     assert.equal((await budgetOf(curator, trip)).total_spent, 50);
     const byMember = await book(member);
+    await ok(member, "PATCH", `/${trip}/bookings/${byMember}`, { amount: 60 });
+    await ok(owner, "PATCH", `/${trip}/bookings/${byMember}`, { amount: 70 });
+    assert.equal((await budgetOf(curator, trip)).total_spent, 120);
     assert.equal((await call(member, "DELETE", `/${trip}/bookings/${byMember}`)).status, 204);
     const anotherByMember = await book(member);
     assert.equal((await call(owner, "DELETE", `/${trip}/bookings/${anotherByMember}`)).status, 204);
     assert.equal((await call(owner, "DELETE", `/${trip}/bookings/${byOwner}`)).status, 204);
     assert.equal((await budgetOf(curator, trip)).total_spent, 0);
+  });
+
+  await check("the limit of a payment is the same sum in every currency", async () => {
+    const trip = await newTrip();
+    const payment = (amount: number, currency: string, status = "confirmed") =>
+      ({ type: "hotel", category: "accommodation", title: "Room", amount, currency, status });
+    const booking = await ok(owner, "POST", `/${trip}/bookings`, payment(convertCurrency(1_000_000, "BYN", "RUB"), "RUB"));
+    for (const [amount, currency] of [[1_000_001, "BYN"], [1_000_000, "EUR"], [20_000_000_000, "RUB"]] as const) {
+      const created = await call(owner, "POST", `/${trip}/bookings`, payment(amount, currency));
+      assert.deepEqual([created.status, created.body.code], [400, "BUDGET_CAP_EXCEEDED"], `${amount} ${currency}`);
+      const changed = await call(owner, "PATCH", `/${trip}/bookings/${booking.id}`, { amount, currency });
+      assert.deepEqual([changed.status, changed.body.code], [400, "BUDGET_CAP_EXCEEDED"], `${amount} ${currency}`);
+    }
+    assert.equal((await call(owner, "POST", `/${trip}/bookings`, payment(10, "GBP"))).status, 400);
+    // A sum above the limit that is stored already does not stop the other changes.
+    await query("UPDATE trip_bookings SET amount = 90000000 WHERE id = $1", [booking.id]);
+    await ok(owner, "PATCH", `/${trip}/bookings/${booking.id}`, { status: "cancelled" });
+    assert.equal((await budgetOf(owner, trip)).total_spent, 0);
   });
 
   await check("a payment shared with somebody who left can still be cancelled", async () => {

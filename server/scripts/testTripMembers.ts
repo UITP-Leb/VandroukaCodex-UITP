@@ -133,6 +133,32 @@ try {
     assert.deepEqual([await opens(organizers), await opens(await share(owner))], [404, 200]);
   });
 
+  await check("a public link shows the same stops as the route of the trip", async () => {
+    const stops = [["sight", "attraction", false], ["pause", "free-day", false], ["bed", "accommodation", true], ["lake", "attraction", false]] as const;
+    for (const [position, [id, type, isPlaceholder]] of stops.entries()) {
+      await query(
+        `INSERT INTO route_stops (id, trip_id, day, time, name, description, lat, lng, stop_type, requires_user_choice, position)
+         VALUES ($1, $2, 1, '10:00', $3, '', 53.9, 27.5, $4, $5, $6)`,
+        [`${tripId}-${id}`, tripId, id, type, isPlaceholder, position]
+      );
+    }
+    for (const [from, to, position] of [["sight", "pause", 0], ["sight", "lake", 1]] as const) {
+      await query(
+        `INSERT INTO route_legs (id, trip_id, from_stop_id, to_stop_id, mode, duration, distance, position)
+         VALUES ($1, $2, $3, $4, 'drive', '1 h', '50 km', $5)`,
+        [randomUUID(), tripId, `${tripId}-${from}`, `${tripId}-${to}`, position]
+      );
+    }
+    const { url } = (await call(owner, "POST", "/share-link", {})).body;
+    const shared = (await request(null, "GET", `/trips/shared/${new URL(url).pathname.split("/").pop()}`)).body.route;
+    const own = (await call(owner, "GET", "/route")).body;
+    assert.deepEqual(shared.stops.map((stop: { name: string }) => stop.name), ["sight", "lake"]);
+    assert.deepEqual(shared.stops.map((stop: { id: string }) => stop.id), own.stops.map((stop: { id: string }) => stop.id));
+    assert.deepEqual(shared.legs.map((leg: { toStopId: string }) => leg.toStopId), [`${tripId}-lake`]);
+    await query("DELETE FROM route_legs WHERE trip_id = $1", [tripId]);
+    await query("DELETE FROM route_stops WHERE trip_id = $1", [tripId]);
+  });
+
   await check("open pages learn that a member or the organizer has deleted the account", async () => {
     const [organizer, member, friend, sharedTrip] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const people = [organizer, member, friend];
