@@ -119,6 +119,7 @@
   color: var(--c-text);
   font: inherit;
   font-size: $fs-15;
+  @include phone-field-text;
   line-height: 1.45;
   resize: vertical;
   min-height: 58px;

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 const LOCALES_DIR = path.join(process.cwd(), "src", "i18n", "locales");
 const LANGUAGES = ["ru", "en", "be", "zh"];
@@ -160,6 +161,45 @@ for (const language of LANGUAGES) {
       console.error(`[i18n] ${language}.${key}: placeholders ${actual.join(",")} != ${expected.join(",")}`);
     }
   }
+}
+
+// A key that is asked for but not written, or a value without its parameter, shows a code to the visitor.
+const PLURAL_FORMS = ["one", "few", "many", "other"];
+const isWritten = (key) => baseKeySet.has(key) || baseKeys.some((item) => item.startsWith(`${key}.`));
+
+function checkUsedKeys(file) {
+  const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const report = (node, message) => {
+    failed = true;
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+    console.error(`[i18n] ${path.relative(process.cwd(), file)}:${line + 1}: ${message}`);
+  };
+  const literals = (node) => ts.isStringLiteralLike(node) ? [node.text]
+    : ts.isConditionalExpression(node) ? [...literals(node.whenTrue), ...literals(node.whenFalse)] : [];
+  const visit = (node) => {
+    ts.forEachChild(node, visit);
+    if (!ts.isCallExpression(node) || !/^(t|tRoot|i18n\.t)$/.test(node.expression.getText())) return;
+    const given = node.arguments.find((argument) => ts.isObjectLiteralExpression(argument))?.properties ?? [];
+    const names = given.map((property) => ts.isSpreadAssignment(property) ? "..." : property.name.getText());
+    for (const key of node.arguments[0] ? literals(node.arguments[0]) : []) {
+      // Keys without a section belong to a part of the dictionary that the caller has chosen.
+      if (!/^\w+(\.\w+)+$/.test(key)) continue;
+      const hasForms = names.includes("count") && PLURAL_FORMS.every((form) => baseKeySet.has(`${key}_${form}`));
+      if (!hasForms && !isWritten(key)) {
+        report(node, `no text for "${key}"`);
+        continue;
+      }
+      const missing = placeholders(baseFlat.get(hasForms ? `${key}_other` : key)).filter((name) => !names.includes(name));
+      if (missing.length > 0 && !names.includes("...") && !names.includes("returnObjects")) {
+        report(node, `"${key}" gets no ${missing.join(", ")}`);
+      }
+    }
+  };
+  visit(source);
+}
+
+for (const entry of fs.readdirSync(path.join(process.cwd(), "src"), { recursive: true, withFileTypes: true })) {
+  if (entry.isFile() && /\.tsx?$/.test(entry.name)) checkUsedKeys(path.join(entry.parentPath, entry.name));
 }
 
 for (const language of ["ru", "be", "zh"]) {

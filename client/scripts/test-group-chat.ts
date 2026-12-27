@@ -1,5 +1,6 @@
 /** The messages the browser keeps: joined pages, repeats, the read mark and the key of a repeated message. */
 import assert from "node:assert/strict";
+import { splitMessageText } from "../src/components/chat/groupChatFormat";
 import { sendKey } from "../src/components/chat/sendKey";
 import { getAccessToken, initTokens } from "../src/lib/apiClient";
 import { getSocketToken } from "../src/lib/socketToken";
@@ -195,5 +196,13 @@ initTokens(token(-1));
 requests.length = 0;
 assert.equal(await getSocketToken(false), (answers["GET /auth/session"] as { accessToken: string }).accessToken);
 assert.deepEqual(requests, ["GET /auth/session"]);
+
+// Addresses in a message are links without the marks around them; "@" inside an address is not a name.
+const partsOf = (text: string) => splitMessageText(text).map((part) => (part.type === "text" ? part.text : { [part.type]: part.text }));
+assert.deepEqual(partsOf("Look, @Анна: https://maps.example/@53.45,26.47,17z (or http://a.example/b_(c)). Ok?"), [
+  "Look, ", { mention: "@Анна" }, ": ", { link: "https://maps.example/@53.45,26.47,17z" }, " (or ", { link: "http://a.example/b_(c)" }, ").", " Ok?",
+]);
+assert.deepEqual(partsOf("https://... javascript:alert(1)"), ["https://", "...", " javascript:alert(1)"]);
+assert.deepEqual(partsOf("no address"), ["no address"]);
 
 console.log("group chat: ok");
