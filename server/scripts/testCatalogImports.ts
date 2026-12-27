@@ -54,8 +54,8 @@ async function script(name: string, ...args: string[]): Promise<{ code: number |
 }
 const importNow = (options: Parameters<typeof importBelarusByCatalog>[0] = {}) =>
   importBelarusByCatalog({ dryRun: false, fetchSources: false, allowLargeChange: true, ...options });
-async function rollback(expectedCode = 0): Promise<{ restored: number; removedDraftCreates: number; conflicts: Array<{ catalogId: string }> }> {
-  const { code, output } = await script("rollbackBelarusByCatalog.ts");
+async function rollback(expectedCode = 0, ...args: string[]): Promise<{ restored: number; removedDraftCreates: number; conflicts: Array<{ catalogId: string }> }> {
+  const { code, output } = await script("rollbackBelarusByCatalog.ts", ...args);
   assert.equal(code, expectedCode, output);
   return JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1));
 }
@@ -99,6 +99,18 @@ async function rollbackKeepsOlderSources(): Promise<void> {
   await rollback();
   assert.deepEqual(await sources(), known);
   assert.deepEqual(await catalogState(), state);
+
+  // Their snapshots hold fewer columns; the ones they hold are returned.
+  await query(
+    `UPDATE location_catalog_change_history SET
+       before_json=before_json-'geocoding_source'-'last_verified_at'-'moderated_at'-'moderated_by',
+       after_json=after_json-'geocoding_source'-'last_verified_at'-'moderated_at'-'moderated_by' WHERE run_id=$1`,
+    [first.runId],
+  );
+  const result = await rollback(0, `--run=${first.runId}`);
+  assert.equal(result.restored, first.updated);
+  assert.equal(result.removedDraftCreates, first.created);
+  assert.equal((await place("mir-castle-mir-grodnenskaya-oblast"))?.address, null);
 }
 
 /** An import without errors stops before it writes when an entry needs a person. */
