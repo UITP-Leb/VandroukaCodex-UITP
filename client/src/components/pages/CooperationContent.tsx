@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Building2, CalendarDays, CheckCircle2, Handshake, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { authErrorMessage } from "@/lib/authErrorMessage";
 import { hasCmsBody, hasCmsBlocks, useCmsPage } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
@@ -59,7 +60,7 @@ export function CooperationContent() {
         setEvent(emptyEvent);
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("cooperation.error"));
+      setError(authErrorMessage(caught, t, "cooperation.error"));
     } finally {
       setSubmitting(false);
     }

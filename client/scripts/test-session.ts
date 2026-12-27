@@ -135,6 +135,50 @@ persisted(null);
 listeners.forEach((listener) => listener({ key: "auth-storage" }));
 assert.equal(state().isAuthenticated, false, "signed out together with the other tab");
 
+// ── A failure without an answer is worded in the language of the page, for requests and for forms ──
+const { default: i18n, changeAppLanguage } = await import("../src/i18n/config");
+const { authErrorMessage } = await import("../src/lib/authErrorMessage");
+const answering = globalThis.fetch;
+const spoken: Record<string, string[]> = {};
+const failure = (request: Promise<unknown>) => request.then(() => assert.fail("the request succeeded"), (error: Error) => error);
+for (const locale of ["ru", "be", "en", "zh"] as const) {
+  await changeAppLanguage(locale);
+  location.pathname = `/${locale}/dashboard/trips`;
+  const send = async (fetchMock: (init: RequestInit) => Promise<Response>, timeoutMs?: number) => {
+    globalThis.fetch = ((_url: string, init: RequestInit) => fetchMock(init)) as typeof fetch;
+    return (await failure(api.post("/friends", {}, { skipAuth: true, timeoutMs }))).message;
+  };
+  const refused = (status: number) => async () => new Response("<html>", { status, statusText: "Some English text" });
+  const lost = async (): Promise<Response> => { throw new TypeError("Failed to fetch"); };
+  spoken[locale] = [
+    await send(lost),
+    await send((init) => new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))), 1),
+    await send(refused(502)),
+    await send(refused(500)),
+    await send(refused(404)),
+    authErrorMessage(await failure(lost()), i18n.t, "auth.verifyError"),
+    authErrorMessage(await failure(state().login("anna@example.test", "password-1")), i18n.t),
+  ];
+
+  // The picture is sent past the common client, but its refusal speaks the same language.
+  let asked: string | undefined;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    asked = (init.headers as Record<string, string>)["Accept-Language"];
+    return new Response("<html>", { status: 413 });
+  }) as typeof fetch;
+  spoken[locale]!.push(authErrorMessage(await failure(state().uploadAvatar(new File(["x"], "photo.png"))), i18n.t, "profile.avatarUploadError"));
+  assert.equal(asked, locale);
+}
+spoken.ru!.forEach((text, index) => {
+  assert.match(text, /[а-я]{3}/);
+  assert.match(spoken.be![index]!, /[а-яўі]{3}/);
+  assert.match(spoken.en![index]!, /^[\x20-\x7e]+$/);
+  assert.match(spoken.zh![index]!, /[\u4e00-\u9fff]/);
+  assert.equal(new Set(Object.values(spoken).map((texts) => texts[index])).size, 4, text);
+});
+assert.ok(!spoken.en!.some((text) => /Failed to fetch|Some English text/.test(text)));
+globalThis.fetch = answering;
+
 // ── The session route: the refresh token behind it works once ──
 process.env.BACKEND_URL = "http://backend.test";
 const { NextRequest } = await import("next/server");
@@ -167,5 +211,9 @@ await ask("DELETE", "refresh-0");
 assert.deepEqual(revoked, ["refresh-0", "refresh-1"]);
 live = "none";
 assert.equal((await ask("GET", "refresh-0")).status, 401);
+// The page words an unavailable service itself, in the language of the visitor.
+globalThis.fetch = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+const silent = await ask("GET", "refresh-9");
+assert.deepEqual([silent.status, await silent.json()], [503, { code: "SESSION_UNAVAILABLE" }]);
 console.log("session checks passed");
 process.exit(0);

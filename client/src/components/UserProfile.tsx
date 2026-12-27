@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import { Card, Button, SafeImage } from "./ui";
 import { Badge } from "./ui";
 import { convertCurrency } from "../lib/currencyRates";
+import { authErrorMessage } from "../lib/authErrorMessage";
 import { showToast } from "../lib/toast";
 import { useAuthStore, type User } from "../store/authStore";
 import { useTripsStore } from "../store/tripsStore";
@@ -214,7 +215,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                       await uploadAvatar(file);
                       showToast.success(t("profile.avatarUpdated"));
                     } catch (err: any) {
-                      showToast.error(err?.message || t("profile.avatarUploadError"));
+                      showToast.error(authErrorMessage(err, t, "profile.avatarUploadError"));
                     } finally {
                       setUploadingAvatar(false);
                       e.target.value = "";

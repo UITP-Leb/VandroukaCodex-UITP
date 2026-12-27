@@ -14,6 +14,7 @@ import { Modal } from "./ui/Modal";
 import { useAuthStore } from "../store/authStore";
 import { useBookmarksStore } from "../store/bookmarksStore";
 import { getAccessToken, tryRefreshTokens } from "../lib/apiClient";
+import { authErrorMessage } from "../lib/authErrorMessage";
 import { showToast } from "../lib/toast";
 import {
   CATEGORY_LABELS,
@@ -426,7 +427,7 @@ export function Blog() {
       });
       setSubmitOpen(false);
     } catch (error) {
-      showToast.error((error as Error).message);
+      showToast.error(authErrorMessage(error, t, "blogExtra.submitFailed"));
     } finally {
       setIsSubmitting(false);
     }

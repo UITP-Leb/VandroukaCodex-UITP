@@ -3905,6 +3905,12 @@
     "title": "Something went wrong",
     "message": "An unexpected error occurred."
   },
+  "apiErrors": {
+    "timeout": "The server is taking too long to answer. Try again in a few seconds.",
+    "network": "BELTRIP is temporarily unavailable. Check your internet connection and try again.",
+    "unavailable": "BELTRIP is temporarily unavailable. Try again in a few seconds.",
+    "failed": "The request failed. Try again in a few seconds."
+  },
   "tripSkeleton": {
     "chat": "Loading chat",
     "route": "Loading route",
