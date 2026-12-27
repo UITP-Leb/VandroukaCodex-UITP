@@ -292,18 +292,22 @@ function stripSourceBoilerplate(value: string): string {
     .trim();
 }
 
+// `\b` knows Latin letters only, so the end of a Cyrillic word is written out.
+/** A line of the contact block: «Адрес: …», «Телефон +375 …», «Стоимость посещения: …», but not «Вход в замок украшен …». */
+const SERVICE_LINE = /^(?:адрес|контакты|стоимость|цена|вход|продолжительность|режим работы|время работы|телефон|e-?mail|сайт)(?!\p{L})(?:\s*[:+\d(–—-]|(?:\s+[\p{L}-]+){1,3}\s*:)/iu;
+
 function extractDescription(html: string, title = ""): string {
   const normalizedTitle = normalizeComparableText(title);
   const content = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] ?? html;
   const paragraphs = [...content.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
     .map((match) => stripSourceBoilerplate(plainText(match[1], 1_600)))
     .filter((text) => text.length >= 45)
-    .filter((text) => !/^(адрес|контакты|стоимость|цена|вход|продолжительность|режим работы|время работы|телефон|e-?mail|сайт)\b/i.test(text))
+    .filter((text) => !SERVICE_LINE.test(text))
     .filter((text) => !/belarus\.travel|официальный туристический портал/i.test(text))
     .filter((text) => {
       const compact = text.replace(/\s+/g, " ").trim();
-      const hasSchedule = /(?:\b(?:пн|вт|ср|чт|пт|сб|вс)\b|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|ежедневно|круглосуточно|\b\d{1,2}[:.]\d{2}\s*[-–—]\s*\d{1,2}[:.]\d{2}\b)/i.test(compact);
-      const hasPrice = /(?:\b(?:BYN|бел\.?\s*руб|руб(?:лей|ля|\.)?|р\.|коп\.)\b|\b\d+[,.]?\d*\s*(?:BYN|руб|р\.|коп\.))/i.test(compact);
+      const hasSchedule = /(?:(?<!\p{L})(?:пн|вт|ср|чт|пт|сб|вс)(?!\p{L})|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|ежедневно|круглосуточно|\b\d{1,2}[:.]\d{2}\s*[-–—]\s*\d{1,2}[:.]\d{2}\b)/iu.test(compact);
+      const hasPrice = /\bBYN\b|\d\s*(?:бел\.?\s*)?(?:руб|р\.|коп\.)/i.test(compact);
       return !(hasSchedule || hasPrice);
     });
 
@@ -445,18 +449,27 @@ function categorize(title: string, tags: string[], description: string): { categ
   if (/(?:sport|active|entertainment|adventure)/i.test(tagText)) return { category: "entertainment", sourceCategory };
 
   const text = `${title} ${description.slice(0, 700)}`.toLowerCase();
-  const food = /(ресторан|кафе|бар\b|харчевн|закусочн|кофейн|пиццер|гастроном|кухн|фермер|дегустац|винодель|пивовар|food|restaurant|cafe)/i;
-  const nature = /(заказник|заповедник|национальн(?:ый|ого)\s+парк|озер|водопад|лес\b|болот|экотроп|природ|карьер|родник|питомник|nature|reserve|lake|forest|trail)/i;
-  const entertainment = /(зоопарк|аквапарк|бассейн|физкультур|спорт|фок\b|сдюшор|театр|цирк|кино|картинг|развлеч|активн(?:ый|ого)\s+отдых|сплав|горнолыж|entertainment|active)/i;
-  const category: BelarusTravelCategory = food.test(text) ? "food" : nature.test(text) ? "nature" : entertainment.test(text) ? "entertainment" : "culture";
+  const food = /(ресторан|кафе|харчевн|закусочн|кофейн|пиццер|гастроном|кухн|фермер|дегустац|винодель|пивовар|food|restaurant|cafe)/i;
+  const nature = /(заказник|заповедник|национальн(?:ый|ого)\s+парк|озер|водопад|болот|экотроп|природ|карьер|родник|питомник|nature|reserve|lake|forest|trail)/i;
+  const entertainment = /(зоопарк|аквапарк|бассейн|физкультур|спорт|сдюшор|театр|цирк|кино|картинг|развлеч|активн(?:ый|ого)\s+отдых|сплав|горнолыж|entertainment|active)/i;
+  // Short words count in the title only: a text also speaks of the forest behind the church and of the bar in the hall.
+  const short = title.match(/(?<!\p{L})(?:бар|фок|лес)(?!\p{L})/iu)?.[0].toLowerCase();
+  const category: BelarusTravelCategory = food.test(text) || short === "бар" ? "food"
+    : nature.test(text) || short === "лес" ? "nature"
+      : entertainment.test(text) || short === "фок" ? "entertainment" : "culture";
   return { category, sourceCategory };
 }
 
-function objectKind(title: string, tags: string[], description: string): BelarusTravelObjectKind {
-  const text = `${title} ${tags.join(" ")} ${description.slice(0, 500)}`.toLowerCase();
-  return /(?:гостинич|гостиниц|отел(?:ь|я|и|ей)|мотел|hostel|хостел|санатор|пансионат|дом\s+отдыха|база\s+отдыха|агроусад|апарт[- ]?отел)/i.test(text)
-    ? "lodging"
-    : "attraction";
+const LODGING = /(?:гостинич|гостиниц|отел(?:ь|я|и|ей)|мотел|hostel|хостел|санатор|пансионат|дом\s+отдыха|база\s+отдыха|агроусад|апарт[- ]?отел)/i;
+
+/** A castle with a hotel next to it is still a castle: only the title and the tags of the source tell the kind. */
+function objectKind(title: string, tags: string[]): BelarusTravelObjectKind {
+  return LODGING.test(title) || /hostel|hotel|sanator/i.test(tags.join(" ")) ? "lodging" : "attraction";
+}
+
+/** The description of an attraction speaks of lodging: the reports name such a card for a manual check. */
+export function mentionsLodging(card: Pick<BelarusTravelCard, "objectKind" | "description">): boolean {
+  return card.objectKind === "attraction" && LODGING.test(card.description.slice(0, 500));
 }
 
 function extractDuration(html: string): { minutes: number | null; details: string | null } {
@@ -477,21 +490,61 @@ function extractDuration(html: string): { minutes: number | null; details: strin
   return { minutes: null, details };
 }
 
+// A sum may be written with a space between thousands: «1 200 руб.».
+const AMOUNT = String.raw`(?<![\d.,])([1-9]\d{0,2}(?: \d{3})+|\d{1,6})(?:[.,](\d{1,2}))?`;
+const CURRENCY = String.raw`\s*(?:бел(?:орусск(?:их|ого|ий|ие))?\.?\s*)?(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)`;
+const PRICE_RANGE = new RegExp(String.raw`(?<!\p{L})от\s+${AMOUNT}\s+до\s+${AMOUNT}${CURRENCY}`, "giu");
+const PRICE = new RegExp(String.raw`${AMOUNT}${CURRENCY}\s*(?:(\d{1,2})\s*коп(?:еек|ейки|\.)?)?`, "giu");
+
 function parsePriceNumbers(text: string): number[] {
-  const normalized = text.replace(/\u00a0/g, " ");
   const numbers: number[] = [];
-  for (const range of normalized.matchAll(/от\s+(\d{1,6}(?:[.,]\d{1,2})?)\s+до\s+(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:бел(?:орусск(?:их|ого|ий|ие))?\.?\s*)?(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)/gi)) {
-    const value = Number(range[1]!.replace(",", "."));
-    if (Number.isFinite(value) && value >= 0 && value <= 1_000_000) numbers.push(value);
-  }
-  for (const match of normalized.matchAll(/(\d{1,6})(?:[.,](\d{1,2}))?\s*(?:бел(?:орусск(?:их|ого|ий|ие))?\.?\s*)?(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)\s*(?:(\d{1,2})\s*коп(?:еек|ейки|\.)?)?/gi)) {
-    const rubles = Number(match[1]);
-    const decimal = match[2] ? Number(`0.${match[2].padEnd(2, "0")}`) : 0;
-    const kopeks = match[3] ? Number(match[3]) / 100 : 0;
-    const value = Math.round((rubles + decimal + kopeks) * 100) / 100;
-    if (Number.isFinite(value) && value >= 0 && value <= 1_000_000) numbers.push(value);
-  }
+  const add = (rubles = "", decimal = "", kopeks = "") => {
+    const value = Number(rubles.replaceAll(" ", "")) + Number(`0.${decimal.padEnd(2, "0")}`) + Number(kopeks) / 100;
+    if (value <= 1_000_000) numbers.push(Math.round(value * 100) / 100);
+  };
+  for (const range of text.matchAll(PRICE_RANGE)) add(range[1], range[2]);
+  for (const match of text.matchAll(PRICE)) add(match[1], match[2], match[3]);
   return numbers;
+}
+
+const FREE = /свободн|бесплатн/i;
+const ADMISSION = /вход|посещени|доступ|осмотр/i;
+/** The whole price is one word: «Бесплатно», «Стоимость: бесплатно». */
+const ONLY_FREE = /^(?:[^:–—-]*(?:стоимость|цена|тариф)[^:–—-]*[:–—-])?\s*(?:вход\s*[:–—-])?\s*(?:бесплатно|бесплатн(?:ый|ая|ое)|свободн(?:ый|ая|ое))[\s.!]*$/i;
+/** Free for some visitors, on some days or for a service next to the admission. */
+const CONDITION = /дет(?:и|ей|ям|ск)|реб[её]н|школьн|студент|учащ|пенсион|инвалид|ветеран|льгот|категори|многодет|сирот|участник|групп|сопровожд|(?:^|\s)до\s+\d|\d\s*лет|понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресен|перв|последн|(?:^|\s)д(?:ень|ня|ни|нях)(?:\s|$)|парков|стоян|экскурс|туалет|wi-?fi|небесплатн|(?:^|\s)не\s+(?:бесплатн|свободн)|кроме|(?:^|\s)если\s|при\s+(?:наличии|предъявлении|покупке)|(?:^|\s)для\s+(?!всех|посетител|гостей|туристов)/i;
+const PAID_ADMISSION = /билет|вход|посещени|взросл/i;
+
+/**
+ * The admission fee from the text of the source. Zero means a free general admission: a free place for
+ * children or a free car park leaves the price of the ticket, or leaves the fee unknown.
+ * Migration 133 holds the same rule for the stored cards.
+ */
+export function entryFeeFromPriceDetails(details: string | null): number | null {
+  if (!details) return null;
+  const text = details
+    .replace(/[\u00a0\u2009\u202f]/g, " ")
+    .replace(/(?<![\d.,])0(?:[.,]00?)?\s*(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)(?!\s*\d+\s*коп)/gi, " бесплатно ");
+  const prices = (part: string) => parsePriceNumbers(part).filter((value) => value > 0);
+  let free = false;
+  let paidAdmission = false;
+  for (const sentence of text.split(/[;\n]+|[.!]\s+(?=[А-ЯЁA-Z«])/)) {
+    const parts = sentence.split(/,\s+/);
+    parts.forEach((part, index) => {
+      if (prices(part).length) {
+        if (PAID_ADMISSION.test(part) && !/экскурс/i.test(part)) paidAdmission = true;
+        return;
+      }
+      const next = parts[index + 1];
+      const conditional = CONDITION.test(part) || (next != null && CONDITION.test(next) && !prices(next).length);
+      if (!conditional && (ONLY_FREE.test(part) || (FREE.test(part) && ADMISSION.test(part)))) free = true;
+    });
+  }
+  if (free && !paidAdmission) return 0;
+  const groupOnly = /(?:на|за)\s+групп(?:у|ы)|групп(?:а|е)\s+до\s+\d+/i.test(text)
+    && !/(?:индивидуальн|разового\s+посещения|входн(?:ой|ого)\s+билет|для\s+(?:детей|взрослых|посетител|остальных))/i.test(text);
+  const known = prices(text);
+  return groupOnly || !known.length ? null : Math.min(...known);
 }
 
 export function extractPrice(html: string): { entryFee: number | null; priceDetails: string | null } {
@@ -503,18 +556,12 @@ export function extractPrice(html: string): { entryFee: number | null; priceDeta
     details = currentPrice ? currentPrice.slice(0, 1_500) : null;
   }
   if (!details) return { entryFee: null, priceDetails: null };
-  if (/(?:вход\s+свободн|бесплатн(?:о|ый|ое|ая)\s*(?:посещение|вход)?)/i.test(details)) {
-    return { entryFee: 0, priceDetails: details };
-  }
-  const numbers = parsePriceNumbers(details).filter((value) => value >= 0);
-  const groupOnly = /(?:на|за)\s+групп(?:у|ы)|групп(?:а|е)\s+до\s+\d+/i.test(details)
-    && !/(?:индивидуальн|разового\s+посещения|входн(?:ой|ого)\s+билет|для\s+(?:детей|взрослых|посетител|остальных))/i.test(details);
-  return { entryFee: groupOnly ? null : (numbers.length ? Math.min(...numbers) : null), priceDetails: details };
+  return { entryFee: entryFeeFromPriceDetails(details), priceDetails: details };
 }
 
 function looksLikeOpeningHours(value: string | null | undefined): boolean {
   if (!value) return false;
-  return /(?:\b(?:[01]?\d|2[0-3])[:.]\d{2}\b|ежедневн|круглосуточ|выходн|понедель|вторник|сред[аы]|четверг|пятниц|суббот|воскресен|пн\b|вт\b|ср\b|чт\b|пт\b|сб\b|вс\b)/i.test(value);
+  return /(?:\b(?:[01]?\d|2[0-3])[:.]\d{2}\b|ежедневн|круглосуточ|выходн|понедель|вторник|сред[аы]|четверг|пятниц|суббот|воскресен|(?<!\p{L})(?:пн|вт|ср|чт|пт|сб|вс)(?!\p{L}))/iu.test(value);
 }
 
 function extractWorkingHours(html: string): string | null {
@@ -602,7 +649,7 @@ export function parseBelarusTravelLandmark(html: string, pageUrl: string, fetche
   const address = extractAddress(html);
   const tags = rubricSlugs(html, pageUrl);
   const category = categorize(title, tags, description);
-  const kind = objectKind(title, tags, description);
+  const kind = objectKind(title, tags);
   const price = extractPrice(html);
   const duration = extractDuration(html);
   const embeddedCoords = coordinatesFromJsonLd(html) ?? coordinatesFromHtml(html);
@@ -778,8 +825,10 @@ export async function discoverBelarusTravelLandmarks(options: {
   ]);
   const visitedSitemaps = new Set<string>();
 
+  // The order must not depend on the limit: a snapshot is collected in parts by offset and limit. So every
+  // sitemap is read first, and what only the crawl finds comes after it in the order in which it was found.
   const queue = [...sitemaps];
-  while (queue.length && landmarks.size < limit && visitedSitemaps.size < 40) {
+  while (queue.length && visitedSitemaps.size < 40) {
     const sitemapUrl = queue.shift()!;
     if (visitedSitemaps.has(sitemapUrl)) continue;
     visitedSitemaps.add(sitemapUrl);
@@ -793,12 +842,12 @@ export async function discoverBelarusTravelLandmarks(options: {
         if (/^\/landmarks\/[^/?#]+\/?$/i.test(url.pathname)) {
           url.search = ""; url.hash = "";
           landmarks.add(url.toString().replace(/\/$/, ""));
-          if (landmarks.size >= limit) break;
         } else if (/sitemap/i.test(url.pathname) && !visitedSitemaps.has(url.toString())) queue.push(url.toString());
       }
     } catch { /* fallback crawl below */ }
   }
-  const sitemapCount = landmarks.size;
+  const sitemapUrls = [...landmarks].sort();
+  const sitemapCount = sitemapUrls.length;
   options.onProgress?.(`Sitemap discovery: ${sitemapCount} landmark URLs`);
 
   if (landmarks.size < limit) {
@@ -822,20 +871,36 @@ export async function discoverBelarusTravelLandmarks(options: {
     }
   }
 
-  const sortedUrls = [...landmarks].sort();
-  const urls = Number.isFinite(limit) ? sortedUrls.slice(0, limit) : sortedUrls;
+  const ordered = [...sitemapUrls, ...[...landmarks].slice(sitemapCount)];
+  const urls = Number.isFinite(limit) ? ordered.slice(0, limit) : ordered;
   return { urls, robots, discovery: sitemapCount > 0 ? (urls.length > sitemapCount ? "mixed" : "sitemap") : "crawl" };
+}
+
+const DEFAULT_MAX_FAILED_PERCENT = 10;
+
+/** `--max-failed=<percent>` of a script. */
+export function maxFailedPercent(argv: string[]): number {
+  const value = Number(argv.find((arg) => arg.startsWith("--max-failed="))?.slice("--max-failed=".length) || NaN);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : DEFAULT_MAX_FAILED_PERCENT;
+}
+
+/** A page that failed has no card and is no part of the coverage, so the share of such pages has a limit of its own. */
+export function failedPagesProblem(total: number, failed: number, maxPercent: number): string | null {
+  if (total > 0 && failed >= total) return `none of ${total} pages could be read`;
+  const percent = total ? Math.round((failed / total) * 1000) / 10 : 0;
+  return percent > maxPercent ? `${failed} of ${total} pages failed: ${percent}% > allowed ${maxPercent}%` : null;
 }
 
 function normalizeAddressForQuery(value: string): string {
   return value
-    .replace(/\bг\.\s*/gi, "")
-    .replace(/\bул\.\s*/gi, "улица ")
-    .replace(/\bпр-т\.?\s*/gi, "проспект ")
-    .replace(/\bпр\.\s*/gi, "проспект ")
-    .replace(/\bпер\.\s*/gi, "переулок ")
-    .replace(/\bаг\.\s*/gi, "агрогородок ")
-    .replace(/\bд\.\s*(?=\d)/gi, "дом ")
+    .replace(/(?<!\p{L})г\.\s*п\.\s*/giu, "")
+    .replace(/(?<!\p{L})г\.\s*/giu, "")
+    .replace(/(?<!\p{L})ул\.\s*/giu, "улица ")
+    .replace(/(?<!\p{L})пр-т\.?\s*/giu, "проспект ")
+    .replace(/(?<!\p{L})пр\.\s*/giu, "проспект ")
+    .replace(/(?<!\p{L})пер\.\s*/giu, "переулок ")
+    .replace(/(?<!\p{L})аг\.\s*/giu, "агрогородок ")
+    .replace(/(?<!\p{L})д\.\s*(?=\d)/giu, "дом ")
     .replace(/\s+/g, " ")
     .replace(/\s+,/g, ",")
     .trim();
@@ -865,7 +930,12 @@ function geocodeQueryVariants(card: BelarusTravelCard): string[] {
     const cleaned = normalizeAddressForQuery(String(value ?? ""));
     if (cleaned.length >= 4) variants.add(cleaned);
   };
+  const addNamed = () => {
+    if (card.title && card.city) add(`${card.title}, ${card.city}, ${card.region ?? "Беларусь"}`);
+    if (card.title && card.address) add(`${card.title}, ${normalizeAddressForQuery(card.address)}, Беларусь`);
+  };
 
+  if (!sourceHouseNumber(card.address)) addNamed();
   add(card.address);
   if (card.address) add(`${normalizeAddressForQuery(card.address)}, Беларусь`);
   if (card.address && card.city) {
@@ -873,7 +943,7 @@ function geocodeQueryVariants(card: BelarusTravelCard): string[] {
       .split(",")
       .map((part) => part.trim())
       .filter(Boolean)
-      .filter((part) => !/\b(?:район|сельсовет)\b/i.test(part))
+      .filter((part) => !/(?<!\p{L})(?:район|сельсовет)(?!\p{L})/iu.test(part))
       .filter((part) => !REGION_MAP.some(([pattern]) => pattern.test(part)));
     add(`${compact.join(", ")}, ${card.city}, ${card.region ?? "Беларусь"}`);
   }
@@ -881,12 +951,11 @@ function geocodeQueryVariants(card: BelarusTravelCard): string[] {
     const { street } = addressParts(card);
     if (street) add(`${street}, ${card.city}, ${card.region ?? "Беларусь"}`);
   }
-  if (card.title && card.city) add(`${card.title}, ${card.city}, ${card.region ?? "Беларусь"}`);
-  if (card.title && card.address) add(`${card.title}, ${normalizeAddressForQuery(card.address)}, Беларусь`);
+  addNamed();
   return [...variants].slice(0, 7);
 }
 
-type NominatimRow = { lat?: string; lon?: string; display_name?: string; address?: Record<string, string>; name?: string; type?: string; class?: string };
+type NominatimRow = { lat?: string; lon?: string; display_name?: string; address?: Record<string, string>; name?: string; type?: string; addresstype?: string; class?: string };
 
 async function nominatimRequest(params: URLSearchParams, options: { baseUrl?: string; userAgent?: string }): Promise<NominatimRow[]> {
   const geocodeTurn = nominatimGate.then(async () => {
@@ -1046,7 +1115,13 @@ function geoapifyQueries(card: BelarusTravelCard): URLSearchParams[] {
   const street = geoapifyStreet(card);
   const house = sourceHouseNumber(card.address);
 
-  // First try the clean structured postal address. For bulk imports this is important:
+  // Without a house the address is a street or a settlement at best, so the place is looked up by its name first.
+  const named = card.title
+    ? new URLSearchParams({ text: [geoapifyPoiQueryTitle(card.title), card.city, card.region, "Беларусь"].filter(Boolean).join(", ") })
+    : null;
+  if (named && !house) queries.push(named);
+
+  // Then the clean structured postal address. For bulk imports this is important:
   // as soon as an acceptable match is found we stop, so ordinary cards cost one
   // Geoapify request instead of eagerly spending all three fallbacks.
   const structured = new URLSearchParams();
@@ -1060,11 +1135,7 @@ function geoapifyQueries(card: BelarusTravelCard): URLSearchParams[] {
   const addressText = [card.address ? dedupeAddressSegments(card.address) : null, "Беларусь"].filter(Boolean).join(", ");
   if (addressText.trim().length >= 4) queries.push(new URLSearchParams({ text: addressText }));
 
-  if (card.title) {
-    const poiName = geoapifyPoiQueryTitle(card.title);
-    const namedText = [poiName, card.city, card.region, "Беларусь"].filter(Boolean).join(", ");
-    queries.push(new URLSearchParams({ text: namedText }));
-  }
+  if (named) queries.push(named);
 
   // Avoid paying twice for equivalent free-form queries.
   const seen = new Set<string>();
@@ -1089,7 +1160,37 @@ type GeocodeEvidence = {
   houseConflict: boolean;
   candidateHasHouse: boolean;
   strongAddress: boolean;
+  settlement: boolean;
+  namesPlace: boolean;
 };
+
+/** A geocoder answers an address without a house with the settlement or the district itself: its centre is not the place. */
+const SETTLEMENT_TYPES = new Set([
+  "city", "town", "village", "hamlet", "isolated_dwelling", "locality", "municipality", "borough", "suburb", "quarter", "neighbourhood",
+  "district", "county", "state", "region", "country", "postcode", "administrative",
+]);
+/** Words of many titles. They do not show that the result is this place. */
+const GENERIC_TITLE_WORDS = new Set(`
+  комплекс центр гостиница ресторан кафе бар охотничий физкультурно оздоровительный туристический
+  музей краеведческий исторический историко архитектурный районный городской народный национальный имени
+  костел церковь храм собор часовня монастырь синагога мечеть святого святой святых свято пресвятой девы марии божией матери богородицы
+  усадьба дворец замок парк дом здание памятник мемориал мемориальный ансамбль озеро заказник улица площадь старый новый бывший
+`.split(/\s+/));
+
+/** The words of a title that are not the name of its city, district or region. */
+function ownTitleWords(card: BelarusTravelCard): string[] {
+  const around = normalizeComparableText(`${card.address ?? ""} ${card.city ?? ""} ${card.region ?? ""} город деревня агрогородок поселок Беларусь`)
+    .split(" ").filter((word) => word.length >= 3);
+  const ofAddress = (word: string) => around.some((known) => known.slice(0, 5) === word.slice(0, 5));
+  return [...new Set(normalizeComparableText(card.title).split(" ").filter((word) => word.length >= 4 && !ofAddress(word)))];
+}
+
+/** Whether the result names the place: by all words of the title, or by two of them when one belongs to this title only. */
+function namesPlace(card: BelarusTravelCard, haystack: string): boolean {
+  const words = ownTitleWords(card);
+  const found = words.filter((word) => haystack.includes(word));
+  return found.length === words.length || (found.length >= 2 && found.some((word) => !GENERIC_TITLE_WORDS.has(word)));
+}
 
 function normalizeHouseNumber(value: string | null | undefined): string | null {
   const raw = String(value ?? "").toLowerCase().replace(/ё/g, "е").trim();
@@ -1148,7 +1249,7 @@ function addressEvidence(card: BelarusTravelCard, row: NominatimRow): GeocodeEvi
 
   const rawParts = (card.address ?? "").split(",").map((part) => part.trim()).filter(Boolean);
   const streetSegment = rawParts.find((part) => /(?:ул\.|улиц|просп|пр-т|переул|пер\.|шоссе|тракт|площад)/i.test(part)) ?? null;
-  const ruralSegments = rawParts.filter((part) => /(?:сельсовет|деревня|агрогородок|пос[её]лок|\bаг\.)/i.test(part));
+  const ruralSegments = rawParts.filter((part) => /(?:сельсовет|деревня|агрогородок|пос[её]лок|(?<!\p{L})аг\.)/iu.test(part));
   const streetMatches = tokenMatchesFromSegment(streetSegment, haystack);
   const ruralMatches = ruralSegments.reduce((sum, segment) => sum + tokenMatchesFromSegment(segment, haystack), 0);
   score += Math.min(4, streetMatches * 2) + Math.min(4, ruralMatches * 2);
@@ -1166,6 +1267,9 @@ function addressEvidence(card: BelarusTravelCard, row: NominatimRow): GeocodeEvi
   return {
     score, titleMatches, addressMatches, streetMatches, ruralMatches, cityMatches, regionMatches,
     houseMatches, houseSamePrimary, houseConflict, candidateHasHouse, strongAddress,
+    // A title may also be the settlement: «Агрогородок Мотоль».
+    settlement: [row.type, row.addresstype].some((type) => SETTLEMENT_TYPES.has(String(type ?? "").toLowerCase())) && ownTitleWords(card).length > 0,
+    namesPlace: namesPlace(card, haystack),
   };
 }
 
@@ -1173,19 +1277,16 @@ function strongGeoapifyPoiNameMatch(card: BelarusTravelCard, row: GeoapifyRow): 
   const candidate = normalizeComparableText(row.name ?? "");
   const title = normalizeComparableText(card.title);
   if (candidate.length < 4 || title.length < 4) return false;
-  if (title.includes(candidate) || candidate.includes(title)) return true;
+  if (candidate.includes(title) || (title.includes(candidate) && !GENERIC_TITLE_WORDS.has(candidate))) return true;
 
-  const stop = new Set(["комплекс", "центр", "гостиница", "ресторан", "кафе", "бар", "охотничий", "физкультурно", "оздоровительный"]);
-  const candidateTokens = [...new Set(candidate.split(" ").filter((word) => word.length >= 4 && !stop.has(word)))];
-  const titleTokens = new Set(title.split(" ").filter((word) => word.length >= 4 && !stop.has(word)));
-  return candidateTokens.some((word) => titleTokens.has(word));
+  const titleTokens = ownTitleWords(card).filter((word) => !GENERIC_TITLE_WORDS.has(word));
+  return candidate.split(" ").some((word) => titleTokens.includes(word));
 }
 
 function acceptableGeoapifyPoiCandidate(card: BelarusTravelCard, row: GeoapifyRow, evidence: GeocodeEvidence): boolean {
   if (evidence.houseConflict || !strongGeoapifyPoiNameMatch(card, row)) return false;
   if (!geoapifyRowMatchesTitleLocality(card, row)) return false;
-  const type = normalizeComparableText(row.result_type ?? "");
-  if (["city", "village", "county", "state", "country", "street", "postcode", "district", "suburb"].includes(type)) return false;
+  if (evidence.settlement || row.result_type === "street") return false;
 
   if (card.city) return evidence.cityMatches && (evidence.regionMatches || !card.region || card.region === "Минск");
   return evidence.regionMatches;
@@ -1193,7 +1294,13 @@ function acceptableGeoapifyPoiCandidate(card: BelarusTravelCard, row: GeoapifyRo
 
 function acceptableGeocodeCandidate(card: BelarusTravelCard, evidence: GeocodeEvidence): boolean {
   if (evidence.houseConflict) return false;
-  if (!evidence.strongAddress) return card.city ? evidence.score >= 5 : evidence.score >= 4;
+  if (!evidence.strongAddress) {
+    // A card with a point of its own only asks for its locality.
+    if (card.latitude != null && card.longitude != null) return evidence.score >= 4;
+    if (evidence.settlement || !(evidence.namesPlace || evidence.streetMatches > 0)) return false;
+    return card.city ? evidence.score >= 5 : evidence.score >= 4;
+  }
+  if (evidence.settlement) return false;
 
   // Best case: source and result agree on house number and at least one locality/street clue.
   if (evidence.houseMatches && (evidence.streetMatches > 0 || evidence.ruralMatches > 0 || evidence.cityMatches)) return true;
@@ -1268,11 +1375,12 @@ export async function geocodeBelarusTravelCard(card: BelarusTravelCard, options:
 
   const batches: NominatimRow[][] = [];
   const structured = await nominatimStructuredSearch(card, options);
-  if (structured.length) batches.push(structured);
+  if (structured.length && sourceHouseNumber(card.address)) batches.push(structured);
   for (const query of geocodeQueryVariants(card)) {
     const rows = await nominatimSearch(query, options);
     if (rows.length) batches.push(rows);
   }
+  if (structured.length && !sourceHouseNumber(card.address)) batches.push(structured);
 
   for (const rows of batches) {
     const candidates = rows

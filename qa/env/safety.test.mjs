@@ -3,8 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
+import { assertAnswers, assertTestServer, socketUrl, targetUrl } from "../load/target.js";
 import { assertArtifactPath, assertQaDatabaseUrl, assertQaPort, assertQaServiceUrl, redactDatabaseUrl } from "./safety.mjs";
-import { createRuntimeEnv, foreignKeys } from "./runtime.mjs";
+import { createRuntimeEnv, foreignKeys, realProviderEnv } from "./runtime.mjs";
 import { readZip } from "./zip.mjs";
 
 const safeDb = "postgresql://vandrouka_qa:local-only@127.0.0.1:55432/vandrouka_qa";
@@ -97,5 +98,31 @@ damaged[damaged.indexOf("stored")] ^= 1;
 assert.throws(() => readZip(damaged)[1].read(), /checksum/);
 assert.throws(() => readZip(Buffer.from("this is no archive at all")), /not a ZIP/);
 assert.throws(() => readZip(archive.subarray(0, 200)), /not a ZIP/);
+
+// The stack asks a real provider only when a QA_REAL_ variable says so; an ordinary key in the shell changes nothing.
+assert.deepEqual(realProviderEnv({ OPENROUTER_API_KEY: "shell", YANDEX_RASP_API_KEY: "shell", QA_REAL_OPENROUTER_API_KEY: " " }), {});
+assert.match(runtime.OPENROUTER_BASE_URL, /^http:\/\/127\.0\.0\.1:/);
+assert.equal(runtime.YANDEX_RASP_API_KEY, "");
+const real = { ...runtime, ...realProviderEnv({ QA_REAL_OPENROUTER_API_KEY: "own", QA_REAL_SMTP_HOST: "mail.example.test" }) };
+assert.equal(real.OPENROUTER_API_KEY, "own");
+assert.equal(real.OPENROUTER_BASE_URL, "");
+assert.deepEqual([real.SMTP_HOST, real.SMTP_PORT, real.SMTP_AUTH_REQUIRED], ["mail.example.test", "587", "true"]);
+assert.equal(real.YANDEX_RASP_API_KEY, "", "one real provider does not switch on another");
+
+// The load scripts take no default address and refuse the live site and a server in production mode.
+assert.equal(targetUrl("BACKEND_URL", "http://127.0.0.1:4100/"), "http://127.0.0.1:4100");
+assert.equal(socketUrl("", "https://staging.example.test"), "wss://staging.example.test/ws");
+assert.throws(() => targetUrl("APP_URL", undefined), /APP_URL must name a test server/);
+assert.throws(() => targetUrl("BACKEND_URL", "http://127.0.0.1:4100/api"), /must name a test server/);
+assert.throws(() => targetUrl("APP_URL", "https://beltripplanner.com"), /production site/);
+assert.throws(() => socketUrl("wss://beltripplanner.com/ws", "http://127.0.0.1:4100"), /production site/);
+const health = (environment) => ({ status: 200, body: JSON.stringify({ ok: true, environment }) });
+const healthUrl = "http://127.0.0.1:4100/api/health";
+for (const environment of ["qa", "development"]) assertTestServer(healthUrl, health(environment));
+for (const environment of ["production", undefined]) assert.throws(() => assertTestServer(healthUrl, health(environment)), /reports the environment/);
+assert.throws(() => assertTestServer(healthUrl, { status: 200, body: "<html>" }), /"unknown"/);
+assertTestServer(healthUrl, health("production"), "YES");
+assert.throws(() => assertTestServer(healthUrl, { status: 0, body: "" }, "YES"), /did not answer/);
+assert.throws(() => assertAnswers(healthUrl, { status: 404, body: "" }), /HTTP 404/);
 
 console.log("[qa-env-safety] all checks passed");

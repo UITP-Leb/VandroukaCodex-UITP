@@ -1,4 +1,5 @@
 import "../src/env.js";
+import { editorDecisionSql, hiddenByEditorSql } from "../src/catalog/contracts.js";
 import { query } from "../src/db.js";
 
 const requirements = [
@@ -65,7 +66,22 @@ const importedDraftsRaw = await query<ProblemRow>(
   `SELECT lc.id,lc.name,'imported-draft'::text AS issue
      FROM public.location_catalog lc
     WHERE lc.source_reference LIKE 'belarus-by-registry:%'
-      AND (lc.content_status <> 'published' OR lc.is_active=false OR lc.alesya_enabled=false)
+      AND (
+        ((lc.content_status <> 'published' OR lc.is_active=false) AND NOT ${hiddenByEditorSql("lc")})
+        OR (lc.alesya_enabled=false AND NOT ${editorDecisionSql("lc")})
+      )
+    ORDER BY lc.name`,
+);
+
+// The decision of an editor to hide an official card does not stop a release, but stays visible in the report.
+const hiddenByEditor = await query<ProblemRow>(
+  `SELECT lc.id,lc.name,'hidden-by-editor'::text AS issue
+     FROM public.location_catalog lc
+    WHERE ${hiddenByEditorSql("lc")}
+      AND EXISTS (
+        SELECT 1 FROM public.location_catalog_sources lcs
+        WHERE lcs.catalog_id=lc.id AND lcs.metadata_json->>'sourceRegistry'='belarus-by-v2'
+      )
     ORDER BY lc.name`,
 );
 
@@ -93,7 +109,7 @@ const officialWithoutPhoto = await query<ProblemRow>(
      JOIN public.location_catalog_sources lcs ON lcs.catalog_id=lc.id
      LEFT JOIN public.location_catalog_photos lcp ON lcp.catalog_id=lc.id
     WHERE lcs.metadata_json->>'sourceRegistry'='belarus-by-v2'
-      AND lc.alesya_enabled=true
+      AND lc.alesya_enabled=true AND NOT ${hiddenByEditorSql("lc")}
       AND (
         lc.content_status <> 'published' OR lc.is_active=false OR lcp.catalog_id IS NULL OR lcp.is_approved=false OR
         nullif(btrim(coalesce(lcp.attribution,'')),'') IS NULL OR
@@ -153,6 +169,7 @@ const report = {
   alexandria: { ok: alexandriaOk },
   woodenPolesyeTentative: { ok: woodenPolesyeOk },
   importedDrafts,
+  hiddenByEditor,
   officialWithoutPhoto,
 };
 console.log(JSON.stringify(report, null, 2));

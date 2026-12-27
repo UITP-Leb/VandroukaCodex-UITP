@@ -42,6 +42,29 @@ export function foreignKeys(runtime, root = repoRoot) {
   return [...new Set(names)].filter((name) => /^(?!QA_)[A-Z0-9_]+_(?:API_KEY|ACCESS_KEY|SECRET|TOKEN)$/.test(name) && !(name in runtime));
 }
 
+const realProviderSettings = [
+  "OPENROUTER_API_KEY", "YANDEX_RASP_API_KEY", "AUTH_GOOGLE_ID", "AUTH_GOOGLE_SECRET",
+  "SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "EMAIL_FROM",
+];
+
+/**
+ * Settings of real providers for the suites that check them. They come only from QA_REAL_* variables
+ * of the command that starts the stack and are never written to the runtime file.
+ */
+export function realProviderEnv(source = process.env) {
+  const given = {};
+  for (const name of realProviderSettings) {
+    const value = source[`QA_REAL_${name}`]?.trim();
+    if (value) given[name] = value;
+  }
+  return {
+    // Without this address the applications ask OpenRouter itself.
+    ...(given.OPENROUTER_API_KEY ? { OPENROUTER_BASE_URL: "" } : {}),
+    ...(given.SMTP_HOST ? { SMTP_PORT: "587", SMTP_REQUIRE_TLS: "true", SMTP_AUTH_REQUIRED: "true" } : {}),
+    ...given,
+  };
+}
+
 export function createRuntimeEnv() {
   const dbUser = "vandrouka_qa";
   const dbName = "vandrouka_qa";

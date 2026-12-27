@@ -46,6 +46,8 @@ const guestInput = {
 await report.check("health", async () => {
   const { response, body } = await request("/api/health");
   assert(response.status === 200 && body?.ok === true, `health ${response.status}`);
+  // The load scripts decide by this value whether they may start.
+  assert(body.environment === "qa", `health environment ${body.environment}`);
 });
 await report.check("API listens on its own loopback address only", async () => {
   const { hostname, port } = new URL(apiUrl);
@@ -627,8 +629,12 @@ if (!hasCredentials) {
     });
   }
   await report.check("budget zero persists", async () => {
-    const { response } = await request(`/api/trips/${createdTripId}/budget`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ totalBudget: 0, currency: "BYN" }) });
-    assert(response.status === 200, `budget ${response.status}`);
+    // Zero after another amount: a new trip may already have no budget.
+    for (const totalBudget of [700, 0]) {
+      const { response } = await request(`/api/trips/${createdTripId}/budget`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ totalBudget, currency: "BYN" }) });
+      const saved = await request(`/api/trips/${createdTripId}/budget`, { headers: bearer(sessions.ORGANIZER.accessToken) });
+      assert(response.status === 200 && saved.body?.total_budget === totalBudget, `budget ${totalBudget}: ${response.status}, saved ${saved.body?.total_budget}`);
+    }
   });
   await report.check("budget accepts totals above the former 5000 BYN cap", async () => {
     const { response } = await request(`/api/trips/${createdTripId}/budget`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ totalBudget: 5001, currency: "BYN" }) });
@@ -685,6 +691,9 @@ if (!hasCredentials) {
     const { response, body } = await request(`/api/trips/${createdTripId}/messages`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ text: `${runId} chat`, type: "user" }) });
     assert([200, 201].includes(response.status) && body?.id, `chat ${response.status}`);
     createdMessageId = body.id;
+    const seen = await request(`/api/trips/${createdTripId}/messages`, { headers: bearer(sessions.MEMBER.accessToken) });
+    const saved = seen.body?.items?.find((message) => message.id === createdMessageId);
+    assert(saved?.text === `${runId} chat`, `the member reads ${seen.response.status}/${JSON.stringify(saved ?? null)}`);
   });
   await report.check("message owner edit/reaction/delete", async () => {
     const edited = await request(`/api/trips/${createdTripId}/messages/${createdMessageId}`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ text: `${runId} edited` }) });

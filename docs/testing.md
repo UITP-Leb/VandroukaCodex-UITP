@@ -16,9 +16,10 @@ A server test that changes a database imports `./qaDatabase.js` first. It ends t
 | `npm run qa:api` | API of the running platform for organizer, member, outsider, guest and administrator | QA stack |
 | `npm run qa:e2e -- --project=chromium-1440` | Browser scenarios on desktop, tablet and phone sizes | QA stack, Playwright |
 | `npm run qa:bundle` | First-load JavaScript of every page against its limit | client build |
-| `npm run qa:smoke` | Sign-in, e-mail capture, reminders and WebSocket of the QA stack | QA stack |
+| `npm run qa:smoke` | Sign-in, letters, model and geocoder calls as the recorded services received them, reminders and WebSocket of the QA stack | QA stack |
 | `npm run qa:budget` | Per-person budget permissions | QA stack |
-| `npm run qa:alesya`, `npm run qa:providers` | Answers of the real model and real providers | provider keys |
+| `npm run qa:catalog` | Catalog filters, hidden places, ratings and photo rights | QA stack, `npm run qa:catalog:fixtures` |
+| `npm run qa:alesya`, `npm run qa:providers` | Answers of the real model and real providers. Without a key a check prints `SKIPPED` and the suite ends with code 2 | [keys of your own](local-qa-environment.md#real-providers) |
 
 The QA stack is described in [local-qa-environment.md](local-qa-environment.md). `npm run qa:static` runs the checks without a stack one after another and writes a report to `qa/artifacts`.
 
@@ -42,4 +43,4 @@ Sizes to look at by hand: 1440x900, 1024x768, 390x844, 360x800. Languages: Russi
 - P2 and P3 need an owner and a date.
 - Card payment is not available until the WebPay contract is in place.
 
-`npm run qa:release` runs the static checks, starts the QA stack from the builds, runs the database, smoke, API, budget and browser suites (all browsers) and stops the stack. Stop a running platform first. `npm run qa:alesya` and `npm run qa:providers` need provider keys, which the QA stack never has: run them on request. Suites that change data must never target production. `next build` and a running `next dev` share `client/.next`, so do not run them at the same time.
+`npm run qa:release` runs the static checks, starts the QA stack from the builds, runs the database, smoke, API, budget and browser suites (all browsers), Alesya and the providers, and stops the stack. Stop a running platform first. Without provider keys it names Alesya and the providers as skipped: they are not checked then. With keys these two get a stack of their own. Suites that change data must never target production. `next build` and a running `next dev` share `client/.next`, so do not run them at the same time.
