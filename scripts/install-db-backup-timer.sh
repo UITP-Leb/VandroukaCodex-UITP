@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SERVER_DIR="${SERVER_DIR:-/var/www/vandrouka/server}"
+# The link to the active release, so the timer always runs the current code.
+SERVER_DIR="${SERVER_DIR:-/var/www/vandrouka-current/server}"
 NPM_BIN="${NPM_BIN:-$(command -v npm || true)}"
 
 if [ "$(id -u)" -ne 0 ]; then

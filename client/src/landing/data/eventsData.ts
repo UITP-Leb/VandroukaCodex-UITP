@@ -101,16 +101,12 @@ export function curateCalendarEvents(source: AppEvent[], snapshot: AppEvent[] = 
     if (!cms) return historic;
     usedIds.add(cms.id);
     // Automatic CMS bootstrap imports the OLD 2024 document. It is an archive
-    // fallback, not an editorial override of the verified 179-event snapshot.
+    // fallback, not an editorial override of the verified 179-event snapshot:
+    // a field that the snapshot leaves empty was removed from it on purpose.
     // Deliberately verified/published CMS edits may supersede that snapshot.
     const legacyCmsSeed = cms.status === "archived" && cms.verificationStatus === "historical";
     if (legacyCmsSeed) {
-      return {
-        ...cms,
-        ...historic,
-        id: historic.id,
-        image: historic.image || cms.image,
-      };
+      return { ...historic, image: historic.image || cms.image };
     }
     return {
       ...historic,

@@ -7,6 +7,7 @@ import {
   catalogCleanName,
   catalogDisplayName,
 } from "@/lib/catalogLocations";
+import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import type { CatalogLocation } from "@/types/tripLocationsCatalog";
 import type { DepartureLocation, RouteStop, TransportSegment } from "@/onboarding/onboardingTypes";
 import styles from "./TransportDestinationsPanel.module.scss";
@@ -116,7 +117,7 @@ export function TransportDestinationsPanel({
                     <span className={styles.stopName}>{name}</span>
                     {place?.duration || stop.duration ? (
                       <span className={styles.stopMeta}>
-                        {place?.duration || stop.duration}
+                        {(place && catalogLocalizedMeta(place, "duration", locale)) || stop.duration}
                       </span>
                     ) : null}
                   </div>

@@ -21,6 +21,7 @@ function publicContent(locale: string | null | undefined): PublicContent | undef
 }
 
 export function localizeArticle(article: Article, locale?: string | null): Article {
+  if (article.fromCms) return article;
   return { ...article, ...publicContent(locale)?.articles[article.id] } as Article;
 }
 

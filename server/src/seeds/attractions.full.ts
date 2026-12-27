@@ -3,7 +3,7 @@ import { ATTRACTIONS_BATCH_15_COUNTRY_COMPLEXES } from "./attractionsBatch15Coun
 
 /**
  * Literal standalone snapshot of the complete canonical Vandrouka Belarus catalog.
- * 205 POI from the recovered Batch 01–14 research set plus Batch 15 country complexes.
+ * 204 POI from the recovered Batch 01–14 research set plus Batch 15 country complexes.
  */
 const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
   {
@@ -451,8 +451,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Дворцово-парковый ансамбль Радзивиллов в Несвиже, сформированный в XVI–XIX веках. Включён в Список всемирного наследия ЮНЕСКО и сочетает дворец, парк, оборонительные сооружения и музейные пространства.",
     "descriptionEn": "The Radziwill palace-and-park ensemble in Nesvizh, developed from the 16th to the 19th centuries. A UNESCO World Heritage Site combining a palace, park, defensive features and museum spaces.",
     "coordinates": [
-      53.2225,
-      26.6775
+      53.22278,
+      26.69139
     ],
     "category": "palace",
     "city": "Несвиж",
@@ -1545,8 +1545,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Усадебный дворец Поклевских-Козелл в Красном Береге, построенный в конце XIX века. Комплекс сочетает дворец, парк и музейную экспозицию.",
     "descriptionEn": "The manor palace of the Poklewski-Kozell family in Krasny Bereg, built in the late 19th century. The complex combines a palace, park and museum exhibition.",
     "coordinates": [
-      52.806944,
-      29.159167
+      52.9654,
+      29.7842
     ],
     "category": "palace",
     "city": "Красный Берег",
@@ -1686,8 +1686,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Каменный костёл в Камаи, известный сочетанием оборонительных и культовых черт. Он относится к ценным памятникам ранней каменной архитектуры региона.",
     "descriptionEn": "A stone church in Kamai known for combining defensive and religious architectural features. It is a valuable monument of early masonry architecture in the region.",
     "coordinates": [
-      55.032222,
-      26.651944
+      55.0602,
+      26.6052
     ],
     "category": "church",
     "city": "Камаи",
@@ -1827,8 +1827,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Оборонный храм начала XVI века в Мурованке. Кирпичная церковь с башнями и толстыми стенами — один из главных примеров белорусской готики.",
     "descriptionEn": "An early-16th-century fortified church in Muravanka. Its brick structure with towers and thick walls is a major example of Belarusian Gothic.",
     "coordinates": [
-      53.7325,
-      24.998611
+      53.6976,
+      25.0
     ],
     "category": "church",
     "city": "Мурованка",
@@ -2095,8 +2095,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Крупное озеро Браславской группы с островами и береговыми маршрутами. Подходит для водных прогулок и пейзажной фотографии.",
     "descriptionEn": "A large lake of the Braslav group with islands and shore routes, suitable for water trips and landscape photography.",
     "coordinates": [
-      55.6625,
-      27.034444
+      55.7,
+      27.016667
     ],
     "category": "nature",
     "city": "Браслав",
@@ -2169,11 +2169,11 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Озеро ледникового происхождения на севере Витебской области. Окрестности известны лесными и водными ландшафтами.",
     "descriptionEn": "A glacial lake in northern Vitebsk Region, known for forest and water landscapes.",
     "coordinates": [
-      55.823333,
-      28.008611
+      55.7,
+      26.7
     ],
     "category": "nature",
-    "city": "Верхнедвинск",
+    "city": "Браслав",
     "region": "Витебская область",
     "country": "Беларусь",
     "rating": 4.5,
@@ -2188,7 +2188,7 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "subcategory": "lake",
     "tags": [
       "Ричи",
-      "Верхнедвинск",
+      "Браслав",
       "озеро",
       "север Беларуси"
     ],
@@ -2244,8 +2244,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Крупное мелководное озеро в Житковичском районе, одно из заметных природных водоёмов Полесья. Место важно для водно-болотных ландшафтов региона.",
     "descriptionEn": "A large shallow lake in Zhitkovichi District, one of the notable water bodies of Polesia and an important wetland landscape.",
     "coordinates": [
-      52.110833,
-      28.391111
+      52.404722,
+      27.973611
     ],
     "category": "nature",
     "city": "Житковичи",
@@ -2277,7 +2277,7 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "id": "pripyatsky-national-park-visitor-centre-lyaskovichi",
     "name": "Визит-центр национального парка «Припятский»",
     "nameEn": "Pripyatsky National Park Visitor Centre",
-    "description": "Главная visitor-точка национального парка «Припятский» в Лясковичах. Отсюда удобно начинать маршруты по пойме Припяти, лесам и болотам Полесья.",
+    "description": "Главный визит-центр национального парка «Припятский» в Лясковичах. Отсюда удобно начинать маршруты по пойме Припяти, лесам и болотам Полесья.",
     "descriptionEn": "The main visitor point of Pripyatsky National Park in Lyaskovichi, a convenient starting point for routes through the Pripyat floodplain, forests and wetlands of Polesia.",
     "coordinates": [
       52.1147,
@@ -2313,7 +2313,7 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "id": "belovezhskaya-pushcha-visitor-centre-kamenyuki",
     "name": "Национальный парк «Беловежская пуща»",
     "nameEn": "Belovezhskaya Pushcha National Park",
-    "description": "Главная visitor-точка национального парка «Беловежская пуща». Здесь начинаются маршруты по старовозрастному лесу, вольерам и музейной инфраструктуре.",
+    "description": "Главный визит-центр национального парка «Беловежская пуща». Здесь начинаются маршруты по старовозрастному лесу, вольерам и музейной инфраструктуре.",
     "descriptionEn": "The main visitor point of Belovezhskaya Pushcha National Park, with routes through old-growth forest, animal enclosures and museum infrastructure.",
     "coordinates": [
       52.564167,
@@ -2349,7 +2349,7 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "id": "braslav-lakes-national-park-visitor-centre-braslav",
     "name": "Национальный парк «Браславские озёра»",
     "nameEn": "Braslav Lakes National Park",
-    "description": "Visitor-точка национального парка «Браславские озёра». Подходит как отправная точка для маршрутов по озёрам, обзорным площадкам и водным ландшафтам.",
+    "description": "Визит-центр национального парка «Браславские озёра». Подходит как отправная точка для маршрутов по озёрам, обзорным площадкам и водным ландшафтам.",
     "descriptionEn": "A visitor point of Braslav Lakes National Park, suitable as a start for routes to lakes, viewpoints and water landscapes.",
     "coordinates": [
       55.644444,
@@ -2532,8 +2532,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Смотровая точка в Браславском поозерье с видом на озёрный ландшафт. Популярна как короткая остановка на маршруте по национальному парку.",
     "descriptionEn": "A viewpoint in the Braslav lake district with wide views over the lake landscape, popular as a short stop in the national park.",
     "coordinates": [
-      55.659722,
-      27.012222
+      55.7199,
+      27.0558
     ],
     "category": "nature",
     "city": "Браслав",
@@ -2562,50 +2562,14 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "sourceIndex": 19
   },
   {
-    "id": "turau-meadow-birdwatching-station-gomel-region",
-    "name": "Туровская станция кольцевания птиц",
-    "nameEn": "Turau Bird Ringing Station",
-    "description": "Орнитологическая visitor-точка в Турове, связанная с наблюдением, учётом и кольцеванием птиц на пойменных лугах Припяти.",
-    "descriptionEn": "A birdwatching visitor point in Turov associated with observation, counting and ringing of birds on the Pripyat floodplain meadows.",
-    "coordinates": [
-      52.069722,
-      27.732778
-    ],
-    "category": "nature",
-    "city": "Туров",
-    "region": "Гомельская область",
-    "country": "Беларусь",
-    "rating": 4.7,
-    "estimatedTime": "1-3 часа",
-    "entryFee": null,
-    "image": "https://placehold.co/1600x1000/png?text=%D0%A2%D1%83%D1%80%D0%BE%D0%B2%D1%81%D0%BA%D0%B0%D1%8F%20%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D1%8F%20%D0%BA%D0%BE%D0%BB%D1%8C%D1%86%D0%B5%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F%20%D0%BF%D1%82%D0%B8%D1%86",
-    "imageSource": "Placeholder generated for portable catalog; replace during image QA",
-    "bestSeason": "Апрель-Июнь; август-октябрь",
-    "verified": true,
-    "appGroup": "nature",
-    "popularityTier": "regional",
-    "subcategory": "birdwatching",
-    "tags": [
-      "Туров",
-      "птицы",
-      "кольцевание",
-      "Припять"
-    ],
-    "ragCategory": "nature",
-    "reviewStatus": "needs-review",
-    "sourceRecovery": "reconstructed",
-    "sourceBatch": 3,
-    "sourceIndex": 20
-  },
-  {
     "id": "chigirinskoe-reservoir-mogilev-region",
     "name": "Чигиринское водохранилище",
     "nameEn": "Chigirinskoe Reservoir",
     "description": "Крупное водохранилище в Могилёвской области, используемое для отдыха у воды, рыбалки и коротких поездок по береговым ландшафтам.",
     "descriptionEn": "A large reservoir in Mogilev Region used for waterside recreation, fishing and short trips through the shoreline landscape.",
     "coordinates": [
-      53.6175,
-      29.564722
+      53.476667,
+      29.835833
     ],
     "category": "nature",
     "city": "Быхов",
@@ -2857,11 +2821,11 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "id": "milidovskaya-hill-milidovshchina-grodnenskaya-oblast",
     "name": "Милидовская гора",
     "nameEn": "Milidovskaya Hill",
-    "description": "Высшая точка Гродненской области, расположенная в лесном ландшафте Новогрудской возвышенности. Подходит для короткой природной остановки.",
-    "descriptionEn": "The highest point of Grodno Region, located in the forest landscape of the Navahrudak Upland. Suitable for a short nature stop.",
+    "description": "Моренный холм у деревни Милидовщина в Сморгонском районе — высшая точка Ошмянской возвышенности. Это геоморфологический памятник природы с открытым обзором сельского ландшафта.",
+    "descriptionEn": "A moraine hill near the village of Milidovshchina in Smarhon District, the highest point of the Oshmyany Upland. It is a geomorphological natural monument with open views over the rural landscape.",
     "coordinates": [
-      53.603889,
-      25.727222
+      54.330833,
+      26.375556
     ],
     "category": "nature",
     "city": "Милидовщина",
@@ -3009,8 +2973,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Крупный валун — локальный геологический памятник природы в Барановичском районе. Подходит как короткая нишевая остановка на автомобильном маршруте.",
     "descriptionEn": "A large boulder and local geological natural monument in Baranavichy District, suitable as a short niche stop on a road trip.",
     "coordinates": [
-      53.084722,
-      25.946944
+      53.373611,
+      26.111667
     ],
     "category": "nature",
     "city": "Карчёво",
@@ -3119,8 +3083,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "description": "Дендрологический сад рядом с Глубоким, у деревни Ореховно. Это ботанический памятник природы с коллекцией древесных и кустарниковых растений из разных регионов мира.",
     "descriptionEn": "A dendrological garden near Hlybokaye by Orekhovno. It is a botanical natural monument with a collection of trees and shrubs from different parts of the world.",
     "coordinates": [
-      55.157222,
-      27.989444
+      55.148611,
+      27.735833
     ],
     "category": "nature",
     "city": "Ореховно",
@@ -3152,8 +3116,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "id": "chernoe-lake-ivacevichi-brest-region",
     "name": "Озеро Чёрное",
     "nameEn": "Lake Chyornoye",
-    "description": "Лесное озеро в Брестской области, подходящее для сезонной прогулки и тихого отдыха на природе. В каталоге отмечено как региональная природная точка.",
-    "descriptionEn": "A forest lake in Brest Region suitable for a seasonal walk and quiet outdoor recreation. Listed as a regional nature point.",
+    "description": "Лесное озеро в Брестской области, подходящее для сезонной прогулки и тихого отдыха на природе.",
+    "descriptionEn": "A forest lake in Brest Region suitable for a seasonal walk and quiet outdoor recreation.",
     "coordinates": [
       52.777778,
       25.234722
@@ -6876,8 +6840,8 @@ const BASE_BELARUS_ATTRACTIONS: Attraction[] = [
     "id": "trostenets-memorial-complex-minsk",
     "name": "Мемориальный комплекс «Тростенец»",
     "nameEn": "Trostents Memorial Complex",
-    "description": "Мемориальный комплекс, посвящённый жертвам нацистской оккупации на территории бывшего лагеря смерти «Тростенец». Координата ведёт к основной мемориальной зоне.",
-    "descriptionEn": "A memorial complex in Minsk dedicated to victims of Nazi occupation at the site of the former Trostenets extermination camp. The coordinates point to the main memorial area.",
+    "description": "Мемориальный комплекс, посвящённый жертвам нацистской оккупации на территории бывшего лагеря смерти «Тростенец».",
+    "descriptionEn": "A memorial complex in Minsk dedicated to victims of Nazi occupation at the site of the former Trostenets extermination camp.",
     "coordinates": [
       53.838333,
       27.705492
