@@ -234,6 +234,7 @@
     "groupPaymentPending": "Арганізатар выбраў аплату ўсёй групы. Доступ адкрыецца пасля пацвярджэння аплаты арганізатарам.",
     "goToBilling": "Перайсці да аплаты",
     "accessCheckFailed": "Не ўдалося праверыць доступ да чата.",
+    "alesyaCheckFailed": "Не ўдалося праверыць доступ да Алесі.",
     "tiers": {
       "free": "Бясплатна",
       "paid": "Платна",
@@ -1196,6 +1197,9 @@
     "composePlaceholder": "Напісаць паведамленне...",
     "emoji": "Эмодзі",
     "send": "Адправіць",
+    "alesyaNotSaved": "Адказ Алесі не захаваны для групы",
+    "alesyaNotSavedHint": "Адказ Алесі не захаваны для групы. Праверце злучэнне і паўтарыце запыт.",
+    "alesyaLimit": "Занадта шмат пытанняў запар. Паўтарыце праз хвіліну.",
     "alesyaSources": "Крыніцы",
     "startDiscussion": "Пачніце абмеркаванне паездкі",
     "startDiscussionSub": "Узгадніце час, бюджэт, браніраванні і ідэі маршруту ў адным месцы.",
@@ -1446,9 +1450,9 @@
     "openBooking": "Перайсці да браніравання",
     "aiGuideHint": "Напішыце @AI Гід — размеркуе месцы з улікам пераваг",
     "aiQuickActions": [
-      "Optimize route",
-      "Consider diets",
-      "Split budget"
+      "Аптымізаваць маршрут",
+      "Улічыць харчаванне",
+      "Падзяліць бюджэт"
     ],
     "alisaHelp": "Дапамажы спланаваць паездку",
     "viewOnMap": "На мапе",
@@ -1526,9 +1530,9 @@
       "alesyaTyping": "Алеся друкуе…",
       "alesyaHint": "Тэгайце @Алеся ў чаце",
       "quickActions": [
-        "Optimize route",
-        "Consider diets",
-        "Split budget"
+        "Аптымізаваць маршрут",
+        "Улічыць харчаванне",
+        "Падзяліць бюджэт"
       ],
       "mockAction": "{{label}} — хутка",
       "actionSaved": "{{label}}",
@@ -1584,28 +1588,28 @@
         },
         "alesyaItems": [
           {
-            "label": "Optimize route",
-            "prompt": "optimize the route for fewer transfers"
+            "label": "Аптымізаваць маршрут",
+            "prompt": "аптымізуй маршрут, каб было менш пераездаў"
           },
           {
-            "label": "Find hotels",
-            "prompt": "suggest 4–5 star hotels in the city center"
+            "label": "Знайсці гатэлі",
+            "prompt": "падбяры гатэлі па маршруце з улікам бюджэту"
           },
           {
-            "label": "Pick restaurants",
-            "prompt": "restaurants with Belarusian cuisine"
+            "label": "Падабраць ежу",
+            "prompt": "падбяры рэстараны і кафэ па маршруце з улікам харчавання"
           },
           {
-            "label": "Compare transport",
-            "prompt": "how to get to the castles"
+            "label": "Параўнаць транспарт",
+            "prompt": "як дабрацца паміж пунктамі маршруту"
           },
           {
-            "label": "Split budget",
-            "prompt": "split the budget for our group"
+            "label": "Падзяліць бюджэт",
+            "prompt": "падзялі бюджэт для нашай групы"
           },
           {
-            "label": "Trip summary",
-            "prompt": "give me a short trip summary"
+            "label": "Зводка паездкі",
+            "prompt": "дай кароткую зводку паездкі"
           }
         ]
       },

@@ -5,7 +5,12 @@ export type WebSnippet = {
   source: "wikipedia" | "wikivoyage" | "duckduckgo";
 };
 
-async function searchWikipediaLang(lang: "ru" | "be", query: string): Promise<WebSnippet[]> {
+/** The limit of one step, shortened by the limit of the whole search when the caller has one. */
+export function stepSignal(ms: number, whole?: AbortSignal): AbortSignal {
+  return whole ? AbortSignal.any([whole, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+}
+
+async function searchWikipediaLang(lang: "ru" | "be", query: string, signal?: AbortSignal): Promise<WebSnippet[]> {
   const searchParams = new URLSearchParams({
     action: "query",
     list: "search",
@@ -16,7 +21,7 @@ async function searchWikipediaLang(lang: "ru" | "be", query: string): Promise<We
   });
 
   const searchRes = await fetch(`https://${lang}.wikipedia.org/w/api.php?${searchParams}`, {
-    signal: AbortSignal.timeout(8000),
+    signal: stepSignal(8000, signal),
   });
   if (!searchRes.ok) return [];
 
@@ -30,7 +35,7 @@ async function searchWikipediaLang(lang: "ru" | "be", query: string): Promise<We
     try {
       const summaryRes = await fetch(
         `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
-        { signal: AbortSignal.timeout(8000) }
+        { signal: stepSignal(8000, signal) }
       );
       if (!summaryRes.ok) continue;
       const summary = (await summaryRes.json()) as {
@@ -53,7 +58,7 @@ async function searchWikipediaLang(lang: "ru" | "be", query: string): Promise<We
   return snippets;
 }
 
-async function searchWikivoyage(query: string): Promise<WebSnippet[]> {
+async function searchWikivoyage(query: string, signal?: AbortSignal): Promise<WebSnippet[]> {
   const searchParams = new URLSearchParams({
     action: "query",
     list: "search",
@@ -64,7 +69,7 @@ async function searchWikivoyage(query: string): Promise<WebSnippet[]> {
   });
 
   const searchRes = await fetch(`https://ru.wikivoyage.org/w/api.php?${searchParams}`, {
-    signal: AbortSignal.timeout(8000),
+    signal: stepSignal(8000, signal),
   });
   if (!searchRes.ok) return [];
 
@@ -78,7 +83,7 @@ async function searchWikivoyage(query: string): Promise<WebSnippet[]> {
     try {
       const summaryRes = await fetch(
         `https://ru.wikivoyage.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
-        { signal: AbortSignal.timeout(8000) }
+        { signal: stepSignal(8000, signal) }
       );
       if (!summaryRes.ok) continue;
       const summary = (await summaryRes.json()) as {
@@ -101,7 +106,7 @@ async function searchWikivoyage(query: string): Promise<WebSnippet[]> {
   return snippets;
 }
 
-async function searchDuckDuckGoInstant(query: string): Promise<WebSnippet[]> {
+async function searchDuckDuckGoInstant(query: string, signal?: AbortSignal): Promise<WebSnippet[]> {
   const params = new URLSearchParams({
     q: query,
     format: "json",
@@ -110,7 +115,7 @@ async function searchDuckDuckGoInstant(query: string): Promise<WebSnippet[]> {
   });
 
   const res = await fetch(`https://api.duckduckgo.com/?${params}`, {
-    signal: AbortSignal.timeout(8000),
+    signal: stepSignal(8000, signal),
   });
   if (!res.ok) return [];
 
@@ -158,11 +163,11 @@ async function searchDuckDuckGoInstant(query: string): Promise<WebSnippet[]> {
   return snippets;
 }
 
-async function searchDuckDuckGoHtml(query: string): Promise<WebSnippet[]> {
+async function searchDuckDuckGoHtml(query: string, signal?: AbortSignal): Promise<WebSnippet[]> {
   try {
     const params = new URLSearchParams({ q: query, kl: "ru-ru" });
     const res = await fetch(`https://html.duckduckgo.com/html/?${params}`, {
-      signal: AbortSignal.timeout(10000),
+      signal: stepSignal(10000, signal),
       headers: {
         "User-Agent": "VandroukaRAG/1.0 (+https://vandrouka.by)",
         Accept: "text/html",
@@ -249,8 +254,8 @@ function shouldTransportSearch(query: string): boolean {
   return /(поезд|автобус|электричк|маршрутк|рейс|расписан|билет\s+(на|до)|как\s+доехать|как\s+добраться|расписание)/i.test(query);
 }
 
-/** Mini web search when local knowledge base is insufficient. */
-export async function miniWebSearch(query: string): Promise<WebSnippet[]> {
+/** Mini web search when local knowledge base is insufficient. With a signal it returns what was found by then. */
+export async function miniWebSearch(query: string, signal?: AbortSignal): Promise<WebSnippet[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
@@ -258,16 +263,16 @@ export async function miniWebSearch(query: string): Promise<WebSnippet[]> {
 
   // Parallel: all sources
   const [wikiRu, wikiBe, wikivoyage, ddgInstant] = await Promise.all([
-    searchWikipediaLang("ru", enriched).catch(() => [] as WebSnippet[]),
-    searchWikipediaLang("be", enriched).catch(() => [] as WebSnippet[]),
-    searchWikivoyage(enriched).catch(() => [] as WebSnippet[]),
-    searchDuckDuckGoInstant(enriched).catch(() => [] as WebSnippet[]),
+    searchWikipediaLang("ru", enriched, signal).catch(() => [] as WebSnippet[]),
+    searchWikipediaLang("be", enriched, signal).catch(() => [] as WebSnippet[]),
+    searchWikivoyage(enriched, signal).catch(() => [] as WebSnippet[]),
+    searchDuckDuckGoInstant(enriched, signal).catch(() => [] as WebSnippet[]),
   ]);
 
   let merged = mergeSnippets([...wikiRu, ...wikiBe, ...wikivoyage, ...ddgInstant], 6);
 
   if (merged.length < 2) {
-    const ddgHtml = await searchDuckDuckGoHtml(enriched).catch(() => [] as WebSnippet[]);
+    const ddgHtml = await searchDuckDuckGoHtml(enriched, signal).catch(() => [] as WebSnippet[]);
     merged = mergeSnippets([...merged, ...ddgHtml], 6);
   }
 

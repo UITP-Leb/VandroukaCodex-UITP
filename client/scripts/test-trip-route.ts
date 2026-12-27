@@ -131,7 +131,7 @@ async function main() {
       id, category, name, description, coordinates: [53.9, lng], rating: null, price: null, duration: null, image: "",
     });
     const catalog = [
-      place("cathedral", "culture", "Кафедральный собор", "Концерт фортепиано, рядом парковка и лестница", 27.52),
+      { ...place("cathedral", "culture", "Кафедральный собор", "Концерт фортепиано, рядом парковка и лестница", 27.52), nameZh: "明斯克主教座堂" },
       place("cafe", "culture", "Кафе у ратуши", "Домашняя еда", 27.56),
       place("fort", "culture", "Пятый форт", "Фортификация", 27.6),
       place("cycling", "culture", "Августовский канал", "Велосипедный маршрут", 27.64),
@@ -144,6 +144,7 @@ async function main() {
     assert.deepEqual(await suggested("active"), ["cycling"]);
     assert.deepEqual(await suggested("gastro", "хочу кафе"), ["cafe"]);
     assert.deepEqual(await suggested("gastro", "кафедральный"), ["cathedral"]);
+    assert.deepEqual(await suggested("gastro", "主教座堂"), ["cathedral"]);
   });
 
   await test("an event is saved with its own text only", () => {

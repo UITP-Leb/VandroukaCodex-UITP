@@ -234,6 +234,7 @@
     "groupPaymentPending": "组织者选择为整个团队付款。组织者付款确认后将开放访问。",
     "goToBilling": "前往支付",
     "accessCheckFailed": "无法确认您的聊天权限。",
+    "alesyaCheckFailed": "无法确认您对 Alesya 的使用权限。",
     "tiers": {
       "free": "免费",
       "paid": "付费",
@@ -1196,6 +1197,9 @@
     "composePlaceholder": "写消息...",
     "emoji": "表情",
     "send": "发送",
+    "alesyaNotSaved": "Alesya 的回复未能保存到群组",
+    "alesyaNotSavedHint": "Alesya 的回复未能保存到群组。请检查网络连接后重试。",
+    "alesyaLimit": "提问过于频繁，请一分钟后再试。",
     "alesyaSources": "来源",
     "startDiscussion": "开始旅行讨论",
     "startDiscussionSub": "在一个地方协调时间、预算、预订和路线想法。",
@@ -1446,9 +1450,9 @@
     "openBooking": "前往预订",
     "aiGuideHint": "输入 @AI Guide — 将根据偏好分配景点",
     "aiQuickActions": [
-      "Optimize route",
-      "Consider diets",
-      "Split budget"
+      "优化路线",
+      "考虑饮食需求",
+      "分摊预算"
     ],
     "alisaHelp": "帮助计划旅行",
     "viewOnMap": "在地图上",
@@ -1526,9 +1530,9 @@
       "alesyaTyping": "Alesya 正在输入…",
       "alesyaHint": "在聊天中 @Alesya",
       "quickActions": [
-        "Optimize route",
-        "Consider diets",
-        "Split budget"
+        "优化路线",
+        "考虑饮食需求",
+        "分摊预算"
       ],
       "mockAction": "{{label}} — 即将推出",
       "actionSaved": "{{label}}",
@@ -1584,28 +1588,28 @@
         },
         "alesyaItems": [
           {
-            "label": "Optimize route",
-            "prompt": "optimize the route for fewer transfers"
+            "label": "优化路线",
+            "prompt": "优化路线，减少换乘"
           },
           {
-            "label": "Find hotels",
-            "prompt": "suggest 4–5 star hotels in the city center"
+            "label": "查找酒店",
+            "prompt": "按预算推荐路线沿途的酒店"
           },
           {
-            "label": "Pick restaurants",
-            "prompt": "restaurants with Belarusian cuisine"
+            "label": "挑选餐厅",
+            "prompt": "按饮食需求推荐路线沿途的餐厅和咖啡馆"
           },
           {
-            "label": "Compare transport",
-            "prompt": "how to get to the castles"
+            "label": "比较交通",
+            "prompt": "路线各站之间怎么走"
           },
           {
-            "label": "Split budget",
-            "prompt": "split the budget for our group"
+            "label": "分摊预算",
+            "prompt": "为我们的群组分摊预算"
           },
           {
-            "label": "Trip summary",
-            "prompt": "give me a short trip summary"
+            "label": "行程摘要",
+            "prompt": "给我一份简短的行程摘要"
           }
         ]
       },
