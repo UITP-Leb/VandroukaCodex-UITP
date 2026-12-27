@@ -19,10 +19,18 @@ function loadEnvFile(path: string) {
 
 loadEnvFile(".env.local");
 
+if (!process.env.YANDEX_RASP_API_KEY?.trim()) {
+  console.log("SKIPPED: YANDEX_RASP_API_KEY is not set, nothing was checked");
+  process.exit(2);
+}
+
+// A date in the past has no schedules, and a broken search would look like a correct answer.
+const date = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+
 const route = await getYandexTransportRoute({
   from: "Minsk",
   to: "Brest",
-  date: "2026-07-20",
+  date,
   transportTypes: "train,bus,suburban",
   lang: "ru_RU",
 });
