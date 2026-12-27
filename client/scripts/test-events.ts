@@ -10,6 +10,7 @@ import {
   type AppEvent,
 } from "../src/landing/data/eventsData";
 import { researchedEvents } from "../src/landing/data/researchedEvents";
+import eventsDocument from "../src/landing/data/eventsDocument2024.json";
 import { eventHasRouteCoordinates } from "../src/lib/calendarEventRoute";
 import { alesyaEventsFromRows, publicEventsFromRows } from "../src/lib/cmsEventRows";
 import {
@@ -110,6 +111,18 @@ test("an edited CMS record replaces its source record, an old import does not", 
   const original = allEvents.find((event) => event.sourceIndex === 150)!;
   assert.equal(kept.description, original.description);
   assert.equal(kept.image, original.image);
+});
+
+test("the imported 2024 document adds nothing to the calendar", () => {
+  const imported: AppEvent[] = (eventsDocument.events as unknown as AppEvent[]).map((event) => ({ ...event, status: "archived", verificationStatus: "historical" }));
+  assert.equal(imported.length, 179);
+  const merged = curateCalendarEvents(imported);
+  assert.equal(merged.length, 179);
+  for (const event of merged) {
+    const source = allEvents.find((record) => record.id === event.id)!;
+    assert.deepEqual({ ...event, image: "" }, { ...source, image: "" }, event.id);
+    if (event.eventEndDate) assert.ok(event.eventDate && event.eventEndDate >= event.eventDate, `${event.id} ends before it starts`);
+  }
 });
 
 const row = (slug: string, status: string, verification: string, extra: Record<string, unknown> = {}) => ({
