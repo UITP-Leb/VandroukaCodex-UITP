@@ -173,6 +173,32 @@ test("another person's session in the browser does not answer for an unconfirmed
   }
 });
 
+test("a deleted account leaves the browser: its data and its name in the list of accounts", async ({ page, request }) => {
+  const email = newAddress();
+  try {
+    await request.post(`${apiBase}/api/auth/register`, { data: { email, password: PASSWORD, name: "QA Leaving" } });
+    await sql("UPDATE users SET is_verified = true, profile_complete = true WHERE email = $1", [email]);
+    await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
+    await dismissCookieConsent(page);
+    await signIn(page, email, PASSWORD);
+    await expect(page).toHaveURL(/\/ru\/dashboard\/trips$/, { timeout: 20_000 });
+    await page.goto("/ru/dashboard/profile/danger", { waitUntil: "domcontentloaded" });
+    await page.getByPlaceholder("УДАЛИТЬ").fill("УДАЛИТЬ");
+    const refused = [];
+    page.on("response", (response) => {
+      if (response.status() >= 400 && response.url().includes("/remote-api/")) refused.push(response.url());
+    });
+    await page.getByRole("button", { name: "Удалить аккаунт" }).click();
+    await expect(page).toHaveURL(/\/ru$/, { timeout: 20_000 });
+    expect(await sql("SELECT id FROM users WHERE email = $1", [email])).toEqual([]);
+    expect(refused).toEqual([]);
+    const kept = await page.evaluate((address) => Object.keys(localStorage).filter((key) => localStorage.getItem(key).includes(address)), email);
+    expect(kept).toEqual([]);
+  } finally {
+    await removeAccount(email);
+  }
+});
+
 test("a swipe over the sign-in form scrolls to the end of the page", async ({ browser }) => {
   for (const viewport of [{ width: 360, height: 640 }, { width: 844, height: 390 }]) {
     const context = await browser.newContext({ viewport, locale: "ru-RU", hasTouch: true, isMobile: true, baseURL: test.info().project.use.baseURL });
