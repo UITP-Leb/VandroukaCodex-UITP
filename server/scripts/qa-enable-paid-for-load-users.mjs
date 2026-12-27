@@ -59,19 +59,24 @@ const client = await pool.connect();
 
 try {
   const result = await client.query(
-    `UPDATE users
-     SET qa_paid_override = true, updated_at = now()
-     WHERE id::text = ANY($1::text[])
-       AND email LIKE '%@loadtest.invalid'
-     RETURNING id::text`,
+    `WITH load_users AS (
+       SELECT id FROM users WHERE id::text = ANY($1::text[]) AND email LIKE '%@loadtest.invalid'
+     ), granted AS (
+       INSERT INTO billing_subscriptions (id, subject_kind, user_id, tier, status, current_period_start, current_period_end)
+       SELECT 'qa-load-' || id::text, 'user', id, 'PAID', 'active', now(), now() + interval '30 days' FROM load_users
+       ON CONFLICT (id) DO UPDATE
+         SET status = 'active', current_period_start = EXCLUDED.current_period_start,
+             current_period_end = EXCLUDED.current_period_end, updated_at = now()
+     )
+     SELECT id FROM load_users`,
     [ids]
   );
 
   if ((result.rowCount ?? 0) !== ids.length) {
-    throw new Error(`[qa-load] safety mismatch: expected ${ids.length} QA users, updated ${result.rowCount ?? 0}`);
+    throw new Error(`[qa-load] safety mismatch: expected ${ids.length} QA users, found ${result.rowCount ?? 0}`);
   }
 
-  console.log(`[qa-load] paid override enabled for ${result.rowCount} QA users`);
+  console.log(`[qa-load] paid subscription granted to ${result.rowCount} QA users`);
   console.log(`[qa-load] env=${envPath}`);
   console.log("[qa-load] No token refresh is required: billing access is read from DB per request.");
 } finally {

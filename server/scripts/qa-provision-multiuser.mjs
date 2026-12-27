@@ -137,8 +137,8 @@ try {
         `INSERT INTO users (
            id, email, password_hash, name, avatar, is_verified,
            profile_json, notifications_json, privacy_json, billing_json, security_json,
-           profile_complete, onboarding_step, qa_paid_override, created_at, updated_at
-         ) VALUES ($1,$2,$3,$4,$5,true,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,false,0,true,now(),now())`,
+           profile_complete, onboarding_step, created_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,true,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,false,0,now(),now())`,
         [
           userId,
           email,
@@ -151,6 +151,12 @@ try {
           JSON.stringify(defaults.billing_json),
           JSON.stringify(defaults.security_json),
         ]
+      );
+      // Chat, polls and tasks of the load scenario belong to the paid plan.
+      await client.query(
+        `INSERT INTO billing_subscriptions (id, subject_kind, user_id, tier, status, current_period_start, current_period_end)
+         VALUES ('qa-load-' || $1::text, 'user', $1, 'PAID', 'active', now(), now() + interval '30 days')`,
+        [userId]
       );
 
       groupMembers.push({ userId, email, name, memberIndex, ordinal });

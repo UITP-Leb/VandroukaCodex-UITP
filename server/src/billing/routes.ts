@@ -12,6 +12,7 @@ import {
   grantLocalPaidSubscription,
   grantTesterSubscription,
   localPaidShortcutAvailable,
+  qaPlanSwitchAvailable,
   resolveMockPayment,
   revokeTesterSubscription,
   setQaPaidOverride,
@@ -57,6 +58,7 @@ billingRouter.get("/plans", (_req, res) => {
       webpayAdapterEnabled: webpayAdapterEnabled(),
       annualEnabled: annualBillingEnabled(),
       localPaidShortcutAvailable: localPaidShortcutAvailable(),
+      qaPlanSwitchAvailable: qaPlanSwitchAvailable(),
     },
     items: listBillingPlans().map((plan) => ({
       ...plan,
