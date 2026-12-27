@@ -291,6 +291,7 @@
 }
 
 .routeStatusRetry {
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--c-brand);
@@ -306,14 +307,14 @@
 
 .legend {
   position: absolute;
-  // Beside the zoom buttons.
+  // Beside the zoom buttons, and short of a button that the page puts into the other corner.
   left: 54px;
   top: 16px;
   z-index: 500;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  max-width: min(420px, calc(100% - 70px));
+  max-width: min(420px, calc(100% - 70px - var(--map-corner-space, 0px)));
   padding: 8px 10px;
   border: 1px solid var(--c-map-control-border);
   border-radius: 8px;
