@@ -108,6 +108,13 @@ assert.deepEqual(chatOf(trip()), expected);
 await store().fetchGroupMessages("trip");
 assert.deepEqual(chatOf(trip()), expected);
 
+// Edits and deletions in the older pages that are on the screen were missed as well.
+answers["GET /trips/trip/messages older"] = { items: [{ ...row(1), text: "edited" }], next_cursor: "before-1" };
+await store().fetchGroupMessages("trip");
+assert.equal(trip().groupMessages[0].text, "edited");
+assert.equal(trip().groupMessages[1].deleted, true);
+assert.deepEqual(chatOf(trip()), expected);
+
 // Of two overlapping requests the later one counts, whichever is answered first.
 {
   const answer = globalThis.fetch;
@@ -128,6 +135,34 @@ assert.deepEqual(chatOf(trip()), expected);
   await first;
   assert.equal(trip().groupMessages.find((item) => item.id === idOf(3))?.text, "edited");
   assert.equal(trip().groupMessages.find((item) => item.id === idOf(4))?.deleted, true);
+}
+
+// What changes while the history is on its way is newer than the answer.
+{
+  answers["GET /trips/trip/messages"] = { items: [row(3), row(4)], next_cursor: "before-3" };
+  await store().fetchGroupMessages("trip");
+  const answer = globalThis.fetch;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await answer(input, init);
+    if (String(input).includes("/messages?")) await held;
+    return response;
+  }) as typeof fetch;
+  const loading = store().fetchGroupMessages("trip");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  store().updateGroupMessage("trip", idOf(3), { reactions: [{ emoji: "👍", userIds: ["me"] }] });
+  store().removeGroupMessage("trip", idOf(4));
+  release();
+  await loading;
+  globalThis.fetch = answer;
+  const shown = (n: number) => trip().groupMessages.find((item) => item.id === idOf(n));
+  assert.equal(shown(3)?.reactions?.length, 1);
+  assert.equal(shown(4)?.deleted, true);
+  // The next answer was read after the changes and counts again.
+  await store().fetchGroupMessages("trip");
+  assert.equal(shown(3)?.reactions?.length, 0);
+  assert.equal(shown(4)?.deleted, undefined);
 }
 
 // The answer to the author's request and the live event bring the same message.

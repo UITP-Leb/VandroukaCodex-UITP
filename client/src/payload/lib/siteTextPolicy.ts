@@ -98,3 +98,12 @@ export function isCmsEditableSiteTextKey(key: string) {
 export function hiddenSiteTextKeysForAccess(): string[] {
   return [...INTERNAL_SITE_TEXT_KEYS];
 }
+
+/**
+ * A row without an editor is still a copy of the bundled text of some release. It
+ * follows the bundled text; the row of an editor is never replaced.
+ */
+export function isOutdatedBundledCopy(row: Record<string, unknown>, bundled: Record<string, string>): boolean {
+  if (row.updated_by) return false;
+  return Object.entries(bundled).some(([field, text]) => String(row[field] ?? "") !== text);
+}

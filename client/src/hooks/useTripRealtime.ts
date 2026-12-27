@@ -122,6 +122,8 @@ export function useTripRealtime(tripId: string): void {
       opened.onclose = (event) => {
         if (socket !== opened) return;
         socket = null;
+        // Refused: the trip may have ended for this person while the connection was down.
+        if (wasRefused) void leaveEndedTrip(tripId);
         // Closed on purpose, or this person may not listen here: trying again changes nothing.
         if (event.code !== 1000 && event.code !== 4001 && event.code !== 4003) scheduleReconnect();
       };

@@ -1,8 +1,10 @@
 /** Several members change one trip at the same time: what the browser sends and what it keeps. */
 import assert from "node:assert/strict";
+import { QueryClient } from "@tanstack/react-query";
 import { ApiError, initTokens } from "../src/lib/apiClient";
 import { saveOwnChoice } from "../src/lib/ownPlaceChoice";
 import { requireStop, saveRouteEdit, type SavedRoute } from "../src/lib/routeEdits";
+import { prefetchTripWorkspaceSections, tripQueryKeys } from "../src/lib/tripQueryKeys";
 import {
   RECONNECTED,
   changesTripCard,
@@ -89,6 +91,18 @@ answer = () => ({
 });
 await assert.rejects(saveRouteEdit("trip", onServer, (route) => route), ApiError);
 assert.equal(sent.length, 3);
+
+// The first answer about the whole trip may arrive after a change: it does not take the change back.
+const cache = new QueryClient();
+const shownRoute = () => cache.getQueryData<SavedRoute>(tripQueryKeys.route("trip"))?.revision;
+answer = () => ({ body: { route: { stops: [], legs: [], revision: "first" } } });
+await prefetchTripWorkspaceSections(cache, "trip");
+assert.equal(shownRoute(), "first");
+const slowAnswer = prefetchTripWorkspaceSections(cache, "trip");
+cache.setQueryData(tripQueryKeys.route("trip"), { stops: [], legs: [], revision: "changed" });
+await slowAnswer;
+assert.equal(shownRoute(), "changed");
+cache.clear();
 
 // ── A place that several members choose ──
 const trip = { members: [{ id: "anna", membershipId: "m-anna" }, { id: "boris", membershipId: "m-boris" }] } as Trip;

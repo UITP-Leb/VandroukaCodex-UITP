@@ -1,6 +1,7 @@
 import { query } from "../db.js";
 import { normalizeCatalogCategory } from "../catalog/contracts.js";
 import { TOP_BELARUS_ATTRACTIONS, type Attraction } from "./attractions.js";
+import { ATTRACTION_TRANSLATIONS } from "./attractionTranslations.js";
 
 const LEGACY_DEMO_IDS = [
   "mir-castle",
@@ -44,21 +45,14 @@ function buildDescription(attraction: Attraction): string {
     .replace(/\s*Verified Belarus place from PLACES_400_VERIFIED\.md\.?\s*/gi, "")
     .trim();
 
-  const details = [
-    base || `${attraction.name}, ${attraction.city}, ${attraction.region}.`,
-    attraction.city ? `Город: ${attraction.city}.` : "",
-    attraction.region ? `Область: ${attraction.region}.` : "",
-    attraction.bestSeason ? `Лучший сезон: ${attraction.bestSeason}.` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  return details.slice(0, 2000);
+  return (base || `${attraction.name}, ${attraction.city}, ${attraction.region}.`).slice(0, 2000);
 }
 
-function estimatedDurationMinutes(value: string): number | null {
-  const normalized = value.toLowerCase().replace(",", ".");
-  const range = normalized.match(/(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(час|мин)/);
+export function estimatedDurationMinutes(value: string): number | null {
+  const normalized = value.toLowerCase()
+    .replaceAll(",", ".")
+    .replace(/полдня\s*[-–]\s*день/, "0.5-1 день");
+  const range = normalized.match(/(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(час|мин|день|дня)/);
   const single = normalized.match(/(\d+(?:\.\d+)?)\s*(час|мин|день|дня)/);
   const match = range ?? single;
   if (!match) return null;
@@ -79,6 +73,7 @@ function verifiedTimestamp(value: string | undefined): string | null {
 function toRow(attraction: Attraction) {
   const [lat, lng] = attraction.coordinates;
   const verifiedAt = verifiedTimestamp(attraction.lastVerifiedAt);
+  const translation = ATTRACTION_TRANSLATIONS[attraction.id];
   return {
     id: attraction.id,
     nameKey: catalogNameKey(attraction.id),
@@ -100,13 +95,13 @@ function toRow(attraction: Attraction) {
     bestSeason: attraction.bestSeason ?? null,
     nameRu: attraction.name,
     nameEn: attraction.nameEn,
-    nameBe: attraction.name,
-    nameZh: attraction.name,
+    nameBe: translation?.nameBe ?? attraction.name,
+    nameZh: translation?.nameZh ?? attraction.name,
     descriptionRu: buildDescription(attraction),
     descriptionEn: attraction.descriptionEn,
-    descriptionBe: buildDescription(attraction),
-    descriptionZh: buildDescription(attraction),
-    localeFallbacks: ["be", "zh"],
+    descriptionBe: translation?.descriptionBe ?? buildDescription(attraction),
+    descriptionZh: translation?.descriptionZh ?? buildDescription(attraction),
+    localeFallbacks: translation ? [] : ["be", "zh"],
     sourceReference: `canonical-seed:batch-${attraction.sourceBatch ?? "unknown"}:index-${attraction.sourceIndex ?? attraction.id}`,
     sourceVerifiedAt: verifiedAt,
     lastVerifiedAt: verifiedAt,
@@ -119,12 +114,18 @@ function toRow(attraction: Attraction) {
   };
 }
 
+/**
+ * Adds the bundled places that the database does not have. A stored place belongs
+ * to the catalog editors, so a changed text, price or point of a bundled place is
+ * released as a migration. Only rows older than migration 035 are filled once:
+ * they have no source reference yet.
+ */
 export async function seedLocationCatalog(): Promise<void> {
   const rows = TOP_BELARUS_ATTRACTIONS.map(toRow);
-  let upserted = 0;
+  let added = 0;
 
   for (const row of rows) {
-    await query(
+    const stored = await query<{ id: string }>(
       `INSERT INTO location_catalog (
          id, name_key, name, description_key, description, category, rating,
          price, duration, image, lat, lng, is_active,
@@ -153,10 +154,7 @@ export async function seedLocationCatalog(): Promise<void> {
          image = EXCLUDED.image,
          lat = EXCLUDED.lat,
          lng = EXCLUDED.lng,
-         is_active = CASE
-           WHEN location_catalog.moderated_at IS NOT NULL THEN location_catalog.is_active
-           ELSE true
-         END,
+         is_active = true,
          city = EXCLUDED.city,
          region = EXCLUDED.region,
          source_category = EXCLUDED.source_category,
@@ -167,10 +165,7 @@ export async function seedLocationCatalog(): Promise<void> {
          name_en = EXCLUDED.name_en,
          name_be = EXCLUDED.name_be,
          name_zh = EXCLUDED.name_zh,
-         content_status = CASE
-           WHEN location_catalog.moderated_at IS NOT NULL THEN location_catalog.content_status
-           ELSE 'published'
-         END,
+         content_status = 'published',
          source_reference = EXCLUDED.source_reference,
          source_verified_at = EXCLUDED.source_verified_at,
          last_verified_at = EXCLUDED.last_verified_at,
@@ -191,36 +186,13 @@ export async function seedLocationCatalog(): Promise<void> {
            WHEN location_catalog.photo_approved THEN location_catalog.photo_attribution
            ELSE EXCLUDED.photo_attribution
          END,
-         rag_status = CASE
-           WHEN ROW(
-             location_catalog.name, location_catalog.description, location_catalog.category,
-             location_catalog.lat, location_catalog.lng, location_catalog.entry_fee,
-             location_catalog.working_hours, location_catalog.duration,
-             location_catalog.source_reference, location_catalog.last_verified_at
-           ) IS DISTINCT FROM ROW(
-             EXCLUDED.name, EXCLUDED.description, EXCLUDED.category,
-             EXCLUDED.lat, EXCLUDED.lng, EXCLUDED.entry_fee,
-             EXCLUDED.working_hours, EXCLUDED.duration,
-             EXCLUDED.source_reference, EXCLUDED.last_verified_at
-           ) THEN 'pending'
-           ELSE location_catalog.rag_status
-         END,
-         rag_indexed_at = CASE
-           WHEN ROW(
-             location_catalog.name, location_catalog.description, location_catalog.category,
-             location_catalog.lat, location_catalog.lng, location_catalog.entry_fee,
-             location_catalog.working_hours, location_catalog.duration,
-             location_catalog.source_reference, location_catalog.last_verified_at
-           ) IS DISTINCT FROM ROW(
-             EXCLUDED.name, EXCLUDED.description, EXCLUDED.category,
-             EXCLUDED.lat, EXCLUDED.lng, EXCLUDED.entry_fee,
-             EXCLUDED.working_hours, EXCLUDED.duration,
-             EXCLUDED.source_reference, EXCLUDED.last_verified_at
-           ) THEN NULL
-           ELSE location_catalog.rag_indexed_at
-         END,
+         rag_status = 'pending',
+         rag_indexed_at = NULL,
          entry_fee_source_reference = EXCLUDED.entry_fee_source_reference
-       WHERE location_catalog.source_url IS NULL OR btrim(location_catalog.source_url) = ''`,
+       WHERE location_catalog.source_reference IS NULL
+         AND location_catalog.moderated_at IS NULL
+         AND (location_catalog.source_url IS NULL OR btrim(location_catalog.source_url) = '')
+       RETURNING id`,
       [
         row.id,
         row.nameKey,
@@ -259,11 +231,30 @@ export async function seedLocationCatalog(): Promise<void> {
         row.entryFeeSourceReference,
       ]
     );
-    upserted += 1;
+    added += stored.length;
   }
 
-  // The seed file has Russian and English only. The other translations exist
-  // for the places that were also in the first route planner.
+  // Earlier releases copied the Russian text over the be and zh translations at
+  // every start. Only such an exact copy is replaced, never a text of an editor.
+  await query(
+    `UPDATE location_catalog lc
+     SET name_be = CASE WHEN lc.name_be = t.name_ru THEN t.name_be ELSE lc.name_be END,
+         name_zh = CASE WHEN lc.name_zh = t.name_ru THEN t.name_zh ELSE lc.name_zh END,
+         description_be = CASE WHEN lc.description_be = t.description_ru THEN t.description_be ELSE lc.description_be END,
+         description_zh = CASE WHEN lc.description_zh = t.description_ru THEN t.description_zh ELSE lc.description_zh END,
+         locale_fallbacks = array_remove(array_remove(lc.locale_fallbacks, 'be'), 'zh')
+     FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[])
+       AS t(id, name_ru, description_ru, name_be, name_zh, description_be, description_zh)
+     WHERE lc.id = t.id
+       AND ((lc.name_be = t.name_ru AND t.name_be <> t.name_ru)
+         OR (lc.name_zh = t.name_ru AND t.name_zh <> t.name_ru)
+         OR lc.description_be = t.description_ru
+         OR lc.description_zh = t.description_ru)`,
+    (["id", "nameRu", "descriptionRu", "nameBe", "nameZh", "descriptionBe", "descriptionZh"] as const)
+      .map((field) => rows.filter((row) => row.id in ATTRACTION_TRANSLATIONS).map((row) => row[field])),
+  );
+
+  // Names of the other places that were also in the first route planner.
   await query(
     `UPDATE location_catalog lc
      SET name_be = COALESCE(legacy.names->>'be', lc.name_be),
@@ -283,12 +274,13 @@ export async function seedLocationCatalog(): Promise<void> {
 
   const activeIds = TOP_BELARUS_ATTRACTIONS.map((a) => a.id);
 
-  // Only retire the explicitly known demo slugs. Unrelated/admin-created rows are preserved.
+  // Only retire the explicitly known demo slugs. Unrelated rows and rows an
+  // administrator has moderated are preserved.
   await query(
     `UPDATE location_catalog SET is_active = false
-     WHERE id = ANY($1::text[]) AND NOT (id = ANY($2::text[]))`,
+     WHERE id = ANY($1::text[]) AND NOT (id = ANY($2::text[])) AND is_active AND moderated_at IS NULL`,
     [[...LEGACY_DEMO_IDS], activeIds]
   );
 
-  console.log(`[seed] location catalog: ${upserted} attractions upserted, ${activeIds.length} active`);
+  console.log(`[seed] location catalog: ${added} of ${activeIds.length} bundled places added`);
 }

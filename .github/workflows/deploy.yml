@@ -11,6 +11,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The whole suite with database, API and browser on the exact commit: a merge result has not been tested before.
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+
   verify:
     name: Verify production candidate
     runs-on: ubuntu-latest
@@ -71,8 +76,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ! grep -R --line-number --fixed-strings 'localStorage.setItem("vandrouka.refreshToken"' client/src
-          ! grep -R --line-number --fixed-strings 'localStorage.getItem("vandrouka.refreshToken"' client/src
+          # `! grep` would not stop the script: bash ignores errexit for a negated command.
+          # Any use of browser storage together with a refresh token, its key or its constant.
+          if grep -R --line-number --ignore-case --extended-regexp '(local|session)Storage.*refresh' client/src; then
+            echo "The refresh token must stay in its httpOnly cookie"
+            exit 1
+          fi
           grep -q 'git -C "$REPO_DIR" worktree add --detach' deploy.sh
           grep -q 'pg_restore' deploy.sh
           grep -q 'rolled_back' deploy.sh
@@ -81,9 +90,9 @@ jobs:
 
   deploy:
     name: Deploy beltripplanner.com
-    needs: verify
+    needs: [checks, verify]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
 
     steps:
       - name: Trigger exact-SHA deploy
@@ -121,7 +130,8 @@ jobs:
           HEALTH_URL="${PUBLIC_URL%/}/api/health"
           SHORT_SHA="${TARGET_SHA:0:7}"
 
-          for attempt in $(seq 1 210); do
+          # The runner has 30 minutes, a late switch gets 15 more, and a rollback has no limit.
+          for attempt in $(seq 1 330); do
             body="$(curl -fsS "${STATUS_URL}" -H "Authorization: Bearer ${DEPLOY_TOKEN}" --max-time 10 2>/dev/null || true)"
             if [ -n "$body" ]; then
               echo "$body" | jq -c '{state:.state,gitHash:.gitHash,pm2:.pm2}' || true
@@ -151,7 +161,7 @@ jobs:
               fi
             fi
 
-            echo "Waiting for target ${TARGET_SHA} (${attempt}/210)..."
+            echo "Waiting for target ${TARGET_SHA} (${attempt}/330)..."
             sleep 10
           done
 

@@ -152,7 +152,7 @@ export function SimpleLoginScreen() {
         setCodeSent(true);
         setLoginMode("magic");
         setStatus("sent");
-        setMessage(err.message || t("auth.verifyCodeSent"));
+        setMessage(err.body.temporaryVerification ? err.message : t("auth.verifyCodeSent"));
         return;
       }
       setStatus("error");
