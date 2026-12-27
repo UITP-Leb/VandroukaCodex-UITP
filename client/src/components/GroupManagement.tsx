@@ -225,7 +225,7 @@ export function GroupManagement({
     if (!ensureAuth()) return;
     if (!activeTrip || inviteEmails.length === 0) return;
     try {
-      await sendInvites(activeTrip.id, inviteEmails);
+      await sendInvites(activeTrip.id, inviteEmails, { resend: true });
       setInviteEmails([]);
       handleCloseInvite();
       showToast.success(t("groupsExtra.invitesSent", { count: inviteEmails.length }));
@@ -246,7 +246,7 @@ export function GroupManagement({
     if (!activeTrip) return;
     try {
       const link = await createInviteLink(activeTrip.id);
-      await copyTextToClipboard(link);
+      await copyTextToClipboard(link.url);
       showToast.success(t("groupsExtra.linkCopied"));
     } catch {
       showToast.error(t("groupsExtra.linkCopyError"));

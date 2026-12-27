@@ -131,12 +131,24 @@ function deepMerge(base: Record<string, unknown>, patch: Record<string, unknown>
   return out;
 }
 
+/** The trip has left the wizard, so a wizard draft can no longer be saved into it. */
+export class OnboardingAlreadyCompletedError extends Error {
+  readonly code = "ONBOARDING_ALREADY_COMPLETED";
+
+  constructor() {
+    super("The trip has already been created");
+  }
+}
+
 export function mergeCreationState(
   current: TripCreationState,
   patch: Record<string, unknown>
 ): TripCreationState {
   const merged = deepMerge(current as unknown as Record<string, unknown>, patch);
-  if (current.onboardingCompleted === true && patch.onboardingCompleted !== false) {
+  if (current.onboardingCompleted === true) {
+    // The wizard saves its draft with an explicit `false`: a tab left open must not
+    // reopen a finished trip and write its old answers over it.
+    if (patch.onboardingCompleted === false) throw new OnboardingAlreadyCompletedError();
     merged.onboardingCompleted = true;
   }
   return tripCreationStateSchema.parse(merged);
@@ -183,10 +195,13 @@ export async function saveTripCreationState(
   state: TripCreationState
 ): Promise<TripCreationState> {
   const normalized = tripCreationStateSchema.parse(state);
-  await query("UPDATE trips SET creation_state_json = $1::jsonb, updated_at = now() WHERE id = $2", [
-    JSON.stringify(normalized),
-    tripId,
-  ]);
+  const updated = await query<{ id: string }>(
+    `UPDATE trips SET creation_state_json = $1::jsonb, updated_at = now()
+     WHERE id = $2 AND ($3 OR creation_state_json -> 'onboardingCompleted' IS DISTINCT FROM 'true'::jsonb)
+     RETURNING id`,
+    [JSON.stringify(normalized), tripId, normalized.onboardingCompleted === true]
+  );
+  if (!updated[0]) throw new OnboardingAlreadyCompletedError();
   return normalized;
 }
 

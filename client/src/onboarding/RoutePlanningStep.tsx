@@ -8,6 +8,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import { useTranslation } from "react-i18next";
+import { showToast } from "@/lib/toast";
 import {
   GripVertical,
   Navigation,
@@ -106,6 +107,8 @@ interface RoutePlanningStepProps {
   customTripGoal: string;
   paidAlesyaEnabled: boolean;
   subscriptionResolved: boolean;
+  /** Places the plan allows; null without a limit or while the plan is unknown. */
+  maxRoutePoints: number | null;
   travelDates: TravelDates;
   budgetMode: BudgetMode;
   budgetAmount: number;
@@ -325,6 +328,7 @@ export function RoutePlanningStep({
   customTripGoal,
   paidAlesyaEnabled,
   subscriptionResolved,
+  maxRoutePoints,
   travelDates,
   budgetMode,
   budgetAmount,
@@ -704,6 +708,10 @@ export function RoutePlanningStep({
   const addToRoute = useCallback(
     (placeId: string) => {
       if (routePlaceIds.includes(placeId)) return;
+      if (maxRoutePoints !== null && routeStops.length >= maxRoutePoints) {
+        showToast.error(t("tripWorkspace.locations.freeRoutePointLimit", { max: maxRoutePoints }));
+        return;
+      }
       const newStops = [
         ...routeStops,
         { placeId, order: routeStops.length },
@@ -715,10 +723,12 @@ export function RoutePlanningStep({
       });
     },
     [
+      maxRoutePoints,
       routeStops,
       routePlaceIds,
       routePlanning,
       onRoutePlanningChange,
+      t,
     ],
   );
 

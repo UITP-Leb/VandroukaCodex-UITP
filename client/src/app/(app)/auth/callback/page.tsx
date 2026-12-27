@@ -8,10 +8,11 @@ import { AuthFormSkeleton } from "@/components/auth/AuthFormSkeleton";
 import { Loader } from "@/components/ui";
 import { useAuthStore } from "@/store/authStore";
 import { postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
+import { finishRegistration } from "@/lib/registrationRef";
 import { track as trackAnalytics } from "@/analytics";
 
 function OAuthCallbackInner() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
   const loginWithOAuth = useAuthStore((s) => s.loginWithOAuth);
@@ -30,6 +31,7 @@ function OAuthCallbackInner() {
           throw new Error("OAuth session exchange failed");
         }
         loginWithOAuth(vandrouka);
+        finishRegistration(vandrouka, i18n.t);
         trackAnalytics("login_completed", { method: "google" });
         const path = postAuthPath(useAuthStore.getState().user, redirect);
         router.replace(path);
@@ -38,7 +40,7 @@ function OAuthCallbackInner() {
       }
     })();
     return () => controller.abort();
-  }, [loginWithOAuth, router, redirect]);
+  }, [i18n, loginWithOAuth, router, redirect]);
 
   return (
     <AuthExperienceShell>

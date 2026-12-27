@@ -21,6 +21,8 @@ import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import type { ServiceStopPlaceInput } from "@/lib/routeServicePlaces";
 import { fetchLegacyPlaces, localizedText, type LegacyPlace } from "@/lib/placeDirectory";
+import { tripDurationDays } from "@/lib/tripTravelDates";
+import type { TripCreationState } from "@/types/tripCreationState";
 
 function parseOnboardingStops(stops: unknown[]): OnboardingRouteStop[] {
   return stops
@@ -144,11 +146,7 @@ export async function materializeOnboardingRoute(
 
   await ensureTripOnServer(tripId);
   if (catalogLocationIds.length > 0) {
-    try {
-      await saveLocationSelections(tripId, catalogLocationIds, "onboarding");
-    } catch (error) {
-      console.warn("[onboarding-route] location selections sync failed", error);
-    }
+    await saveLocationSelections(tripId, catalogLocationIds, "onboarding");
   }
   await syncLocationSelectionsToRoute(tripId, allPlaces, tripDays, routeOptions);
 
@@ -167,4 +165,38 @@ export async function materializeOnboardingRoute(
     routePoints,
     plan,
   };
+}
+
+/** Turns the answers of the wizard into the saved route of the trip. Repeating it is safe. */
+export function saveOnboardingRoute(
+  tripId: string,
+  answers: Pick<
+    TripCreationState,
+    | "selectedFriends"
+    | "emailInvites"
+    | "budgetMode"
+    | "budgetAmount"
+    | "budgetCurrency"
+    | "budgetAllocation"
+    | "travelDates"
+    | "routePlanning"
+    | "transport"
+  >,
+  locale: string,
+) {
+  const { travelDates } = answers;
+  const start = (travelDates.departureDate ?? travelDates.startDate)?.slice(0, 10) ?? "";
+  const end = (travelDates.returnDate ?? travelDates.endDate)?.slice(0, 10) ?? "";
+  return materializeOnboardingRoute(tripId, answers.routePlanning.selectedRouteStops, {
+    tripDays: tripDurationDays(start, end),
+    locale,
+    travelerCount: 1 + answers.selectedFriends.length + answers.emailInvites.length,
+    budgetAmount: answers.budgetMode === "no-limit" ? 0 : answers.budgetAmount,
+    budgetCurrency: answers.budgetCurrency,
+    budgetAllocation: answers.budgetAllocation,
+    selectedServiceStops: [],
+    startDate: start || undefined,
+    endDate: end || undefined,
+    preferredTransport: answers.transport.preferredTransport,
+  });
 }

@@ -35,6 +35,7 @@ import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTripsStore, type Trip } from "@/store/tripsStore";
 import { getListedTrips } from "@/lib/tripList";
 import { subscriptionTierName } from "@/lib/subscriptionI18n";
+import { SubscriptionTier } from "@/types/subscription";
 import { toDateInputValue } from "@/lib/dateUtils";
 import { Avatar } from "@/components/ui/Avatar";
 import { NotificationCenter } from "@/components/NotificationCenter";
@@ -569,7 +570,7 @@ function PersonalSessionPageView({
   const { user } = useAuthStore();
   const profile = useProfileStore((state) => state.profile);
   const loadRemoteProfile = useProfileStore((state) => state.loadRemoteProfile);
-  const { tier } = useSubscriptionStore();
+  const tier = useSubscriptionStore((state) => (state.isLoaded ? state.tier : null));
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [reminderUnreadCount, setReminderUnreadCount] = useState(0);
@@ -592,6 +593,8 @@ function PersonalSessionPageView({
   const deleteDialogRef = useRef<HTMLDivElement>(null);
    const [deleteConfirmTrip, setDeleteConfirmTrip] = useState<{ id: string; name: string; isOwner: boolean } | null>(null);
    const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
+   const [deleting, setDeleting] = useState(false);
+   const [deleteFailed, setDeleteFailed] = useState(false);
   const [newsRows, setNewsRows] = useState<NewsRow[] | "unavailable" | null>(null);
   // Null until the answer arrives: an article that was hidden must not appear for a moment.
   const newsItems = useMemo(() => {
@@ -604,7 +607,7 @@ function PersonalSessionPageView({
   const [activeArticle, setActiveArticle] = useState<NewsItem | null>(null);
 
   const tripCards = useMemo<TripCardModel[]>(() => {
-    return listedTrips.slice(0, 6).map((trip) => ({
+    return listedTrips.map((trip) => ({
       id: trip.id,
       name: trip.name || t("personal.trips.untitled"),
       startDate: trip.startDate,
@@ -744,6 +747,7 @@ function PersonalSessionPageView({
     const isOwner = !sourceTrip?.ownerId || sourceTrip.ownerId === user?.id;
     setDeleteConfirmTrip({ id: tripId, name: tripName, isOwner });
     setDeleteAcknowledged(false);
+    setDeleteFailed(false);
     setDeleteConfirmOpen(true);
   }
 
@@ -754,9 +758,17 @@ function PersonalSessionPageView({
   }
 
   async function handleDeleteConfirm() {
-    if (!deleteConfirmTrip || !deleteAcknowledged) return;
-    await deleteTrip(deleteConfirmTrip.id);
-    closeDeleteConfirm();
+    if (!deleteConfirmTrip || !deleteAcknowledged || deleting) return;
+    setDeleting(true);
+    setDeleteFailed(false);
+    try {
+      await deleteTrip(deleteConfirmTrip.id);
+      closeDeleteConfirm();
+    } catch {
+      setDeleteFailed(true);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   useAccessibleOverlay({
@@ -788,12 +800,25 @@ function PersonalSessionPageView({
     router.push(hrefFor(ENDPOINTS.news));
   }
 
+  const profileAvatar = (
+    <span
+      className={styles.profileAvatar}
+      style={(user?.avatar || profile.avatar) ? { backgroundImage: `url("${user?.avatar || profile.avatar}")` } : undefined}
+      aria-label={profile.name || user?.name || t("personal.profile.traveler")}
+    >
+      {!(user?.avatar || profile.avatar) && (initials(profile.name || user?.name || t("personal.profile.traveler")) || t("personal.profile.initialsFallback"))}
+    </span>
+  );
+
   return (
     <main className={styles.page}>
       <div className={styles.chrome}>
         <header className={styles.mobileHeader}>
           <button type="button" className={styles.mobileBrand} onClick={() => router.push(hrefFor(ENDPOINTS.trips))}><span className={styles.phoneBrand}>BELTRIPPLANNER</span><span className={styles.tabletBrand}>BELTRIP</span></button>
-          <button type="button" aria-label={t("notifications.title")} className={styles.mobileIcon} onClick={() => setNotificationsOpen(true)}><Bell size={22} />{reminderUnreadCount > 0 && <span className={styles.notificationBadge}>{reminderUnreadCount > 99 ? "99+" : reminderUnreadCount}</span>}</button>
+          <div className={styles.mobileActions}>
+            <button type="button" aria-label={t("notifications.title")} className={styles.mobileIcon} onClick={() => setNotificationsOpen(true)}><Bell size={22} />{reminderUnreadCount > 0 && <span className={styles.notificationBadge}>{reminderUnreadCount > 99 ? "99+" : reminderUnreadCount}</span>}</button>
+            <button type="button" aria-label={t("personal.profile.view")} className={styles.mobileIcon} data-endpoint={ENDPOINTS.profile} onClick={() => router.push(hrefFor(ENDPOINTS.profile))}>{profileAvatar}</button>
+          </div>
         </header>
         <aside className={styles.sidebar}>
           <div className={styles.sidebarTop}>
@@ -809,8 +834,8 @@ function PersonalSessionPageView({
           <div className={styles.sidebarBottom}>
             <ActionButton endpoint={ENDPOINTS.plan} className={styles.planCard} label={t("personal.plan.openSettings")} onClick={() => router.push(hrefFor(ENDPOINTS.plan))}>
               <span className={styles.planTop}><span>{t("subscription.yourPlan")}</span></span>
-              <strong className={styles.planName}>{subscriptionTierName(t, tier)}</strong>
-              <span className={styles.upgradeText}>{t("personal.plan.upgrade")} {"->"}</span>
+              <strong className={styles.planName}>{tier ? subscriptionTierName(t, tier) : "\u00a0"}</strong>
+              {tier === SubscriptionTier.FREE && <span className={styles.upgradeText}>{t("personal.plan.upgrade")} {"->"}</span>}
             </ActionButton>
             <button type="button" className={styles.notificationsButton} onClick={() => setNotificationsOpen(true)} aria-label={t("notifications.title")}>
               <Bell size={18} />
@@ -833,13 +858,7 @@ function PersonalSessionPageView({
                 aria-haspopup="menu"
                 onClick={() => setProfileOpen((value) => !value)}
               >
-                <span
-                  className={styles.profileAvatar}
-                  style={(user?.avatar || profile.avatar) ? { backgroundImage: `url("${user?.avatar || profile.avatar}")` } : undefined}
-                  aria-label={profile.name || user?.name || t("personal.profile.traveler")}
-                >
-                  {!(user?.avatar || profile.avatar) && (initials(profile.name || user?.name || t("personal.profile.traveler")) || t("personal.profile.initialsFallback"))}
-                </span>
+                {profileAvatar}
                 <span><strong>{profile.name || user?.name || t("personal.profile.yourProfile")}</strong><small>{t("personal.profile.view")}</small></span>
               </button>
             </div>
@@ -896,9 +915,10 @@ function PersonalSessionPageView({
                 />
                 <span>{t("personal.trips.deleteAcknowledge")}</span>
               </label>
+              {deleteFailed && <small className={styles.formError} role="alert">{t("tripWorkspace.settings.deleteTripError")}</small>}
               <div className={styles.deleteConfirmActions}>
                 <button type="button" className={styles.deleteCancelBtn} onClick={closeDeleteConfirm}>{t("personal.trips.cancel")}</button>
-                <button type="button" className={styles.deleteBtn} disabled={!deleteAcknowledged} onClick={handleDeleteConfirm}>{t("personal.trips.deleteConfirmBtn")}</button>
+                <button type="button" className={styles.deleteBtn} disabled={!deleteAcknowledged || deleting} onClick={handleDeleteConfirm}>{t("personal.trips.deleteConfirmBtn")}</button>
               </div>
             </div>
           </div>

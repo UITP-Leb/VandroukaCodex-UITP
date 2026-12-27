@@ -66,10 +66,10 @@ export function getOnboardingBudgetSliderBounds(currency: string): {
   return { min, max, step };
 }
 
-export function roundToBudgetStep(amount: number, currency: string): number {
-  const { min, max, step } = getOnboardingBudgetSliderBounds(currency);
-  const rounded = Math.round(amount / step) * step;
-  return Math.min(max, Math.max(min, rounded));
+/** The budget of the wizard in another currency: a whole amount inside the range of the slider. */
+export function convertBudgetAmount(amount: number, from: string, to: string): number {
+  const { min, max } = getOnboardingBudgetSliderBounds(to);
+  return Math.min(max, Math.max(min, Math.round(convertCurrency(amount, from, to))));
 }
 
 /**

@@ -1354,7 +1354,6 @@
     "tripCreated": "旅行已创建 — 告诉 AI 向导 你的旅行！",
     "tripDeleted": "旅行已删除",
     "nameUpdated": "名称已更新",
-    "describeTrip": "向 AI 向导 描述当前旅行",
     "qrCodeSaved": "二维码已保存"
   },
   "groupsMessenger": {
@@ -2485,6 +2484,12 @@
       "applyRoute": "应用路线",
       "apply": "申请"
     },
+    "unavailable": {
+      "missingTitle": "未找到该行程",
+      "missingText": "该行程已被删除，或您没有访问权限。",
+      "failedTitle": "无法打开行程",
+      "failedText": "请检查网络连接后重试。"
+    },
     "backToTrips": "所有行程"
   },
   "calendar": {
@@ -2915,6 +2920,12 @@
     "inviteLinkCopied": "邀请链接已复制。",
     "inviteLinkCopyFailed": "无法创建邀请链接。",
     "inviteLinkCreating": "创建链接中...",
+    "tripAlreadyCreated": "该行程已创建，正在打开。",
+    "inviteNotSent": "邀请未发送：{{names}}。请重试。",
+    "inviteRevokeFailed": "无法取消邀请。请重试。",
+    "inviteLinkCopiedAgain": "已再次复制同一链接，仅供一人加入。",
+    "inviteLinkCopyManually": "链接已创建，但未能复制。请手动复制：",
+    "datesPassed": "行程日期已过。请选择新的日期。",
     "emailPlaceholder": "输入邮箱地址",
     "addEmail": "添加邮箱",
     "invalidEmail": "请输入有效的邮箱地址",
@@ -4345,8 +4356,8 @@
     "revoke": "取消测试订阅",
     "loading": "正在加载账单…",
     "inviteReason": "您加入了一个由每位参与者自行购买订阅的团队。",
-    "groupAccessReason": "访问该团队需要有效订阅或由组织者完成付款。",
-    "organizerPending": "组织者选择为整个团队付款；付款成功后将自动开放访问。",
+    "groupAccessReason": "加入该团队是免费的。使用群组聊天和 Alesya 需要有效订阅或由组织者完成付款。",
+    "organizerPending": "组织者选择为整个团队付款；付款成功后将自动开放付费功能。",
     "organizerCovered": "该行程已由组织者付款，您的访问权限已开放。",
     "individualInfo": "该团队中的每位参与者使用自己的付费订阅。",
     "mockBadge": "支付测试环境",
@@ -4372,8 +4383,8 @@
     "invitePaymentTitle": "谁为参与者的访问权限付费？",
     "invitePaymentOrganizer": "我为整个团队付费",
     "invitePaymentIndividual": "每位参与者自行付费",
-    "invitePaymentOrganizerHint": "组织者付款后，本团队所有成员都会获得访问权限，包括之后加入的成员。",
-    "invitePaymentIndividualHint": "接受邀请后，每位参与者需要先购买自己的订阅，才能访问团队工作区。",
+    "invitePaymentOrganizerHint": "组织者付款后，付费功能将向本团队所有成员开放，包括之后加入的成员。",
+    "invitePaymentIndividualHint": "参与者可免费加入团队。群组聊天和 Alesya 的订阅由每位参与者自行购买。",
     "escortAccessTitle": "陪同支持已激活",
     "escortAccessDesc": "此套餐包含个人行程支持。可针对当前行程或账户向经理提交申请。",
     "escortRequest": "申请陪同支持",

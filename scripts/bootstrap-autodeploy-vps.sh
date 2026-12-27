@@ -4,7 +4,6 @@ set -euo pipefail
 REPO_DIR="${DEPLOY_DIR:-/var/www/vandrouka-git}"
 SERVER_ENV="${DEPLOY_SERVER_ENV_SOURCE:-/var/www/vandrouka/server/.env}"
 STATE_DIR="${DEPLOY_STATE_DIR:-/var/lib/vandrouka-deploy}"
-EXPECTED_REPO="${DEPLOY_EXPECTED_REPO:-ChunChunMaruOfficial/vandrouka}"
 ROTATE_SECRET=0
 DEPLOY_NOW=0
 
@@ -23,6 +22,13 @@ fi
 if [ ! -f "$REPO_DIR/deploy.sh" ] || [ ! -f "$SERVER_ENV" ]; then
   echo "Expected repo or server .env is missing."
   exit 1
+fi
+
+# The repository that may release: the given one, the one already set on this server, or the origin of the
+# checkout, which the runner fetches from in any case.
+EXPECTED_REPO="${DEPLOY_EXPECTED_REPO:-$(sed -n 's/^DEPLOY_EXPECTED_REPO=//p' "$SERVER_ENV" | tail -n 1 | tr -d "\"'\r")}"
+if [ -z "$EXPECTED_REPO" ]; then
+  EXPECTED_REPO="$(git -C "$REPO_DIR" remote get-url origin | sed -E 's#/+$##; s#\.git$##; s#^.*[:/]([^/:]+/[^/:]+)$#\1#')"
 fi
 
 mkdir -p "$STATE_DIR" /var/www/vandrouka-releases
@@ -55,7 +61,8 @@ if [ "$ROTATE_SECRET" -eq 1 ] || ! grep -q '^DEPLOY_SECRET=.' "$SERVER_ENV"; the
   echo "Copy that value into GitHub secret VANDROUKA_DEPLOY_TOKEN."
 fi
 
-pm2 restart vandrouka-server --update-env
+# Without --update-env: it would store the variables of this shell in PM2, where they win over the file.
+pm2 restart vandrouka-server
 sleep 3
 
 echo "Autodeploy VPS bootstrap installed."

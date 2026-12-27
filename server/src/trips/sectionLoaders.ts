@@ -9,7 +9,7 @@ import {
   syncRouteEntryFeesToBudget,
 } from "./budgetSync.js";
 import { safeJSON, tripMembers } from "./mapper.js";
-import { ensureBudgetAllocationsInTx } from "./budgetAllocations.js";
+import { ensureBudgetAllocationsInTx, FORMER_MEMBER_SOURCE } from "./budgetAllocations.js";
 import { inBudgetCurrency, recalculateBudgetCategoriesInTx } from "./budgetCurrency.js";
 import type { TripRole } from "./access.js";
 
@@ -469,7 +469,8 @@ async function personalBudget(
   const own = budget.expenses.flatMap((expense) => {
     const money = { amount: expense.amount, currency: expense.currency, normalized_amount_byn: expense.normalizedAmountByn };
     if (expense.sourceKind === "manual") {
-      return expense.paid_by === userId ? [{ expense, spent: inBudgetCurrency(money, budget.currency) }] : [];
+      const isOwn = expense.paid_by === userId && expense.source !== FORMER_MEMBER_SOURCE;
+      return isOwn ? [{ expense, spent: inBudgetCurrency(money, budget.currency) }] : [];
     }
     const share = expense.allocations.find((allocation) => allocation.userId === userId);
     if (!share) return [];

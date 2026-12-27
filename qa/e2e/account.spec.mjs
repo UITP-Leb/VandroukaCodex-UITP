@@ -106,6 +106,18 @@ test("the link of a registration letter confirms the address in every language",
   }
 });
 
+// The refresh token behind the session works once, and a late second answer would replace the cookies of a new sign-in.
+test("a page asks for the session once", async ({ page }) => {
+  let requests = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && request.url().endsWith("/api/auth/session")) requests += 1;
+  });
+  await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
+  await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(requests).toBeLessThanOrEqual(1);
+});
+
 // The development server signs every visitor in as a guest, so this one needs the production build.
 test("a friend link opened without a session survives the sign-in", async ({ page, request }) => {
   const login = await request.post(`${apiBase}/api/auth/login`, {

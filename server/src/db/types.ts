@@ -57,6 +57,7 @@ export type TripInviteRow = {
   revoked_at: string | null;
   created_at: string;
   updated_at: string;
+  delivery_failed_at: string | null;
 };
 
 export type MessageRow = {

@@ -18,6 +18,7 @@ import {
   createGroupInvites,
   currentGroupCapacity,
   listGroupInvites,
+  recordInviteDelivery,
   resendGroupInvite,
   revokeGroupInvite,
   setGroupStatus,
@@ -112,6 +113,12 @@ async function sendTripInviteEmail(opts: {
   if (!delivered) throw new Error("Invite email delivery failed");
 }
 
+async function rememberDelivery(inviteId: string, token: string, delivered: boolean): Promise<void> {
+  await recordInviteDelivery(inviteId, token, delivered).catch((error) => {
+    console.warn("[invite] delivery state not saved", error);
+  });
+}
+
 async function deliverInvites(
   tripId: string,
   tripName: string,
@@ -121,10 +128,12 @@ async function deliverInvites(
 ): Promise<Array<Record<string, unknown>>> {
   const sender = await inviterName(actorId);
   return Promise.all(invites.map(async (invite) => {
-    if (invite.status === "already_member") {
-      return { id: invite.id, email: invite.email, status: invite.status };
+    // Nothing to deliver: a member already, no free place, or an invitation that is still active.
+    if (!invite.token) {
+      return { id: invite.id, email: invite.email, status: invite.status, expiresAt: invite.expiresAt };
     }
-    const url = joinUrl(invite.token!);
+    const { token } = invite;
+    const url = joinUrl(token);
     try {
       await upsertTripInviteNotification({ invite, tripId, tripName, inviterName: sender });
     } catch (error) {
@@ -147,9 +156,11 @@ async function deliverInvites(
         await sendTripInviteEmail({ to: invite.email, tripName, inviterName: sender, url,
           language: recipients[0]?.language || requestLanguage });
       }
+      await rememberDelivery(invite.id, token, true);
       return { id: invite.id, email: invite.email, status: "pending", url, expiresAt: invite.expiresAt };
     } catch (error) {
       console.warn("[invite] delivery failed", error);
+      await rememberDelivery(invite.id, token, false);
       return { id: invite.id, email: invite.email, status: "delivery_failed", url, expiresAt: invite.expiresAt };
     }
   }));
@@ -157,6 +168,7 @@ async function deliverInvites(
 
 const inviteSchema = z.object({
   emails: z.array(z.string().trim().email()).min(1).max(8),
+  resend: z.boolean().optional(),
 });
 
 async function createAddressedInvites(req: AuthedRequest, res: Response) {
@@ -166,7 +178,9 @@ async function createAddressedInvites(req: AuthedRequest, res: Response) {
   const parsed = inviteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid payload", code: "INVALID_PAYLOAD" });
   try {
-    const created = await createGroupInvites(tripId, req.user!.sub, parsed.data.emails);
+    const created = await createGroupInvites(tripId, req.user!.sub, parsed.data.emails, {
+      resend: parsed.data.resend,
+    });
     const results = await deliverInvites(tripId, created.tripName, req.user!.sub, created.invites, req.get("accept-language"));
     hub.broadcast(tripId, { type: "group_invites_updated" });
     return res.status(201).json({ results });
