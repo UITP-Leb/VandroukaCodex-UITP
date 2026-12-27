@@ -113,9 +113,11 @@ await check("a damaged photo of a partner is named as the reason", async () => {
     };
     for (const [name, value] of Object.entries(fields)) form.set(name, value);
     form.set("photo", new Blob([new Uint8Array(photo)], { type: "image/jpeg" }), "photo.jpg");
-    const response = await fetch(`${base}/api/partner-requests`, { method: "POST", body: form });
-    assert.equal(response.status, 400);
-    assert.match(((await response.json()) as { error: string }).error, /повреждена/);
+    for (const [language, reason] of [["ru", /повреждена/], ["be", /пашкоджана/], ["en", /damaged/], ["zh", /损坏/]] as const) {
+      const response = await fetch(`${base}/api/partner-requests`, { method: "POST", headers: { "accept-language": language }, body: form });
+      assert.equal(response.status, 400);
+      assert.match(((await response.json()) as { error: string }).error, reason);
+    }
   }
   await alive();
 });
