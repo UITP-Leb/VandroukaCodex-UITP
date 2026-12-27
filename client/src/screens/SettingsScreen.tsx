@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import { useRouter, usePathname } from "next/navigation";
 import { AlertTriangle, Check, CreditCard, Eye, EyeOff, Lock, LogOut, Monitor, Moon, SlidersHorizontal, Sparkles, Sun, User } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
@@ -36,6 +36,7 @@ function ConfirmDialog({ isOpen, title, message, confirmLabel, danger, onConfirm
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
   useAccessibleOverlay({ open: isOpen, containerRef: dialogRef, onClose: onCancel });
+  const overlayClick = useOverlayClick(onCancel);
 
   return (
     <AnimatePresence>
@@ -45,7 +46,7 @@ function ConfirmDialog({ isOpen, title, message, confirmLabel, danger, onConfirm
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className={styles.dialogOverlay}
-          onClick={onCancel}
+          {...overlayClick}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 8 }}

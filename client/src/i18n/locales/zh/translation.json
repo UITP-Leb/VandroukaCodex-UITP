@@ -3901,7 +3901,9 @@
     "label": "主题",
     "light": "浅色",
     "system": "跟随系统",
-    "dark": "深色"
+    "dark": "深色",
+    "toLight": "切换到浅色主题",
+    "toDark": "切换到深色主题"
   },
   "errorBoundary": {
     "title": "出了点问题",

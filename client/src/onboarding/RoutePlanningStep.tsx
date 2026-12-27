@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   TouchSensor,
   useSensor,
@@ -29,6 +30,7 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
   arrayMove,
@@ -45,6 +47,7 @@ import {
 import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import { getAccessToken } from "@/lib/apiClient";
+import { dragAccessibility } from "@/lib/dragAccessibility";
 import {
   buildOriginStop,
   ORIGIN_STOP_ID,
@@ -153,6 +156,7 @@ function SortableStop({
   const {
     attributes,
     listeners,
+    setActivatorNodeRef,
     setNodeRef,
     transform,
     transition,
@@ -197,6 +201,7 @@ function SortableStop({
         </div>
         <div className={styles.stopActions}>
           <button
+            ref={setActivatorNodeRef}
             type="button"
             className={styles.stopIconBtn}
             {...attributes}
@@ -839,6 +844,7 @@ export function RoutePlanningStep({
     useSensor(TouchSensor, {
       activationConstraint: { delay: 200, tolerance: 5 },
     }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
   const handleDragEnd = useCallback(
@@ -958,6 +964,10 @@ export function RoutePlanningStep({
               sensors={sensors}
               collisionDetection={closestCenter}
               onDragEnd={handleDragEnd}
+              accessibility={dragAccessibility(t, (id) => {
+                const place = catalogById.get(String(id));
+                return place ? catalogDisplayName(place, locale) : catalogCleanName(String(id));
+              })}
             >
               <SortableContext
                 items={routeStops.map((s) => s.placeId)}
