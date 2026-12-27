@@ -53,6 +53,8 @@ function leave(directory: string, name: string, days: number): string {
   return file;
 }
 const names = (directory: string, ending: string) => fs.readdirSync(directory).filter((name) => name.endsWith(ending)).sort();
+/** Where the manifest of the newest local copy says the outside copy is. */
+const storedOffsite = () => JSON.parse(fs.readFileSync(path.join(local, names(local, ".json").at(-1)!), "utf8")).offsite;
 const clean = () => { for (const directory of [local, offsite]) fs.rmSync(directory, { recursive: true, force: true }); };
 
 const settingsFile = (name: string, database: string) => fs.writeFileSync(at(name), [
@@ -115,6 +117,7 @@ try {
     assert.match(result.output, /offsite copy failed/i);
     [created] = names(local, ".dump") as [string];
     assert.ok(created && created !== expired && !fs.existsSync(path.join(local, expired)), `required=${required}`);
+    assert.equal(storedOffsite(), null, `required=${required}`);
   }
 
   // A copy that breaks off outside the server leaves nothing there either.
@@ -125,8 +128,7 @@ try {
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /OFFSITE COPY FAILED/);
   assert.deepEqual(names(offsite, ".partial"), []);
-  const [manifest] = names(local, ".json") as [string];
-  assert.equal(JSON.parse(fs.readFileSync(path.join(local, manifest), "utf8")).offsite, null);
+  assert.equal(storedOffsite(), null);
 
   // The letter about a failure names the newest complete copy.
   let letter = "";
