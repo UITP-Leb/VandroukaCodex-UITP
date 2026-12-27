@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useCallback, useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { Users, CheckCircle, AlertCircle, Loader, CalendarDays } from "lucide-react";
@@ -12,6 +12,7 @@ import { useTripsStore } from "@/store/tripsStore";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { needsProfileSetup } from "@/lib/postAuthRedirect";
 import { groupLifecycleCopy } from "@/lib/groupLifecycleCopy";
+import { formatDisplayDate } from "@/lib/dateUtils";
 
 type State = "loading" | "ready" | "submitting" | "success" | "declined" | "error";
 
@@ -26,6 +27,15 @@ type InvitePreview = {
     participants: number;
   };
 };
+
+/** Refusals after which only a new invitation helps. The text of the server is in English for every visitor. */
+const CLOSED_INVITE = new Set([
+  "INVITE_NOT_FOUND",
+  "INVITE_ALREADY_USED",
+  "INVITE_DECLINED",
+  "INVITE_REVOKED",
+  "INVITE_EXPIRED",
+]);
 
 function JoinTripInner() {
   const { t } = useTranslation();
@@ -45,6 +55,32 @@ function JoinTripInner() {
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
+  const showError = useCallback((error: unknown) => {
+    const isClosed = error instanceof ApiError && CLOSED_INVITE.has(error.body?.code);
+    setErrorMsg(
+      isClosed ? t("join.inviteInvalidOrExpired") : error instanceof ApiError ? error.message : t("join.joinError"),
+    );
+    setState("error");
+  }, [t]);
+
+  const join = useCallback(async () => {
+    setState("submitting");
+    try {
+      const data = await api.post<{ tripId: string; alreadyAccepted?: boolean }>(
+        `/trips/invites/${encodeURIComponent(token)}/accept`,
+        {}
+      );
+      await fetchTrips();
+      setActiveTrip(data.tripId);
+      if (!data.alreadyAccepted) setState("success");
+      // FREE users can open an accepted trip. Paid entitlement only unlocks
+      // premium features inside the workspace; it must never block base trip access.
+      router.replace(withLocale(`/dashboard/trip/${data.tripId}`, locale));
+    } catch (error) {
+      showError(error);
+    }
+  }, [fetchTrips, locale, router, setActiveTrip, showError, token]);
+
   useEffect(() => {
     if (!token) {
       setState("error");
@@ -58,19 +94,28 @@ function JoinTripInner() {
       signal: controller.signal,
     }).then((data) => {
       setPreview(data);
-      if (data.status !== "pending") {
-        setState("error");
-        setErrorMsg(t("join.inviteInvalidOrExpired"));
+      if (data.status === "pending") {
+        setState("ready");
         return;
       }
-      setState("ready");
+      const { isAuthenticated: signedIn, isGuest: guest } = useAuthStore.getState();
+      if (data.status === "accepted" && signedIn && !guest) return;
+      setState("error");
+      setErrorMsg(t(data.status === "accepted" ? "join.alreadyAccepted" : "join.inviteInvalidOrExpired"));
     }).catch((error) => {
       if (controller.signal.aborted) return;
-      setState("error");
-      setErrorMsg(error instanceof ApiError ? error.message : t("join.joinError"));
+      showError(error);
     });
     return () => controller.abort();
-  }, [t, token]);
+  }, [showError, t, token]);
+
+  // The letter stays the way back into the trip: whoever has accepted the invitation is let in again.
+  const isSignedIn = isAuthenticated && !isGuest;
+  const wasAccepted = preview?.status === "accepted";
+  const needsSignIn = wasAccepted && !isSignedIn;
+  useEffect(() => {
+    if (wasAccepted && isSignedIn) void join();
+  }, [isSignedIn, join, wasAccepted]);
 
   const ensureAuthenticated = (): boolean => {
     if (!isAuthenticated || isGuest) {
@@ -85,23 +130,7 @@ function JoinTripInner() {
   };
 
   const accept = async () => {
-    if (!ensureAuthenticated()) return;
-    setState("submitting");
-    try {
-      const data = await api.post<{ tripId: string }>(
-        `/trips/invites/${encodeURIComponent(token)}/accept`,
-        {}
-      );
-      await fetchTrips();
-      setActiveTrip(data.tripId);
-      setState("success");
-      // FREE users can open an accepted trip. Paid entitlement only unlocks
-      // premium features inside the workspace; it must never block base trip access.
-      router.replace(withLocale(`/dashboard/trip/${data.tripId}`, locale));
-    } catch (error) {
-      setErrorMsg(error instanceof ApiError ? error.message : t("join.joinError"));
-      setState("error");
-    }
+    if (ensureAuthenticated()) await join();
   };
 
   const decline = async () => {
@@ -111,8 +140,7 @@ function JoinTripInner() {
       await api.post(`/trips/invites/${encodeURIComponent(token)}/decline`, {});
       setState("declined");
     } catch (error) {
-      setErrorMsg(error instanceof ApiError ? error.message : t("join.joinError"));
-      setState("error");
+      showError(error);
     }
   };
 
@@ -134,7 +162,7 @@ function JoinTripInner() {
           <p className={authPageStyles.sub}>{summary.name}</p>
           {(summary.startDate || summary.endDate) && (
             <p className={authPageStyles.sub}>
-              <CalendarDays size={15} aria-hidden /> {summary.startDate ?? "…"} — {summary.endDate ?? "…"}
+              <CalendarDays size={15} aria-hidden /> {formatDisplayDate(summary.startDate, locale) ?? "…"} — {formatDisplayDate(summary.endDate, locale) ?? "…"}
             </p>
           )}
           <p className={authPageStyles.sub}>{copy.participants}: {summary.participants} / 8</p>
@@ -170,8 +198,14 @@ function JoinTripInner() {
           <AlertCircle size={48} style={{ color: "var(--c-danger)" }} />
           <h1 className={authPageStyles.heading}>{t("join.error")}</h1>
           <p className={authPageStyles.sub}>{errorMsg}</p>
-          <Button type="button" variant="outline" size="md" block onClick={() => router.push(withLocale("/dashboard/trips", locale))}>
-            {t("join.backHome")}
+          <Button
+            type="button"
+            variant="outline"
+            size="md"
+            block
+            onClick={() => router.push(needsSignIn ? authRedirect : withLocale("/dashboard/trips", locale))}
+          >
+            {t(needsSignIn ? "join.authBtn" : "join.backHome")}
           </Button>
         </div>
       )}

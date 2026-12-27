@@ -109,13 +109,16 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
       }
 
       // Уведомление о pending invites
-      if ((trip.pendingInvites ?? []).length > 0) {
-        const invite = trip.pendingInvites[trip.pendingInvites.length - 1];
+      // The newest one comes first; an answered or outdated invitation waits for nobody.
+      const invite = (trip.pendingInvites ?? []).find((item) => item.status === "pending");
+      if (invite) {
         items.push({
-          id: `invite-${trip.id}-${invite.email}`,
+          id: `invite-${trip.id}-${invite.email ?? invite.id}`,
           type: "group",
           title: t("notifications.generated.inviteTitle"),
-          message: t("notifications.generated.inviteMessage", { email: invite.email, trip: trip.name }),
+          message: invite.email
+            ? t("notifications.generated.inviteMessage", { email: invite.email, trip: trip.name })
+            : t("notifications.generated.inviteLinkMessage", { trip: trip.name }),
           timestamp: new Date(invite.createdAt).toISOString(),
           read: true,
         });

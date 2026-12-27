@@ -124,6 +124,8 @@ test("invite preview exposes only the group summary and executable actions", asy
     });
     expect(created.status()).toBe(200);
     tripId = (await created.json()).id;
+    const dated = await request.patch(`${apiBase}/api/trips/${tripId}`, { headers, data: { startDate: "2031-02-10", endDate: "2031-02-14" } });
+    expect(dated.status()).toBe(200);
 
     const invited = await request.post(`${apiBase}/api/trips/${tripId}/invite-link`, { headers, data: {} });
     expect(invited.status()).toBe(201);
@@ -135,6 +137,7 @@ test("invite preview exposes only the group summary and executable actions", asy
 
     await expect(page.getByRole("heading", { name: "Приглашение в поездку" })).toBeVisible();
     await expect(page.getByText(/QA Invite Preview/)).toBeVisible();
+    await expect(page.getByText(/^10 \S+ — 14 \S+/)).toBeVisible();
     await expect(page.getByText("must stay private", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Принять приглашение", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Отклонить", exact: true })).toBeVisible();
@@ -145,5 +148,86 @@ test("invite preview exposes only the group summary and executable actions", asy
       await request.post(`${apiBase}/api/trips/${tripId}/invites/${inviteId}/revoke`, { headers, data: {} });
     }
     if (tripId) await request.delete(`${apiBase}/api/trips/${tripId}`, { headers });
+  }
+});
+
+async function signInByApi(request, role) {
+  const response = await request.post(`${apiBase}/api/auth/login`, {
+    data: { email: process.env[`QA_${role}_EMAIL`], password: process.env[`QA_${role}_PASSWORD`] },
+  });
+  expect(response.status()).toBe(200);
+  const headers = { Authorization: `Bearer ${(await response.json()).accessToken}` };
+  return async (method, path, data) => {
+    const answer = await request.fetch(`${apiBase}/api${path}`, { method, headers, data });
+    expect(answer.ok(), `${method} ${path}: ${answer.status()}`).toBe(true);
+    return answer.status() === 204 ? null : answer.json();
+  };
+}
+
+test("an accepted invitation leads back into the trip and a withdrawn one says so", async ({ page, request }, testInfo) => {
+  test.setTimeout(90_000);
+  test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
+  const organizer = await signInByApi(request, "ORGANIZER_B");
+  const friend = await signInByApi(request, "OUTSIDER");
+  const { id: tripId } = await organizer("POST", "/trips", { name: "QA accepted invitation" });
+  try {
+    await organizer("PATCH", `/trips/${tripId}/creation`, { onboardingCompleted: true, tripType: "friends" });
+    const openLink = async () => {
+      const { id, url } = await organizer("POST", `/trips/${tripId}/invite-link`, {});
+      const { pathname, search, searchParams } = new URL(url);
+      return { id, address: `/ru${pathname}${search}`, token: searchParams.get("token") };
+    };
+    const accepted = await openLink();
+    await friend("POST", `/trips/invites/${accepted.token}/accept`, {});
+
+    await page.goto(accepted.address, { waitUntil: "domcontentloaded" });
+    await dismissCookieConsent(page);
+    await expect(page.getByText("Приглашение уже принято. Если его приняли вы, войдите, чтобы открыть поездку.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Войти", exact: true }).click();
+    await page.getByLabel("Электронная почта", { exact: true }).fill(process.env.QA_OUTSIDER_EMAIL);
+    await page.getByLabel("Пароль", { exact: true }).fill(process.env.QA_OUTSIDER_PASSWORD);
+    await page.getByRole("button", { name: "Войти", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/ru/dashboard/trip/${tripId}`), { timeout: 30_000 });
+
+    const withdrawn = await openLink();
+    expect(withdrawn.id).not.toBe(accepted.id);
+    await organizer("POST", `/trips/${tripId}/invites/${withdrawn.id}/revoke`, {});
+    await page.goto(withdrawn.address, { waitUntil: "domcontentloaded" });
+    await expect(page.getByText(/^Приглашение недействительно: /)).toBeVisible();
+  } finally {
+    await organizer("DELETE", `/trips/${tripId}`);
+  }
+});
+
+test("the QR code fits its frame on a phone and stays dark on white in the dark theme", async ({ page, request }, testInfo) => {
+  test.setTimeout(90_000);
+  test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
+  const organizer = await signInByApi(request, "ORGANIZER_B");
+  const { id: tripId } = await organizer("POST", "/trips", { name: "QA route code" });
+  try {
+    await organizer("PATCH", `/trips/${tripId}/creation`, { onboardingCompleted: true, tripType: "solo" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem("vandrouka.theme", "dark"));
+    await login(page);
+    await page.goto(`/ru/dashboard/trip/${tripId}/settings`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "QR-код маршрута", exact: true }).click({ timeout: 30_000 });
+    const canvas = page.locator("canvas").last();
+    await expect(canvas).toHaveCSS("opacity", "1", { timeout: 15_000 });
+    const drawn = await canvas.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const frame = element.parentElement.getBoundingClientRect();
+      const pixels = element.getContext("2d").getImageData(0, 0, element.width, element.height).data;
+      const colours = new Set();
+      for (let i = 0; i < pixels.length; i += 4) colours.add(pixels.slice(i, i + 3).join());
+      return {
+        inFrame: box.left >= frame.left && box.top >= frame.top && box.right <= frame.right && box.bottom <= frame.bottom,
+        isSquare: Math.abs(box.width - box.height) < 2,
+        corner: pixels.slice(0, 3).join(),
+        colours: [...colours].sort(),
+      };
+    });
+    expect(drawn).toEqual({ inFrame: true, isSquare: true, corner: "255,255,255", colours: ["23,23,23", "255,255,255"] });
+  } finally {
+    await organizer("DELETE", `/trips/${tripId}`);
   }
 });
