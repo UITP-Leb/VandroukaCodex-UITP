@@ -20,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ApiError } from "@/lib/apiClient";
+import { catalogLocalizedCityLabel, catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { catalogPhotoApiUrl } from "@/lib/catalogPhoto";
 import {
   createGuestPlannerPreview,
@@ -508,7 +509,7 @@ export function GuestPlannerClient() {
               <span>{t("catalog.city")}</span>
               <select value={catalogCity} onChange={(event) => setCatalogCity(event.target.value)}>
                 <option value="">{t("catalog.allCities")}</option>
-                {catalogCities.map((city) => <option key={city} value={city}>{city}</option>)}
+                {catalogCities.map((city) => <option key={city} value={city}>{catalogLocalizedCityLabel(city, locale)}</option>)}
               </select>
             </label>
           </div>
@@ -535,7 +536,7 @@ export function GuestPlannerClient() {
                       </span>
                       <span className={styles.placeBody}>
                         <strong>{place.name}</strong>
-                        <small>{[place.city, place.region].filter(Boolean).join(" · ") || t("guestPlanner.destinations.belarus")}</small>
+                        <small>{[catalogLocalizedMeta(place, "city", locale), catalogLocalizedMeta(place, "region", locale)].filter(Boolean).join(" · ") || t("guestPlanner.destinations.belarus")}</small>
                         <span>{place.description}</span>
                       </span>
                     </button>
@@ -572,7 +573,7 @@ export function GuestPlannerClient() {
               {preview.plan.budget === 0 && <div className={styles.walkSuggestion}><Footprints size={18} />{t("guestPlanner.zeroBudget.preview")}</div>}
               <ol className={styles.routeList} aria-label={t("guestPlanner.preview.textAlternative")}>
                 <li className={styles.departureStop}><span>0</span><div><strong>{preview.plan.departure.label}</strong><small>{t("guestPlanner.preview.transitOnly")}</small></div></li>
-                {preview.plan.places.map((place, index) => <li key={place.id}><span>{index + 1}</span><div><strong>{place.name}</strong><small>{[place.city, place.region].filter(Boolean).join(" · ")}</small></div></li>)}
+                {preview.plan.places.map((place, index) => <li key={place.id}><span>{index + 1}</span><div><strong>{place.name}</strong><small>{[catalogLocalizedMeta(place, "city", locale), catalogLocalizedMeta(place, "region", locale)].filter(Boolean).join(" · ")}</small></div></li>)}
               </ol>
             </aside>
           </div>
