@@ -155,7 +155,7 @@ export function BillingDashboard() {
       }
       await loadSubscription();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }

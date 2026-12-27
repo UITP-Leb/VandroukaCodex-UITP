@@ -9,6 +9,8 @@ export interface TripsState {
   trips: Trip[];
   activeTrip: string | null;
   isLoading: boolean;
+  /** The last request for the list got no answer: an empty list then does not mean that there are no trips. */
+  loadFailed: boolean;
 
   // Sync with backend
   fetchTrips: () => Promise<void>;

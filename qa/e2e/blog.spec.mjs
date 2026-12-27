@@ -92,6 +92,29 @@ test("the saved list holds the saved articles only, in the language of the page 
   await expect(page.locator("body")).not.toContainText("Â");
 });
 
+test("the bookmark of an article is set and removed with Enter, the article itself opens from its card", async ({ page }) => {
+  await login(page);
+  await servePosts(page, [post(1)]);
+  const card = page.getByRole("article", { name: "Статья номер 1" });
+  const heading = page.getByRole("heading", { level: 1, name: "Статья номер 1" });
+  await page.goto("/en/dashboard/blog");
+  await card.getByRole("button", { name: "Save", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(card.getByRole("button", { name: "Remove from saved", exact: true })).toBeFocused();
+  await expect(heading).toHaveCount(0);
+
+  await page.goto("/en/dashboard/saved");
+  await card.getByRole("button", { name: "Remove from saved", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(card).toHaveCount(0);
+  await expect(heading).toHaveCount(0);
+
+  await page.goto("/en/dashboard/blog");
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(heading).toBeVisible();
+});
+
 test("a long article is not cut in silence, and an expired token does not turn the author away", async ({ page }) => {
   await login(page);
   const sent = [];

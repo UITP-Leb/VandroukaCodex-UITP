@@ -17,6 +17,7 @@ export const useTripsStore = create<TripsState>()(
       trips: [],
       activeTrip: null,
       isLoading: false,
+      loadFailed: false,
       ...createTripsSlice(set, get),
       ...createChatSlice(set, get),
       ...createMembersSlice(set, get),

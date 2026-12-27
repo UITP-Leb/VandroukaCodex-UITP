@@ -33,8 +33,18 @@ test("date wheel is keyboard selectable",async ({page})=>{
  await page.goto("/ru/events",{waitUntil:"domcontentloaded"});
  const current=page.locator('.beltrip-date-wheel [role="button"][tabindex="0"]').first();
  await expect(current).toBeVisible();
+ const day=page.locator('.beltrip-date-wheel [role="button"][aria-pressed="true"]');
+ await expect(day).toHaveCount(1);
  await current.focus();
  await page.keyboard.press("Enter");
+ const chosen=await day.innerText();
+ for(const key of ["ArrowDown","ArrowUp"]){
+  const from=await day.innerText();
+  await page.keyboard.press(key);
+  await expect.poll(()=>day.innerText()).not.toBe(from);
+  await expect(page.locator('.beltrip-date-wheel [role="button"]:focus')).toHaveAttribute("aria-pressed","true");
+ }
+ expect(await day.innerText()).toBe(chosen);
 });
 test("catalog search input has touch size",async ({page})=>{
  await page.setViewportSize({width:390,height:844});

@@ -13,7 +13,7 @@ import { useArticleScroll } from "../hooks/useArticleScroll";
 import { renderContent } from "./Blog";
 
 // Re-use PostCard and ArticleView from Blog.tsx via a local inline approach
-// to avoid circular imports Ð²Ð‚â€ we duplicate the minimal card+article shell here
+// to avoid circular imports — we duplicate the minimal card+article shell here
 // using the same styles from Blog.module.scss.
 import styles from "./Blog.module.scss";
 import { Badge } from "./ui/Badge";
@@ -25,7 +25,7 @@ import { type BlogCategory } from "../data/blogPosts";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
 import { formatLocaleDate } from "@/i18n/formatDate";
 
-// Ð²â€Ð‚Ð²â€Ð‚ helpers (same as Blog.tsx) Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚
+// ── helpers (same as Blog.tsx) ───────────────────────────────────────────────
 
 function formatDate(iso: string, locale: string) {
   return formatLocaleDate(new Date(iso), locale, {
@@ -45,7 +45,7 @@ function categoryTone(cat: BlogCategory) {
   return map[cat];
 }
 
-// Ð²â€Ð‚Ð²â€Ð‚ SavedPosts Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚
+// ── SavedPosts ───────────────────────────────────────────────────────────────
 
 export function SavedPosts() {
   const { t, i18n } = useTranslation();
@@ -77,7 +77,7 @@ export function SavedPosts() {
     setOpenPost(post);
   }
 
-  // Ð²â€Ð‚Ð²â€Ð‚ Article view Ð²â€Ð‚Ð²â€Ð‚
+  // ── Article view ──
   if (openPost) {
     const saved = isSaved(openPost.id);
     return (
@@ -153,7 +153,7 @@ export function SavedPosts() {
     );
   }
 
-  // Ð²â€Ð‚Ð²â€Ð‚ List view Ð²â€Ð‚Ð²â€Ð‚
+  // ── List view ──
   return (
     <div className={styles.blog} ref={listRef}>
       <header className={styles.pageHeader}>
@@ -183,7 +183,7 @@ export function SavedPosts() {
                   tabIndex={0}
                   aria-label={post.title}
                   onClick={() => openArticle(post)}
-                  onKeyDown={(e) => e.key === "Enter" && openArticle(post)}
+                  onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && openArticle(post)}
                 >
                   <div className={styles.cardImage}>
                     <img

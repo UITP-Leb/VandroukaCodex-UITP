@@ -71,7 +71,7 @@
 
 .submit {
   grid-column: 1 / -1; justify-self: start; border: 0; border-radius: $radius-control;
-  background: var(--c-brand); color: white; padding: $space-12 $space-20; font: inherit; font-weight: $fw-semibold; cursor: pointer;
+  background: var(--c-brand); color: var(--c-text-inverse); padding: $space-12 $space-20; font: inherit; font-weight: $fw-semibold; cursor: pointer;
   &:disabled { opacity: .6; cursor: wait; }
 }
 

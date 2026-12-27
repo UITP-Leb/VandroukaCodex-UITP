@@ -226,7 +226,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: #fff;
+    color: var(--c-text-inverse);
     box-shadow: var(--shadow-sm);
     transform: translateY(-1px);
   }
@@ -593,7 +593,7 @@
   height: 36px;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-13;
   font-weight: $fw-semibold;
   white-space: nowrap;
@@ -788,7 +788,7 @@
   flex-direction: column;
   gap: $space-12;
   position: sticky;
-  top: $space-20;
+  top: calc(var(--page-header-height, 0px) + #{$space-20});
   @media (max-width: $bp-lg) { position: static; flex-direction: row; flex-wrap: wrap; }
 }
 

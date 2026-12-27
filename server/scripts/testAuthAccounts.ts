@@ -128,6 +128,54 @@ try {
     assert.equal((await queryOne<{ language: string }>("SELECT profile_json ->> 'language' AS language FROM users WHERE email = $1", [unnamed]))?.language, "");
   });
 
+  await check("refusals and notes that a person reads come in the language of the site", async () => {
+    const user = await account("spoken");
+    const friend = await account("spoken-friend");
+    const newTrip = await call("POST", "/trips", { id: randomUUID(), name: "Spoken", workspaceMode: "group" }, friend.bearer);
+    assert.ok(newTrip.status < 300, JSON.stringify(newTrip.body));
+    const picture = (type: string, name: string) => async (headers: Record<string, string>): Promise<Reply> => {
+      const form = new FormData();
+      form.append(name, new Blob(["not a picture"], { type }), "photo");
+      const response = await fetch(`${base}/uploads/avatar`, { method: "POST", headers: { ...user.bearer, ...headers }, body: form });
+      return { status: response.status, body: (await response.json()) as Reply["body"] };
+    };
+    const as = (method: string, path: string, body?: unknown) => (headers: Record<string, string>) =>
+      call(method, path, body, { ...user.bearer, ...headers });
+    const answers: [string, number, "error" | "message", (headers: Record<string, string>) => Promise<Reply>][] = [
+      ["wrong current password", 400, "error", as("POST", "/auth/change-password", { currentPassword: "not-the-password", newPassword: "changed-password" })],
+      ["old reset link", 400, "error", as("POST", "/auth/reset-password", { token: "0".repeat(64), password: "changed-password" })],
+      ["old confirmation link", 400, "error", as("GET", `/auth/verify-email?token=${"0".repeat(64)}`)],
+      ["confirmation link without a token", 400, "error", as("GET", "/auth/verify-email")],
+      ["code was asked for", 200, "message", (headers) => call("POST", "/auth/email-code", { email: address("nobody") }, headers)],
+      ["address is confirmed already", 200, "message", as("POST", "/auth/verification-code", {})],
+      ["no session", 401, "error", (headers) => call("GET", "/friends", undefined, headers)],
+      ["old session", 401, "error", (headers) => call("GET", "/friends", undefined, { ...bearer("old"), ...headers })],
+      ["friend request to oneself", 400, "error", as("POST", "/friends", { email: user.email })],
+      ["friend request to an unknown address", 404, "error", as("POST", "/friends", { email: address("nobody") })],
+      ["answer to a request that is gone", 404, "error", as("POST", `/friends/requests/${randomUUID()}/accept`)],
+      ["old friend link", 404, "error", as("GET", `/friends/invites/${randomUUID()}`)],
+      ["unknown friend", 404, "error", as("DELETE", `/friends/${randomUUID()}`)],
+      ["trip of someone else", 404, "error", as("GET", `/trips/${newTrip.body.id}`)],
+      ["picture of a wrong type", 400, "error", picture("text/plain", "avatar")],
+      ["damaged picture", 400, "error", picture("image/png", "avatar")],
+      ["picture in a wrong field", 400, "error", picture("image/png", "photo")],
+    ];
+    for (const [name, status, field, ask] of answers) {
+      const texts: string[] = [];
+      for (const language of ["ru", "be", "en", "zh"]) {
+        const answer = await ask({ "accept-language": language });
+        assert.equal(answer.status, status, `${name}: ${JSON.stringify(answer.body)}`);
+        texts.push(String(answer.body[field]));
+      }
+      const [ru, be, en, zh] = texts as [string, string, string, string];
+      assert.match(ru, /[а-яё]/i, name);
+      assert.match(be, /[а-яёіў]/i, name);
+      assert.match(en, /^[\x20-\x7e]+$/, name);
+      assert.match(zh, /[\u4e00-\u9fff]/, name);
+      assert.equal(new Set(texts).size, 4, `${name}: ${texts.join(" | ")}`);
+    }
+  });
+
   await check("registration, confirmation by code and sign-in", async () => {
     const email = address("plain");
     const created = await register(email, "password-1");

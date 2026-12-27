@@ -44,10 +44,11 @@ export function ThemeSwitcher({ className }: { className?: string }) {
  * Clicking cycles between explicit light/dark.
  */
 export function ThemeToggle({ className }: { className?: string }) {
+  const { t } = useTranslation();
   const { theme, isHydrated, toggleTheme } = useTheme();
   const label = !isHydrated
-    ? "Theme"
-    : theme === "dark" ? "Light theme" : "Dark theme";
+    ? t("theme.label")
+    : `${t("theme.label")}: ${theme === "dark" ? t("theme.light") : t("theme.dark")}`;
   return (
     <button
       type="button"

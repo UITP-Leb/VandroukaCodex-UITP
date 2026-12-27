@@ -1,12 +1,15 @@
 /** The answers of the trip wizard: where the trip starts, what it visits and on which day. */
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import type { TFunction } from "i18next";
-import { fetchCatalogSuggestionsForPreferences } from "../src/lib/catalogLocations";
+import { catalogCategoryLabel, fetchCatalogSuggestionsForPreferences } from "../src/lib/catalogLocations";
 import { departureCity, departureLabel } from "../src/lib/departureLabel";
 import { orderPlacesFromDeparture } from "../src/lib/routeGeo";
 import { buildOriginStop, resolveDepartureCoordinates } from "../src/lib/routeLegRouting";
 import { tripDayDate } from "../src/lib/tripTravelDates";
 import { DEFAULT_DEPARTURE } from "../src/onboarding/onboardingTypes";
+import type { AppLocale } from "../src/i18n/locales";
+import type { CatalogLocation } from "../src/types/tripLocationsCatalog";
 import { mapYandexSearchResponse } from "../src/server/yandexTransport/yandexTransportMapper";
 
 const MINSK: [number, number] = [53.9006, 27.559];
@@ -81,4 +84,16 @@ for (const start of [{ lat: 55.75, lng: 37.62 }, undefined]) {
   assert.ok(requests.length > 0 && requests.every((params) => !params.has("nearLat") && !params.has("sort")));
 }
 
-console.log("trip wizard passed: start, order of places, days, prices and wishes");
+// A card names the kind of the place in the language of the page, a rare kind by its main category.
+Object.assign(globalThis, { require: createRequire(new URL("../src/i18n/messages.ts", import.meta.url)) });
+const { default: i18n, changeAppLanguage } = await import("../src/i18n/config");
+const cardLabels = async (language: AppLocale) => {
+  await changeAppLanguage(language);
+  return [["culture", "castle"], ["culture", "memorial"], ["nature", "Национальный парк"], ["food", undefined], ["culture", "ОБРАЗОВАТЕЛЬНЫЙ"]]
+    .map(([category, sourceCategory]) => catalogCategoryLabel({ category, sourceCategory } as CatalogLocation, i18n.t));
+};
+assert.deepEqual(await cardLabels("ru"), ["Замки", "Культура", "Природа", "Еда", "Культура"]);
+assert.deepEqual(await cardLabels("be"), ["Замкі", "Культура", "Прырода", "Ежа", "Культура"]);
+assert.deepEqual(await cardLabels("zh"), ["城堡", "文化", "自然", "美食", "文化"]);
+
+console.log("trip wizard passed: start, order of places, days, prices, wishes and card labels");

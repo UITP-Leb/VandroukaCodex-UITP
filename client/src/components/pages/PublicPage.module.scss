@@ -365,7 +365,7 @@
   padding: $space-8 $space-20;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-14;
   font-weight: $fw-semibold;
   cursor: pointer;
@@ -413,7 +413,7 @@
   padding: $space-8 $space-24;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-14;
   font-weight: $fw-semibold;
   cursor: pointer;
@@ -425,7 +425,7 @@
   @include transition-colors;
   @include focus-ring;
 
-  &:hover { background: var(--c-brand-hover); color: #fff; }
+  &:hover { background: var(--c-brand-hover); color: var(--c-text-inverse); }
 }
 
 // ── Pricing (tariffs page) ────────────────────────────────────────────────────
@@ -467,7 +467,7 @@
   left: 50%;
   transform: translateX(-50%);
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-11;
   font-weight: $fw-semibold;
   padding: 2px $space-10;
@@ -561,7 +561,7 @@
 
 .pricingBtnPrimary {
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   border-color: var(--c-brand);
 
   &:hover { background: var(--c-brand-hover); }
@@ -763,12 +763,12 @@
   padding: $space-8 $space-20;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-14;
   font-weight: $fw-semibold;
   text-decoration: none;
 
-  &:hover { background: var(--c-brand-hover); color: #fff; }
+  &:hover { background: var(--c-brand-hover); color: var(--c-text-inverse); }
 }
 
 .cmsFaqBlock {
@@ -885,6 +885,11 @@
 
   img { display: block; width: 150px; height: auto; }
   span { color: var(--c-text-subtle); font-size: $fs-11; font-weight: $fw-semibold; text-transform: uppercase; letter-spacing: .06em; }
+}
+
+/* The logo is dark blue on a transparent ground: swap light and dark, keep the hue. */
+:global([data-theme="dark"]) .sampleReceiptHeader img {
+  filter: invert(1) hue-rotate(180deg);
 }
 
 
@@ -1125,8 +1130,11 @@
 
 .page, .pageFull, .prose, .cmsRichText, .cmsBlock, .section,
 .paymentPartnerCard, .sampleReceipt, .contactGrid, .requisitesGrid {
-  min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+  min-width: 0; overflow-wrap: anywhere;
 }
+// The pages and the sample receipt keep their own reading width.
+.prose, .cmsRichText, .cmsBlock, .section,
+.paymentPartnerCard, .contactGrid, .requisitesGrid { max-width: 100%; }
 .prose, .cmsRichText {
   img, video, iframe { max-width: 100%; height: auto; }
   table { display: block; max-width: 100%; overflow-x: auto; }

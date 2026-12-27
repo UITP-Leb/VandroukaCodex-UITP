@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   const email = String(body.email ?? "").trim().toLowerCase();
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return NextResponse.json({ error: "Valid email required" }, { status: 400 });
+    return NextResponse.json({ code: "INVALID_EMAIL" }, { status: 400 });
   }
 
   try {

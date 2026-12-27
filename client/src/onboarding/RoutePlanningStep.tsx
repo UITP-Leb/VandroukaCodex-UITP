@@ -242,7 +242,7 @@ function DiscoverCard({
 }) {
   const { t } = useTranslation();
   const name = catalogDisplayName(place, locale);
-  const catLabel = catalogCategoryLabel(place);
+  const catLabel = catalogCategoryLabel(place, t);
   const imageSrc = resolveCatalogImageSrc(place);
 
   const reasonText = useMemo(() => {
