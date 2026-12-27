@@ -5,6 +5,7 @@ import { assertTripMember } from "../access.js";
 import { touchTrip } from "../onboarding.js";
 import { hub } from "../../ws/hub.js";
 import {
+  ImpossibleTripAnswersError,
   OnboardingAlreadyCompletedError,
   ensureTripCreationState,
   patchTripCreationState,
@@ -33,6 +34,9 @@ function organizerRequired(res: Response) {
 }
 
 function saveFailed(res: Response, error: unknown) {
+  if (error instanceof ImpossibleTripAnswersError) {
+    return res.status(400).json({ error: error.message, code: error.code });
+  }
   if (!(error instanceof OnboardingAlreadyCompletedError)) throw error;
   return res.status(409).json({ error: error.message, code: error.code });
 }

@@ -12,6 +12,7 @@ import { sendMail } from "../../lib/email.js";
 import { actionEmailHtml, tripInviteEmailCopy, normalizePublicMessageLocale } from "../../lib/publicMessageCopy.js";
 import { notificationEnabled } from "../../profile/defaults.js";
 import { releaseMemberPlacesInTx } from "../selectionChanges.js";
+import { revokeShareLinksOfMemberInTx } from "../shareService.js";
 import {
   GroupServiceError,
   auditGroupMutation,
@@ -304,6 +305,8 @@ async function removeMembership(
       actorUserId: actorId,
     });
 
+    await revokeShareLinksOfMemberInTx(client, memberId, tripId);
+
     await auditGroupMutation(client, {
       tripId,
       actorUserId: actorId,
@@ -362,6 +365,33 @@ membersRouter.delete("/members/:memberId", async (req: AuthedRequest, res: Respo
   hub.broadcast(tripId, { type: selfLeave ? "member_left" : "member_removed", userId: memberId });
   hub.disconnectUser(tripId, memberId, selfLeave ? "You left the trip" : "Trip membership removed");
   return res.status(204).end();
+});
+
+const preferencesSchema = z.object({
+  dietaryRestrictions: z.string().trim().max(500),
+  activityLevel: z.enum(["low", "medium", "high"]),
+  bringing: z.string().trim().max(500),
+  notes: z.string().trim().max(2000),
+});
+
+/** Everybody fills in their own preferences; the organizer may do it for the others. */
+membersRouter.patch("/members/:memberId/preferences", async (req: AuthedRequest, res: Response) => {
+  const tripId = req.params.tripId!;
+  const memberId = z.string().uuid().parse(req.params.memberId);
+  const own = memberId.toLowerCase() === req.user!.sub.toLowerCase();
+  const access = await authorizeTrip(tripId, req.user!.sub, own ? "workspace:collaborate" : "group:manage");
+  if (!access.ok) return res.status(access.status).json({ error: access.error, code: access.code });
+  const parsed = preferencesSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid payload", code: "INVALID_PAYLOAD" });
+  const saved = await query<{ preferences: unknown }>(
+    `UPDATE trip_members SET preferences_json = $3::jsonb
+      WHERE trip_id = $1 AND user_id = $2
+      RETURNING preferences_json AS preferences`,
+    [tripId, memberId, JSON.stringify(parsed.data)],
+  );
+  if (!saved[0]) return res.status(404).json({ error: "Member not found", code: "MEMBER_NOT_FOUND" });
+  hub.broadcast(tripId, { type: "trip_updated" });
+  return res.json(saved[0]);
 });
 
 membersRouter.post("/leave", async (req: AuthedRequest, res: Response) => {

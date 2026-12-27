@@ -33,7 +33,7 @@ import { participantTransportRouter } from "./participantTransport.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import { strictIsoDate, inclusiveTripDays } from "../../lib/strictTripDates.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
-import { budgetCurrencySchema, changeBudgetCurrencyInTx } from "../budgetCurrency.js";
+import { budgetCurrencySchema, changeBudgetCurrencyInTx, exceedsBudgetCap } from "../budgetCurrency.js";
 import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
 import {
   defaultTripCreationState,
@@ -217,7 +217,7 @@ tripsRouter.get("/", async (req: AuthedRequest, res) => {
 
 const createSchema = z.object({
   id: z.string().min(1).optional(),
-  name: z.string().min(1).max(MAX_TITLE_LENGTH),
+  name: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
   description: z.string().max(MAX_TEXT_LENGTH).optional(),
 });
 
@@ -255,7 +255,7 @@ tripsRouter.post("/", async (req: AuthedRequest, res) => {
   });
 
   const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
-  if (!trip) return res.status(404).json({ error: "Trip not found" });
+  if (!trip) return res.status(created ? 500 : 404).json({ error: created ? "Failed to create trip" : "Trip not found" });
   // Saving under another id would leave the caller with an empty trip nobody asked for.
   if (trip.owner_id !== userId) {
     return res.status(409).json({ error: "This trip id is already in use", code: "TRIP_ID_TAKEN" });
@@ -283,13 +283,16 @@ tripsRouter.get("/:tripId", async (req: AuthedRequest, res) => {
   });
 });
 
+/** Every day of a trip becomes rows of the calendar. */
+const MAX_TRIP_DAYS = 366;
+
 export const patchSchema = z.object({
-  name: z.string().max(MAX_TITLE_LENGTH).optional(),
+  name: z.string().trim().min(1).max(MAX_TITLE_LENGTH).optional(),
   description: z.string().max(MAX_TEXT_LENGTH).optional(),
   note: z.string().max(MAX_TEXT_LENGTH).optional(),
   startDate: z.string().refine(strictIsoDate).optional().nullable(),
   endDate: z.string().refine(strictIsoDate).optional().nullable(),
-  totalBudget: z.number().optional(),
+  totalBudget: z.number().min(0).optional(),
   currency: budgetCurrencySchema.optional(),
   workspaceMode: z.enum(["solo", "group"]).optional(),
   route: z.any().optional(),
@@ -334,8 +337,12 @@ export async function changeTripSettings(
     if (dateFieldsProvided && (!nextStart || !nextEnd || !strictIsoDate(nextStart) || !strictIsoDate(nextEnd) || nextStart > nextEnd)) {
       return { code: "TRIP_DATE_INVALID", status: 400 };
     }
+    if (totalBudget !== undefined && exceedsBudgetCap(totalBudget, currency ?? current.rows[0].currency)) {
+      return { code: "BUDGET_CAP_EXCEEDED", status: 400 };
+    }
     if (datesChanged && nextStart && nextEnd) {
       const maxDay = inclusiveTripDays(nextStart, nextEnd);
+      if (maxDay > MAX_TRIP_DAYS) return { code: "TRIP_TOO_LONG", status: 400 };
       const outsideStops = await client.query<{ id: string }>(
         "SELECT id FROM route_stops WHERE trip_id = $1 AND (day > $2 OR day < 1) LIMIT 1",
         [trip.id, maxDay]
@@ -428,6 +435,10 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
         ? "Calendar contains scheduled events outside the new dates. Move them first."
         : result.code === "WORKSPACE_MODE_GROUP_REQUIRED"
         ? "Remove other group members before switching to a solo trip."
+        : result.code === "BUDGET_CAP_EXCEEDED"
+        ? "The budget is above the allowed limit."
+        : result.code === "TRIP_TOO_LONG"
+        ? `A trip may last up to ${MAX_TRIP_DAYS} days.`
         : "Invalid trip date range",
     });
   }

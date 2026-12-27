@@ -733,7 +733,7 @@ function PersonalSessionPageView({
     const invite = await createInviteLink(window.location.origin, {
       name: profile.name || user?.name || t("personal.profile.traveler"),
       email: profile.email || user?.email || "traveler@vandrouka.local",
-      avatar: initials(profile.name || user?.name || t("personal.profile.traveler")) || t("personal.profile.initialsFallback"),
+      avatar: user?.avatar || profile.avatar,
     });
     return invite.url;
   }
