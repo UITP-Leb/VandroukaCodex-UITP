@@ -7,6 +7,7 @@ import { allEvents } from "@/landing/data/eventsData";
 const ROUTES = [
   { path: "/", changeFrequency: "weekly" as const, priority: 1 },
   { path: "/about", changeFrequency: "monthly" as const, priority: 0.7 },
+  { path: "/planner", changeFrequency: "monthly" as const, priority: 0.8 },
   { path: "/contacts", changeFrequency: "monthly" as const, priority: 0.6 },
   { path: "/journal", changeFrequency: "weekly" as const, priority: 0.8 },
   { path: "/events", changeFrequency: "weekly" as const, priority: 0.8 },
@@ -14,8 +15,6 @@ const ROUTES = [
   { path: "/catalog", changeFrequency: "weekly" as const, priority: 0.8 },
   { path: "/faq", changeFrequency: "monthly" as const, priority: 0.6 },
   { path: "/tariffs", changeFrequency: "monthly" as const, priority: 0.6 },
-  { path: "/privacy", changeFrequency: "yearly" as const, priority: 0.3 },
-  { path: "/terms", changeFrequency: "yearly" as const, priority: 0.3 },
   ...articles.map((article) => ({
     path: `/article/${article.id}`,
     changeFrequency: "monthly" as const,
