@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import Footer from "../components/Footer";
 import Header from "../components/Header";
 import NotFoundNotice from "../components/NotFoundNotice";
-import { allEvents, isAnnualSourceEvent, eventDateConfirmedForYear, eventYear, annualEventDateNotice, type AppEvent } from "../data/eventsData";
+import { allEvents, annualDateIsOpen, annualEventDateNotice, type AppEvent } from "../data/eventsData";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent } from "@/i18n/eventLocalization";
@@ -18,6 +18,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
 import { addCalendarEventToTrip, canAddEventToRoute, eventHasRouteCoordinates, tripForEvent } from "@/lib/calendarEventRoute";
 import { getListedTrips } from "@/lib/tripList";
+import { getAccessToken } from "@/lib/apiClient";
 import { showToast, Toaster } from "@/lib/toast";
 
 /** The public pages do not load the colours of the app that the messages are painted with. */
@@ -61,9 +62,7 @@ function EventDetail({ id, known }: { id: string; known: AppEvent | null }) {
   const sourceEvent = cmsEvents.find((item) => item.id === id) ?? known;
   const event = sourceEvent ? localizeEvent(sourceEvent, locale) : null;
   const formattedDate = event ? formatEventDate(event, BROWSER_LOCALE_TAGS[locale]) : "";
-  const currentYear = new Date().getFullYear();
-  const dateOpen = sourceEvent != null && isAnnualSourceEvent(sourceEvent)
-    && !eventDateConfirmedForYear(sourceEvent, Math.max(currentYear, eventYear(sourceEvent) ?? 0));
+  const dateOpen = sourceEvent != null && annualDateIsOpen(sourceEvent, new Date().getFullYear());
   const officialLink = event?.link && /^https?:\/\//i.test(event.link) ? event.link : null;
   const mapLink = eventHasRouteCoordinates(sourceEvent)
     ? `https://yandex.ru/maps/?pt=${event.longitude},${event.latitude}&z=14&l=map`
@@ -81,6 +80,8 @@ function EventDetail({ id, known }: { id: string; known: AppEvent | null }) {
         router.push(`${withLocale("/auth", locale)}?redirect=${encodeURIComponent(withLocale(`/event/${sourceEvent.id}`, locale))}`);
         return;
       }
+      // Without an answer of the server nothing is known about the trips, so this is a failure, not a missing trip.
+      if (!getAccessToken()) throw new Error("SESSION_UNAVAILABLE");
       await useTripsStore.getState().fetchTrips();
       const { trips, activeTrip } = useTripsStore.getState();
       const tripId = tripForEvent(sourceEvent, getListedTrips(trips), activeTrip);
@@ -97,6 +98,8 @@ function EventDetail({ id, known }: { id: string; known: AppEvent | null }) {
         showToast.info(t("publicUi.eventDateOutsideTrip"));
       } else if (error instanceof Error && error.message === "EVENT_DATE_MISSING") {
         showToast.info(t("onboarding.transportReasonSelectDate"));
+      } else if (error instanceof Error && error.message === "EVENT_ALREADY_ADDED") {
+        showToast.info(t("onboarding.alreadyInRoute"));
       } else {
         showToast.error(t("tripWorkspace.route.nearbySuggestion.addError"));
       }
