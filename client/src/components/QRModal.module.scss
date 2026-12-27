@@ -166,7 +166,7 @@
   @include transition-colors;
   @include focus-ring;
 
-  &:hover { background: var(--c-brand); color: #fff; }
+  &:hover { background: var(--c-brand); color: var(--c-text-inverse); }
 }
 
 // ── Hint ──────────────────────────────────────────────────────────────────────

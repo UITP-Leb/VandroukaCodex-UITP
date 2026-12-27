@@ -1,57 +1,13 @@
 import "../src/env.js";
 import { query } from "../src/db.js";
-import {
-  approvePhotoCandidate,
-  searchAndStorePhotoCandidates,
-  type PhotoCandidate,
-} from "../src/catalog/photoCandidates.js";
-import { isAllowedPhotoLicense } from "../src/catalog/contracts.js";
+import { approvePhotoCandidate, searchAndStorePhotoCandidates } from "../src/catalog/photoCandidates.js";
+import { isConfidentPhotoCandidate } from "../src/catalog/photoIdentity.js";
+import { hiddenByEditorSql } from "../src/catalog/contracts.js";
 
 const apply = process.argv.includes("--apply");
 const requireAll = process.argv.includes("--require-all");
 const limitArg = process.argv.find((arg) => arg.startsWith("--limit="))?.split("=")[1];
 const limit = Math.max(1, Math.min(250, Number.parseInt(limitArg || "250", 10) || 250));
-
-const STOP = new Set([
-  "беларусь", "белорусский", "белорусская", "национальный", "национального", "парк", "заказник",
-  "республиканский", "область", "район", "музей", "комплекс", "церковь", "костел", "костёл", "замок",
-  "площадка", "праздника", "традиция", "обряд", "центр", "государственный", "the", "national", "park",
-  "belarus", "museum", "church", "castle", "complex", "reserve",
-]);
-
-function norm(value: string | null | undefined): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/ё/g, "е")
-    .normalize("NFKD")
-    .replace(/[^a-zа-я0-9]+/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function strongTokens(values: Array<string | null | undefined>): string[] {
-  return [...new Set(values.flatMap((value) => norm(value).split(" "))
-    .filter((token) => token.length >= 4 && !STOP.has(token)))];
-}
-
-function confidentCandidate(row: { name: string; city: string | null; aliases: string[] | null }, candidate: PhotoCandidate): boolean {
-  if (candidate.provider !== "wikimedia" || !candidate.rightsVerified || !candidate.licenseCode || !candidate.attribution) return false;
-  if (!isAllowedPhotoLicense(candidate.licenseCode)) return false;
-  if ((candidate.width ?? 0) < 1400 || (candidate.height ?? 0) < 700) return false;
-  if (candidate.score < 5.3) return false;
-
-  const title = norm(candidate.title);
-  const nameTokens = strongTokens([row.name, ...(row.aliases ?? [])]);
-  const matches = nameTokens.filter((token) => title.includes(token));
-  const longDistinctive = matches.some((token) => token.length >= 7);
-  const city = norm(row.city);
-  const cityMatch = Boolean(city && city.split(" ").some((token) => token.length >= 4 && title.includes(token)));
-
-  // Two independent name tokens is strong enough. For short names such as
-  // "Ельня" or Struve station names, require a long distinctive token plus a
-  // city match or a high provider score.
-  return matches.length >= 2 || (longDistinctive && (cityMatch || candidate.score >= 6.8));
-}
 
 type Row = { id: string; name: string; city: string | null; aliases: string[] | null };
 const rows = await query<Row>(
@@ -61,6 +17,7 @@ const rows = await query<Row>(
    JOIN public.location_catalog_sources lcs ON lcs.catalog_id=lc.id
    LEFT JOIN public.location_catalog_photos lcp ON lcp.catalog_id=lc.id
    WHERE lcs.metadata_json->>'sourceRegistry'='belarus-by-v2'
+     AND NOT ${hiddenByEditorSql("lc")}
      AND (
        lcp.catalog_id IS NULL OR lcp.is_approved=false OR lcp.attribution IS NULL OR btrim(lcp.attribution)='' OR
        lcp.license_code IS NULL OR btrim(lcp.license_code)='' OR lcp.source_page_url IS NULL OR
@@ -84,7 +41,7 @@ for (let index = 0; index < rows.length; index += 1) {
   const row = rows[index]!;
   try {
     const result = await searchAndStorePhotoCandidates(row.id, { providers: ["wikimedia"], perProvider: 20 });
-    const candidate = result.candidates.find((item) => item.status !== "rejected" && confidentCandidate(row, item));
+    const candidate = result.candidates.find((item) => item.status !== "rejected" && isConfidentPhotoCandidate(row, item));
     if (!candidate?.id) {
       report.push({ id: row.id, name: row.name, status: "needs-photo-review", candidates: result.candidates.length, warnings: result.warnings });
       continue;
@@ -116,6 +73,7 @@ const remainingRows = await query<{ count: string | number }>(
      JOIN public.location_catalog_sources lcs ON lcs.catalog_id=lc.id
      LEFT JOIN public.location_catalog_photos lcp ON lcp.catalog_id=lc.id
     WHERE lcs.metadata_json->>'sourceRegistry'='belarus-by-v2'
+      AND NOT ${hiddenByEditorSql("lc")}
       AND (
         lcp.catalog_id IS NULL OR lcp.is_approved=false OR lcp.attribution IS NULL OR btrim(lcp.attribution)='' OR
         lcp.license_code IS NULL OR btrim(lcp.license_code)='' OR lcp.source_page_url IS NULL OR

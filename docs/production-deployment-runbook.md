@@ -7,7 +7,7 @@ Read this only for an explicitly authorized release. A push to branch `deploy` r
 1. GitHub Actions (`.github/workflows/deploy.yml`) checks types, tests, builds and the release gate of the exact commit, and runs the database, API and browser suites of `checks.yml` on it. Nothing is released before all of them are green.
 2. It calls `POST /remote-api/deploy` with the full commit SHA. The server accepts only the configured repository, branch `deploy` and the bearer token, and refuses a second release while one runs.
 3. The runner leaves the process tree of the server and of the terminal, so neither `pm2 stop` nor a lost SSH connection ends it. It refuses to start with less than 3 GB of free disk (`DEPLOY_MIN_FREE_MB`). It builds the commit in its own folder while the current version stays online: `npm ci`, types and builds for `server/` and `client/`, then `node qa/run-production-static.mjs`, then the preflight of catalog translations.
-4. It stops PM2, creates and validates a fresh database dump, applies the SQL and Payload migrations, syncs site content and events, and starts the new version.
+4. It stops PM2, creates and validates a fresh dump of every table, applies the SQL and Payload migrations, syncs site content and events, and starts the new version.
 5. It checks `/api/health` and `/auth`. If anything fails after the stop, it restores the dump and the previous PM2 processes, checks both addresses again and reports `rolled_back`. The restore replaces everything in the schemas `public` and `cms`, so tables of the failed release disappear, and first ends the other sessions of its database user. `failed` after the stop means that the rollback did not bring the site back: look at the server at once.
 6. GitHub Actions waits for the result and turns red unless this exact commit is active.
 
@@ -68,12 +68,21 @@ The release goes on when the connection is lost. Its log is `/var/lib/vandrouka-
 
 Do the same once, without `--rotate-secret`, on a server whose runner is older: `grep -c -e --detached /var/lib/vandrouka-deploy/deploy-runner.sh` prints `0`. Such a runner is stopped by its own `pm2 stop` when GitHub starts it.
 
+The script writes its settings to `/var/www/vandrouka/server/.env.production`, creates a token when that file has none, and ends with a check that the running server uses it.
+
 Then set two GitHub Actions secrets: `VANDROUKA_DEPLOY_TOKEN` with the value of `/root/.vandrouka_deploy_secret`, and `VANDROUKA_PUBLIC_URL` with `https://beltripplanner.com`. After a rotation update the secret in GitHub as well.
 
 Install the daily database backup. The timer uses `/var/www/vandrouka-current`, so it needs one finished release:
 
 ```bash
 bash /var/www/vandrouka-current/scripts/install-db-backup-timer.sh
+```
+
+Run it again when a release changes `ops/systemd/`. The copy reads the settings file of the server and leaves out the data of the knowledge index, which the worker builds again. A failed copy sends a letter to `SUPPORT_EMAIL`. Look at the age of the newest copy now and then:
+
+```bash
+systemctl list-timers vandrouka-db-backup.timer
+ls -lt /var/backups/vandrouka/postgres | head -4
 ```
 
 The server accepts releases of one repository, `DEPLOY_EXPECTED_REPO` in its environment file. To move to another repository, change the origin of the checkout and name the new one once:

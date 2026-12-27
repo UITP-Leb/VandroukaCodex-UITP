@@ -167,7 +167,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: white;
+    color: var(--c-text-inverse);
     border-color: var(--c-brand);
   }
 }
@@ -256,7 +256,7 @@
   }
 
   // Next to the chat the cards stand in a narrow panel, however wide the window is.
-  @media (min-width: 1025px) {
+  @media (min-width: 1280px) {
     .embedded & {
       grid-template-columns: 1fr;
     }
@@ -957,7 +957,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: #fff;
+    color: var(--c-text-inverse);
   }
 }
 
@@ -1100,7 +1100,7 @@
   font-size: 0.75rem;
   font-weight: 600;
   background: var(--c-brand);
-  color: white;
+  color: var(--c-text-inverse);
   border: none;
   border-radius: $radius-md;
   cursor: pointer;
@@ -1150,7 +1150,8 @@
 
 
 // Member/invite administration: keyboard-safe, scrollable touch sheet.
-.container, .header, .membersGrid, .memberCard, .pendingItem { min-width: 0; max-width: 100%; }
+.container, .header, .membersGrid, .memberCard, .pendingItem { min-width: 0; }
+.header, .membersGrid, .memberCard, .pendingItem { max-width: 100%; }
 @media (max-width: $breakpoint-md) {
   .invitePanel {
     max-width: min(520px, 100vw); max-height: 100dvh; height: 100dvh;

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { allEvents, categoriesWithEvents, eventsForCalendarSelectionAcrossYears, isAnnualSourceEvent, isListedEvent, eventDateConfirmedForYear, annualEventDateNotice, type EventCategoryId } from "../data/eventsData";
+import { allEvents, categoriesWithEvents, eventsForCalendarSelectionAcrossYears, isListedEvent, annualDateIsOpen, annualEventDateNotice, type EventCategoryId } from "../data/eventsData";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent, localizedEventCategory } from "@/i18n/eventLocalization";
@@ -15,6 +15,7 @@ import { formatLocaleDate } from "@/i18n/formatDate";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { useLandingCalendar } from "../lib/useLandingCalendar";
 import { useLandingDateSwipe } from "../lib/useLandingDateSwipe";
+import { onDateWheelKeyDown } from "../lib/dateWheelKeys";
 
 const ITEM_HEIGHT = 100;
 const WHEEL_STEP_DELAY_MS = 300;
@@ -104,7 +105,7 @@ function Events() {
               {t("events.allTitle")}
             </h1>
 
-            {events.some((event) => isAnnualSourceEvent(event) && !eventDateConfirmedForYear(event, visibleDate.getFullYear())) ? (
+            {events.some((event) => annualDateIsOpen(event, visibleDate.getFullYear())) ? (
               <p className="beltrip-annual-date-notice">{annualEventDateNotice(locale)}</p>
             ) : null}
             <div className="mt-8 flex flex-wrap gap-2 md:gap-3">
@@ -221,7 +222,8 @@ function Events() {
                           role="button"
                         tabIndex={isActive ? 0 : -1}
                         aria-label={formatLocaleDate(day.value, localeTag, { day: "numeric", month: "long" })}
-                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setScrollIndex(day.index); } }}
+                        onKeyDown={(e) => onDateWheelKeyDown(e, day.index, setScrollIndex)}
+                        aria-pressed={isActive}
                         onClick={() => setScrollIndex(day.index)}
                           aria-current={day.index === todayIndex ? "date" : undefined}
                           title={day.index === todayIndex ? t("events.today") : undefined}
@@ -267,7 +269,7 @@ function Events() {
                       className="min-w-0"
                     >
                       <Link
-                      href={withLocale(`/event/${event.id}`, locale)}
+                      href={withLocale(`/event/${encodeURIComponent(event.id)}`, locale)}
                       className="group relative block aspect-square h-full w-full overflow-hidden rounded-3xl bg-neutral-100 transition-transform duration-300 md:hover:-translate-y-2"
                     >
                       {event.image ? (

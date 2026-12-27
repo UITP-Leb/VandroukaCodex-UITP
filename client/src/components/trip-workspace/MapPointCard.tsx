@@ -97,6 +97,7 @@ export function MapPointCard({ cardRef, stop, onClose, onMoreInfo }: MapPointCar
         onMoreInfo();
       }}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (!onMoreInfo || (event.key !== "Enter" && event.key !== " ")) return;
         event.preventDefault();
         onMoreInfo();

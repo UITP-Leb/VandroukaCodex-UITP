@@ -5,10 +5,13 @@ import {
   BELARUS_TRAVEL_BASE_URL,
   BELARUS_TRAVEL_REUSE_NOTICE,
   discoverBelarusTravelLandmarks,
+  failedPagesProblem,
   fetchBelarusTravelText,
   geocodeBelarusTravelCard,
   getBelarusTravelGeoapifyApiKey,
   hasBelarusTravelReuseNotice,
+  maxFailedPercent,
+  mentionsLodging,
   parseBelarusTravelLandmark,
   stableBelarusTravelId,
   type BelarusTravelCard,
@@ -37,6 +40,7 @@ type Args = {
   minCoveragePercent: number;
   cleanOutDir: boolean;
   geoapifyMaxRequests: number;
+  maxFailedPercent: number;
 };
 
 function parseArgs(argv: string[]): Args {
@@ -54,6 +58,7 @@ function parseArgs(argv: string[]): Args {
     outDir: value("--out") ?? path.resolve(process.cwd(), ".cache", "belarus-travel-snapshot"),
     minCoveragePercent: Math.max(0, Math.min(100, Number(value("--min-coverage") ?? 75))),
     cleanOutDir: argv.includes("--clean"),
+    maxFailedPercent: maxFailedPercent(argv),
     geoapifyMaxRequests: Math.max(1, Math.min(3, Math.floor(Number(value("--geoapify-max-requests") ?? 3)))),
   };
 }
@@ -69,9 +74,9 @@ async function writeJson(file: string, value: unknown) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const photosDir = path.join(args.outDir, "photos");
-  if (args.cleanOutDir) await fs.rm(args.outDir, { recursive: true, force: true });
-  await fs.mkdir(photosDir, { recursive: true });
+  // A clean run collects next to the former snapshot and replaces it only when the new one is good.
+  const workDir = args.cleanOutDir ? `${args.outDir.replace(/[\\/]+$/, "")}.partial` : args.outDir;
+  const photosDir = path.join(workDir, "photos");
 
   const geoapifyConfigured = Boolean(getBelarusTravelGeoapifyApiKey());
   if (args.geocode && !geoapifyConfigured) {
@@ -97,6 +102,9 @@ async function main() {
     throw new Error(`Requested ${args.limit} URLs at offset ${args.offset}, but only ${selectedUrls.length} are available.`);
   }
 
+  if (args.cleanOutDir) await fs.rm(workDir, { recursive: true, force: true });
+  await fs.mkdir(photosDir, { recursive: true });
+
   const results: SnapshotItem[] = new Array(selectedUrls.length);
   let cursor = 0;
   let completed = 0;
@@ -115,7 +123,7 @@ async function main() {
           const image = await probeCatalogPhotoFromUrl(card.imageUrl);
           const absolute = path.join(photosDir, `${id}.webp`);
           await fs.writeFile(absolute, image.webp);
-          localPhoto = path.relative(args.outDir, absolute).replace(/\\/g, "/");
+          localPhoto = path.relative(workDir, absolute).replace(/\\/g, "/");
         } catch (error) {
           photoError = error instanceof Error ? error.message : String(error);
         }
@@ -130,7 +138,8 @@ async function main() {
         url,
         id,
         status,
-        reason: status === "needs-geocode" ? "coordinates-not-resolved" : status === "lodging" ? "lodging-owned-by-live-provider" : undefined,
+        reason: status === "needs-geocode" ? "coordinates-not-resolved" : status === "lodging" ? "lodging-owned-by-live-provider"
+          : mentionsLodging(card) ? "check: lodging is mentioned in the description" : undefined,
         card,
         localPhoto,
         photoError,
@@ -173,7 +182,8 @@ async function main() {
   const attractionItems = results.filter((item) => item.card && item.card.objectKind !== "lodging");
   const readyAttractions = attractionItems.filter((item) => item.card!.latitude != null && item.card!.longitude != null).length;
   const coveragePercent = attractionItems.length ? Math.round((readyAttractions / attractionItems.length) * 1000) / 10 : 0;
-  const qualityGatePassed = coveragePercent >= args.minCoveragePercent;
+  const failedProblem = failedPagesProblem(results.length, counts.failed ?? 0, args.maxFailedPercent);
+  const qualityGatePassed = coveragePercent >= args.minCoveragePercent && !failedProblem;
   const photoCandidates = results.filter((item) => Boolean(item.card?.imageUrl)).length;
   const photoDownloaded = results.filter((item) => Boolean(item.localPhoto)).length;
   const photoFailed = results.filter((item) => Boolean(item.photoError)).length;
@@ -200,6 +210,8 @@ async function main() {
       readyAttractions,
       coveragePercent,
       minCoveragePercent: args.minCoveragePercent,
+      failed: counts.failed ?? 0,
+      maxFailedPercent: args.maxFailedPercent,
       qualityGatePassed,
       photoCandidates,
       photoDownloaded,
@@ -210,8 +222,8 @@ async function main() {
     byCity,
     results,
   };
-  await writeJson(path.join(args.outDir, "places.json"), snapshot);
-  await writeJson(path.join(args.outDir, "report.json"), {
+  await writeJson(path.join(workDir, "places.json"), snapshot);
+  await writeJson(path.join(workDir, "report.json"), {
     generatedAt: snapshot.generatedAt,
     source: snapshot.source,
     discovered: snapshot.discovered,
@@ -222,16 +234,22 @@ async function main() {
     byCity,
   });
 
-  console.log(`[snapshot] places=${path.join(args.outDir, "places.json")}`);
-  console.log(`[snapshot] report=${path.join(args.outDir, "report.json")}`);
-  console.log(`[snapshot] photos=${photosDir}`);
+  const savedDir = qualityGatePassed ? args.outDir : workDir;
+  if (savedDir !== workDir) {
+    await fs.rm(savedDir, { recursive: true, force: true });
+    await fs.rename(workDir, savedDir);
+  }
+  console.log(`[snapshot] places=${path.join(savedDir, "places.json")}`);
+  console.log(`[snapshot] report=${path.join(savedDir, "report.json")}`);
+  console.log(`[snapshot] photos=${path.join(savedDir, "photos")}`);
   console.log(`[snapshot] summary ${JSON.stringify(counts)}`);
   console.log(`[snapshot] quality ${JSON.stringify(snapshot.quality)}`);
   if (!qualityGatePassed) {
-    console.log(`[snapshot] FAIL coverage ${coveragePercent}% < required ${args.minCoveragePercent}%; snapshot was saved, but it must NOT be imported.`);
+    const problem = failedProblem ?? `coverage ${coveragePercent}% < required ${args.minCoveragePercent}%`;
+    console.log(`[snapshot] FAIL ${problem}; snapshot was saved to ${savedDir}, but it must NOT be imported.`);
     process.exitCode = 1;
   } else {
-    console.log(`[snapshot] PASS coverage ${coveragePercent}% >= required ${args.minCoveragePercent}%.`);
+    console.log(`[snapshot] PASS coverage ${coveragePercent}% >= required ${args.minCoveragePercent}%, failed pages: ${counts.failed ?? 0}.`);
   }
   console.log("[snapshot] PostgreSQL was NOT modified.");
 }

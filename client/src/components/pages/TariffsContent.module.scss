@@ -179,7 +179,7 @@
   padding: $space-1 $space-10;
   border-radius: $radius-full;
   background: linear-gradient(135deg, var(--c-brand), color-mix(in srgb, var(--c-brand) 70%, #000));
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-11;
   font-weight: $fw-bold;
   letter-spacing: $letter-meta;
@@ -319,7 +319,7 @@
 
 .cardCtaPrimary {
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   border-color: var(--c-brand);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--c-brand) 25%, transparent);
 
@@ -574,7 +574,7 @@
   padding: $space-8 $space-24;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-14;
   font-weight: $fw-semibold;
   text-decoration: none;
@@ -646,7 +646,9 @@
 }
 
 .hero, .comparisonSection, .faqSection, .bottomCta,
-.pricingGrid, .pricingCard { min-width: 0; max-width: 100%; }
+.pricingGrid, .pricingCard { min-width: 0; }
+// The plans on a tablet, the comparison and the questions keep their own reading width.
+.hero, .bottomCta, .pricingCard { max-width: 100%; }
 .heroTitle, .cardDesc, .featureItem, .bottomCtaTitle { overflow-wrap: anywhere; }
 @media (max-width: $bp-md) {
   .billingToggle { max-width: calc(100vw - 24px); }

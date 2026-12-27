@@ -1,8 +1,13 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Rate, Trend, Counter } from 'k6/metrics';
+import { assertTestServer, targetUrl } from './target.js';
 
-const BACKEND = (__ENV.BACKEND_URL || 'http://127.0.0.1:4000').replace(/\/$/, '');
+// This script writes to the database, so an address alone is not enough.
+if (__ENV.QA_LOAD_CONFIRM !== 'YES') {
+  throw new Error('This test writes messages, votes and tasks. Set QA_LOAD_CONFIRM=YES to run it against BACKEND_URL');
+}
+const BACKEND = targetUrl('BACKEND_URL', __ENV.BACKEND_URL);
 const USERS = Math.max(1, Number(__ENV.USERS || 100));
 const HOLD = __ENV.HOLD || '3m';
 
@@ -55,6 +60,12 @@ export const options = {
   },
   userAgent: 'BELTRIP-MultiUser-Write-QA/k6',
 };
+
+/** Runs once before the load. */
+export function setup() {
+  const url = `${BACKEND}/api/health`;
+  assertTestServer(url, http.get(url, { timeout: '10s', tags: { phase: 'preflight' } }), __ENV.QA_LOAD_ALLOW_PROD);
+}
 
 function fixtureForVu() {
   return activeUsers[(__VU - 1) % activeUsers.length];

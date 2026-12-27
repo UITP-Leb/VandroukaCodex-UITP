@@ -1,8 +1,9 @@
 import { performance } from 'node:perf_hooks';
 import fs from 'node:fs';
+import { assertAnswers, assertTestServer, targetUrl } from './target.js';
 
-const APP = (process.env.APP_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
-const BACKEND = (process.env.BACKEND_URL || 'http://127.0.0.1:4000').replace(/\/$/, '');
+const APP = targetUrl('APP_URL', process.env.APP_URL);
+const BACKEND = targetUrl('BACKEND_URL', process.env.BACKEND_URL);
 function positiveNumber(raw, fallback, minimum = 1) {
   const value = Number(raw);
   return Number.isFinite(value) && value >= minimum ? value : fallback;
@@ -13,8 +14,14 @@ const DURATION_SECONDS = positiveNumber(process.env.DURATION_SECONDS, 120, 10);
 const TIMEOUT_MS = positiveNumber(process.env.REQUEST_TIMEOUT_MS, 10000, 1000);
 const AUTH_TOKEN = process.env.AUTH_TOKEN || '';
 
-const pages = ['/', '/catalog', '/events', '/about', '/privacy', '/terms'];
-const publicApis = ['/api/health', '/api/cms/site-content?locale=ru', '/api/cms/events', '/api/locations/catalog?limit=24'];
+const pages = ['/', '/catalog', '/events', '/about', '/privacy', '/terms'].map((path) => `${APP}${path}`);
+// The CMS lives in the Next.js application, the rest of the public API in Express.
+const publicApis = [
+  `${BACKEND}/api/health`,
+  `${APP}/api/cms/site-content?locale=ru`,
+  `${APP}/api/cms/events`,
+  `${BACKEND}/api/locations/catalog?limit=24`,
+];
 const authApis = ['/api/profile', '/api/trips', '/api/notifications/unread-count'];
 
 const latencies = [];
@@ -23,8 +30,6 @@ let failures = 0;
 let server5xx = 0;
 let active = 0;
 let maxActive = 0;
-const startedAt = Date.now();
-const stopAt = startedAt + DURATION_SECONDS * 1000;
 
 function pick(list) { return list[Math.floor(Math.random() * list.length)]; }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -55,8 +60,8 @@ async function request(url, headers = {}) {
 
 async function userLoop(id) {
   while (Date.now() < stopAt) {
-    await request(`${APP}${pick(pages)}`);
-    await request(`${BACKEND}${pick(publicApis)}`);
+    await request(pick(pages));
+    await request(pick(publicApis));
     if (AUTH_TOKEN && id % 2 === 0) {
       await request(`${BACKEND}${pick(authApis)}`, { Authorization: `Bearer ${AUTH_TOKEN}` });
     }
@@ -70,6 +75,27 @@ function percentile(values, p) {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
 }
 
+async function preflight(url) {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    return { status: res.status, body: await res.text() };
+  } catch {
+    return { status: 0, body: '' };
+  }
+}
+
+try {
+  for (const url of [`${APP}/remote-api/health`, `${BACKEND}/api/health`]) {
+    assertTestServer(url, await preflight(url), process.env.QA_LOAD_ALLOW_PROD);
+  }
+  for (const url of [...pages, ...publicApis]) assertAnswers(url, await preflight(url));
+} catch (error) {
+  console.error(`[qa500-node] ${error.message}`);
+  process.exit(1);
+}
+
+const startedAt = Date.now();
+const stopAt = startedAt + DURATION_SECONDS * 1000;
 console.log(`[qa500-node] target app=${APP} backend=${BACKEND} users=${CONCURRENCY} duration=${DURATION_SECONDS}s`);
 await Promise.all(Array.from({ length: CONCURRENCY }, (_, i) => userLoop(i + 1)));
 

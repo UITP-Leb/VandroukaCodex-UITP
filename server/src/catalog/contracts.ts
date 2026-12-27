@@ -124,6 +124,24 @@ export function catalogContentIsPublic(input: {
   return input.isActive && input.contentStatus === "published";
 }
 
+/** Catalog scripts sign their changes "catalog:<script>". Any other mark is the decision of a person, and imports keep it. */
+export function isEditorDecision(row: { moderated_at: unknown; moderated_by: string | null }): boolean {
+  return row.moderated_at != null && !row.moderated_by?.startsWith("catalog:");
+}
+
+export const editorDecisionSql = (alias: string) =>
+  `(${alias}.moderated_at IS NOT NULL AND COALESCE(${alias}.moderated_by,'') NOT LIKE 'catalog:%')`;
+
+/**
+ * A card that an editor keeps out of the public catalog. A photo added by hand to an imported draft
+ * also marks the card, but decides nothing about its publication.
+ */
+export const hiddenByEditorSql = (alias: string) => `(
+  ${editorDecisionSql(alias)} AND (${alias}.content_status<>'published' OR ${alias}.is_active=false)
+  AND (SELECT bool_and(entry.action LIKE 'catalog.photo.%') FROM public.admin_audit_log entry
+       WHERE entry.resource='location_catalog' AND entry.resource_id=${alias}.id) IS NOT TRUE
+)`;
+
 function parsePriceBound(value: unknown, label: string): number | null {
   if (value == null || value === "") return null;
   const parsed = typeof value === "number" ? value : Number(String(value));

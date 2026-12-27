@@ -14,7 +14,7 @@ Approved `cms.blog_posts` use `source_locale` plus optional JSON `translations` 
 
 ## Interface dictionaries
 
-The four dictionaries hold the same keys. A text with a number that changes a word is written with all four forms (`_one`, `_few`, `_many`, `_other`) in every language and asked for with `count`; days and nights use `common.dayCount` and `common.nightCount`. `npm run check:i18n` also fails when the code asks for a key that is not written or leaves out a parameter of its text. The length of a trip is counted from its dates for the reader (`tripDurationText`), the text saved with a route keeps the language of its author.
+The four dictionaries hold the same keys. A text with a number that changes a word is written with all four forms (`_one`, `_few`, `_many`, `_other`) in every language and asked for with `count`; days and nights use `common.dayCount` and `common.nightCount`. `npm run check:i18n` also fails when the code asks for a key that is not written or leaves out a parameter of its text, when a language misses a tag (`<email>`, `<br/>`) of the English text, and when a file of `src` holds characters in a wrong encoding. Short units of distance and time next to a number come from `formatRouteDistance` and `formatRouteDuration` in all four languages. The length of a trip is counted from its dates for the reader (`tripDurationText`), the text saved with a route keeps the language of its author.
 
 ## E-mails and invitations
 
@@ -27,7 +27,7 @@ Chinese pdfmake exports require an authorized local TrueType file at `client/pub
 
 ## API errors, Alesya and notifications
 
-- User-facing API errors with an exact known system string are localized via `server/src/lib/publicApiLocalization.ts` on ordinary-user `/api/...` endpoints. Keep `code`, status and other fields unchanged. Never translate arbitrary server exceptions or user-written text.
+- User-facing API errors with an exact known system string are localized via `server/src/lib/publicApiLocalization.ts` on ordinary-user `/api/...` endpoints. The `message` of an `/api/auth` answer is a system text too and goes through the same dictionary. A new refusal or note that a page shows as it is needs an entry in all four languages. A failure without a server text (no connection, timeout, an error page) is worded by `client/src/lib/apiClient.ts` from `apiErrors.*`; screens that call `fetch` themselves pass the error through `authErrorMessage`. Keep `code`, status and other fields unchanged. Never translate arbitrary server exceptions or user-written text.
 - Alesya `/api/ai/route` returns four-language route summary and known localized place names from RAG `names` fields; do not fabricate localized descriptions not present in source data. Chat refuses out-of-scope questions on the user's selected language and includes locale in its system prompt.
 - Friend-request, accepted-request and trip-invite notifications are relocalized at read-time from structured invitation records, without overwriting stored text or attempting to translate user chat messages.
 - The panel also shows notices the browser makes from the loaded trips; their "read" and "deleted" marks live on the server. `PUT /notifications/state` adds the sent marks to the saved ones and keeps the last 500 of each kind, so a page sends only its own new marks.

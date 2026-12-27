@@ -55,7 +55,7 @@
   border-radius: $radius-full;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   cursor: pointer;
   transition: opacity $dur-fast $ease-out;
 
@@ -200,7 +200,7 @@
   border-radius: $radius-md;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font: inherit;
   font-size: $fs-13;
   font-weight: $fw-medium;
@@ -349,5 +349,7 @@
 @media (max-width: 1024px) {
   .sidebar { min-width: 0; }
   .newBtn, .deleteBtn { min-width: 44px; min-height: 44px; }
+  // The larger button keeps clear of the avatar, which opens the trip.
+  .deleteBtn { left: 0; bottom: 0; }
   .itemName { overflow-wrap: anywhere; }
 }

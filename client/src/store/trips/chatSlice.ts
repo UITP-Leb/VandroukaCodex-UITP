@@ -167,7 +167,9 @@ export const createChatSlice: TripsSlice<
         // The person may leave the page at once: what they have read stays read.
       }, { keepalive: true });
     } catch (err) {
-      console.error("[trips] markChatRead error:", err);
+      // Without an answer the page was left or the connection is gone: the next visit marks them again.
+      const report = err instanceof ApiError && err.status === 0 ? console.warn : console.error;
+      report("[trips] markChatRead error:", err);
     }
     // The chat was closed meanwhile, and the messages were counted before this mark arrived.
     if (get().trips.find((t) => t.id === tripId)?.chatUnread) await get().refreshChatUnread(tripId);

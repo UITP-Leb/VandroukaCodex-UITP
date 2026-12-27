@@ -13,10 +13,12 @@ const served = "/api/locations/catalog/mir/photo.webp?v=0123456789abcdef";
 // A card shows the version that the catalog names; an address that is going to be saved has none.
 assert.equal(catalogPhotoApiUrl("mir", served), `${BASE}/mir/photo.webp?v=0123456789abcdef`);
 assert.equal(catalogPhotoApiUrl("mir"), `${BASE}/mir/photo.webp`);
-assert.equal(resolveCatalogImageSrc({ id: "mir", name: "Мир", hasStoredPhoto: true, image: served }), `${BASE}/mir/photo.webp`);
+assert.equal(resolveCatalogImageSrc({ id: "mir", name: "Мир", hasStoredPhoto: true, image: served }), `${BASE}/mir/photo.webp?v=current`);
 
 // The path of a stored photo is reached through the public API; any other picture stays as it is.
 assert.equal(publicImageSrc(served), `${BASE}/mir/photo.webp?v=0123456789abcdef`);
+// Saved routes hold the address without a version, which old visitors may keep a copy of for a year.
+for (const saved of ["/api/locations/catalog/mir/photo.webp", `${BASE}/mir/photo.webp`]) assert.equal(publicImageSrc(saved), `${BASE}/mir/photo.webp?v=current`);
 for (const image of ["https://site.test/a.webp", "/events-all/a.webp", "data:image/png;base64,AA=="]) assert.equal(publicImageSrc(image), image);
 for (const image of [undefined, null, "", "  "]) assert.equal(publicImageSrc(image), undefined);
 

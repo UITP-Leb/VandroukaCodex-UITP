@@ -261,6 +261,10 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
   const totalPages = catalogPage?.totalPages ?? 0;
   // The cards still belong to the previous page or filter until the answer comes.
   const pageFetching = catalogIsPrevious;
+  const catalogAwaited = !catalogPage && !catalogError;
+  // Only the very first answer is awaited with the skeleton: later it would take away the field being typed in.
+  const [catalogAnswered, setCatalogAnswered] = useState(false);
+  if (!catalogAnswered && !catalogAwaited) setCatalogAnswered(true);
 
   useEffect(() => {
     for (const place of catalogLocations) {
@@ -691,7 +695,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
     !isGuest && currentMembershipId && detailSelection && effectiveAssignments(detailSelection).includes(currentMembershipId)
   );
 
-  if (!catalogPage && !catalogError) {
+  if (catalogAwaited && !catalogAnswered) {
     return <TripLocationsSkeleton />;
   }
 
@@ -966,7 +970,11 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         </div>
       )}
 
-      {viewMode === "list" && !catalogError && dedupedCatalogLocations.length === 0 && !pageFetching && (
+      {viewMode === "list" && catalogAwaited && (
+        <div className={styles.empty} role="status"><p>{t("common.loading")}</p></div>
+      )}
+
+      {viewMode === "list" && catalogPage && !catalogError && dedupedCatalogLocations.length === 0 && !pageFetching && (
         <div className={styles.empty}>
           <p>{t("tripWorkspace.locations.noResults")}</p>
           <Button size="sm" variant="outline" onClick={clearFilters}>

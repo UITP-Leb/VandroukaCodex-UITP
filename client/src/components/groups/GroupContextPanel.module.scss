@@ -10,7 +10,8 @@
   height: 100%;
   min-height: 0;
 
-  @media (max-width: 1024px) {
+  // Beside the menu and the list of groups a third column would leave no room for the chat.
+  @media (max-width: 1279px) {
     display: none;
   }
 }
@@ -30,7 +31,7 @@
   z-index: 1100;
   animation: sheet-up 240ms $ease-out both;
 
-  @media (min-width: 1025px) {
+  @media (min-width: 1280px) {
     display: none;
   }
 }
@@ -193,7 +194,7 @@
   height: 22px;
   border-radius: $radius-full;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: 11px;
   font-weight: $fw-semibold;
   display: flex;
@@ -255,7 +256,7 @@
 
 .cta {
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
 
   &:hover {
     opacity: 0.92;
@@ -406,7 +407,7 @@
   height: 32px;
   border-radius: $radius-md;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -592,7 +593,7 @@
   background: var(--c-overlay);
   z-index: 1099;
 
-  @media (min-width: 1025px) {
+  @media (min-width: 1280px) {
     display: none;
   }
 }

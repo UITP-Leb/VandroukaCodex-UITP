@@ -78,6 +78,22 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["npm", "--prefix", ["server", "client"], "run", ["migrate", "payload:migrate", "test:email"]],
+    decision = "prompt",
+    justification = "The same database and email commands, started from the repository root.",
+    match = ["npm --prefix server run migrate", "npm --prefix client run payload:migrate"],
+    not_match = ["npm --prefix server run type-check"],
+)
+
+prefix_rule(
+    pattern = ["npm", "run", ["qa:alesya", "qa:providers", "qa:release"]],
+    decision = "prompt",
+    justification = "These suites ask real providers when keys are set and may cost money; run them only on request.",
+    match = ["npm run qa:alesya", "npm run qa:providers", "npm run qa:release"],
+    not_match = ["npm run qa:api"],
+)
+
+prefix_rule(
     pattern = ["git", ["status", "diff", "log", "show", "rev-list", "fetch"]],
     decision = "allow",
     justification = "Repository inspection and baseline refresh are required local workflow steps.",
@@ -104,9 +120,6 @@ prefix_rule(
             "qa:static",
             "qa:api",
             "qa:e2e",
-            "qa:alesya",
-            "qa:providers",
-            "qa:release",
             "qa:codex-policy",
             "test:alesya",
             "test:analytics",
@@ -122,5 +135,5 @@ prefix_rule(
         "npm run qa:static",
         "npm run qa:codex-policy",
     ],
-    not_match = ["npm run migrate", "npm run test:email"],
+    not_match = ["npm run migrate", "npm run test:email", "npm run qa:alesya", "npm run qa:providers"],
 )

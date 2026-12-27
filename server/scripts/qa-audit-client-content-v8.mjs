@@ -63,19 +63,6 @@ function isLodging(r) {
   return /(lodg|hotel|hostel|guest|stay|resort|санатор|гостиниц|отел|хостел|усадьб|пансионат)/i.test(text);
 }
 
-function haystack(r) {
-  return normalize([
-    r.id, r.name, r.name_ru, r.name_be, r.name_en,
-    r.city, r.region, r.source_category,
-    ...(r.aliases || []), ...(r.source_tags || []), ...(r.theme_tags || []),
-  ].join(" "));
-}
-
-function matchAny(rows, needles, predicate = () => true) {
-  const ns = needles.map(normalize);
-  return rows.filter((r) => predicate(r) && ns.some((n) => haystack(r).includes(n)));
-}
-
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -101,6 +88,8 @@ SELECT
   lc.entry_fee, lc.entry_fee_source_url, lc.entry_fee_source_reference, lc.entry_fee_verified_at,
   lc.source_url, lc.source_reference, lc.last_verified_at, lc.stale_after,
   lc.content_status, lc.is_active,
+  ARRAY(SELECT s.metadata_json->>'registryKey' FROM public.location_catalog_sources s
+        WHERE s.catalog_id = lc.id AND s.metadata_json->>'sourceRegistry' = 'belarus-by-v2') AS registry_keys,
   p.catalog_id AS photo_catalog_id, p.width AS photo_width, p.height AS photo_height,
   p.byte_size AS photo_byte_size, p.attribution AS photo_attribution,
   p.license_code AS photo_license_code, p.license_url AS photo_license_url,
@@ -146,43 +135,43 @@ const photoSmall = publicPhotoRows.filter((r) => Number(r.photo_width || 0) < 80
 const lodging = rows.filter(isLodging);
 const lodgingPublic = lodging.filter(photoPublishable);
 
+// A place counts by its own card: by the key of the official registry or by the id of the lodging registry.
+// The Polesie radiation reserve is not listed, because its card is kept out of the public catalog on purpose.
 const requirements = [
-  { id: "unesco-mir", label: "Мирский замок (ЮНЕСКО)", needles: ["мирский замок", "замковый комплекс мир"] },
-  { id: "unesco-nesvizh", label: "Несвижский замок/резиденция Радзивиллов (ЮНЕСКО)", needles: ["несвиж", "резиденц радзивилл"] },
-  { id: "unesco-belovezh", label: "Беловежская пуща (ЮНЕСКО/нацпарк)", needles: ["беловежская пуща"] },
-  { id: "unesco-struve", label: "Дуга Струве", needles: ["дуга струве", "струве"] },
-  { id: "brest", label: "Брестская крепость", needles: ["брестская крепость"] },
-  { id: "polotsk-sophia", label: "Софийский собор в Полоцке", needles: ["софийский собор", "софийский собор полоцк"] },
-  { id: "kolozha", label: "Коложская церковь", needles: ["коложская", "борисоглебская церковь"] },
-  { id: "augustow", label: "Августовский канал", needles: ["августовский канал"] },
-  { id: "naroch", label: "Нарочанский национальный парк", needles: ["нарочанский национальный парк"] },
-  { id: "braslav", label: "Национальный парк «Браславские озёра»", needles: ["браславские озера", "браславские озера национальный парк"] },
-  { id: "pripyat", label: "Припятский национальный парк", needles: ["припятский национальный парк"] },
-  { id: "berezinsky", label: "Березинский биосферный заповедник", needles: ["березинский биосферный заповедник"] },
-  { id: "polessie", label: "Полесский радиационно-экологический заповедник", needles: ["полесский радиационно экологический заповедник"] },
+  { id: "unesco-mir", label: "Мирский замок (ЮНЕСКО)", cards: ["mir-castle"] },
+  { id: "unesco-nesvizh", label: "Несвижский замок/резиденция Радзивиллов (ЮНЕСКО)", cards: ["nesvizh-residence"] },
+  { id: "unesco-belovezh", label: "Беловежская пуща (ЮНЕСКО/нацпарк)", cards: ["belovezhskaya-pushcha"] },
+  { id: "unesco-struve", label: "Дуга Струве", cards: ["struve-tupischki", "struve-lopati", "struve-ossownitza", "struve-tchekutsk", "struve-leskowitschi"] },
+  { id: "brest", label: "Брестская крепость", cards: ["brest-fortress-tentative"] },
+  { id: "polotsk-sophia", label: "Софийский собор в Полоцке", cards: ["polotsk-sophia"] },
+  { id: "kolozha", label: "Коложская церковь", cards: ["kolozha"] },
+  { id: "augustow", label: "Августовский канал", cards: ["augustow-canal"] },
+  { id: "naroch", label: "Нарочанский национальный парк", cards: ["narachansky-national-park"] },
+  { id: "braslav", label: "Национальный парк «Браславские озёра»", cards: ["braslav-lakes-national-park"] },
+  { id: "pripyat", label: "Припятский национальный парк", cards: ["pripyatsky-national-park"] },
+  { id: "berezinsky", label: "Березинский биосферный заповедник", cards: ["berezinsky-biosphere-reserve"] },
 ];
 
 const lodgingRequirements = [
-  { id: "hotel-mir", label: "Замковый отель в Мирском замке", needles: ["мирский замок", "замковый отель мир"] },
-  { id: "hotel-palac", label: "Замковый отель «Палац» в Несвиже", needles: ["палац", "palac"] },
-  { id: "belie-luga", label: "Белые луга", needles: ["белые луга", "белыя луги"] },
-  { id: "nanosy", label: "Наносы Отдых", needles: ["наносы отдых", "наносы"] },
-  { id: "kvetki", label: "Кветкі яблыні / Кветки яблони", needles: ["кветки яблыни", "кветки яблони", "кветкі яблыні"] },
+  { id: "hotel-mir", label: "Замковый отель в Мирском замке", cards: ["lodging-mir-castle-hotel"] },
+  { id: "hotel-palac", label: "Замковый отель «Палац» в Несвиже", cards: ["lodging-palac-nesvizh"] },
+  { id: "belie-luga", label: "Белые луга", cards: ["lodging-belye-luga"] },
+  { id: "nanosy", label: "Наносы Отдых", cards: ["lodging-nanosy-otdyh"] },
+  { id: "kvetki", label: "Кветкі яблыні / Кветки яблони", cards: ["lodging-kvetki-yablyni"] },
 ];
 
-function requirementResult(req, requireLodging = false) {
-  const found = matchAny(rows, req.needles, requireLodging ? isLodging : () => true);
-  const publicFound = found.filter(photoPublishable);
+function requirementResult(req) {
+  const found = rows.filter((r) => req.cards.includes(r.id) || r.registry_keys.some((key) => req.cards.includes(key)));
   return {
     ...req,
     found: found.map((r) => ({ id: r.id, name: r.name_ru || r.name, city: r.city, lodging: isLodging(r), photoPublic: photoPublishable(r) })),
     dbPresent: found.length > 0,
-    publicCardPresent: publicFound.length > 0,
+    publicCardPresent: found.some(photoPublishable),
   };
 }
 
-const reqResults = requirements.map((r) => requirementResult(r));
-const lodgingReqResults = lodgingRequirements.map((r) => requirementResult(r, true));
+const reqResults = requirements.map(requirementResult);
+const lodgingReqResults = lodgingRequirements.map(requirementResult);
 
 let api = { ok: false, error: null, total: null, items: [] };
 try {
@@ -204,6 +193,7 @@ try {
 }
 
 let eventAudit = {
+  readError: eventRes.error ? String(eventRes.error.message ?? eventRes.error) : null,
   dbCount: eventRows.length,
   expectedCount: canonical?.events?.length ?? null,
   sourceShaMatches: null,
@@ -311,10 +301,11 @@ ${reqResults.map((r) => `- ${r.publicCardPresent ? "PASS" : "FAIL"} — ${r.labe
 
 ## Client-critical lodging
 
-${lodgingReqResults.map((r) => `- ${r.publicCardPresent ? "PASS" : "FAIL"} — ${r.label}${r.found.length ? ` — ${r.found.map((x) => `${x.name} [${x.id}]${x.photoPublic ? "" : " (not public-photo-ready)"}`).join("; ")}` : " — not found as lodging"}`).join("\n")}
+${lodgingReqResults.map((r) => `- ${r.publicCardPresent ? "PASS" : "FAIL"} — ${r.label}${r.found.length ? ` — ${r.found.map((x) => `${x.name} [${x.id}]${x.photoPublic ? "" : " (not public-photo-ready)"}`).join("; ")}` : " — not found"}`).join("\n")}
 
 ## Events 2024 — live CMS vs canonical document snapshot
 
+- Read error: ${eventAudit.readError ?? "none"}
 - Expected source rows: ${eventAudit.expectedCount ?? "n/a"}
 - DB rows source_year=2024: ${eventAudit.dbCount}
 - Missing source keys: ${eventAudit.missingSourceKeys.length}
@@ -388,3 +379,16 @@ console.log("");
 console.log(`JSON: ${jsonPath}`);
 console.log(`MD:   ${mdPath}`);
 console.log(`HTML: ${htmlPath}`);
+
+const gaps = [
+  missingCritical.length && `${missingCritical.length} critical attractions have no public card`,
+  missingLodging.length && `${missingLodging.length} critical lodging objects have no public card`,
+  coordsBad.length && `${coordsBad.length} public cards have no valid coordinates`,
+  eventAudit.readError && `events could not be read: ${eventAudit.readError}`,
+  !canonical?.events && `the event source is missing: ${canonicalPath}`,
+  eventAudit.missingSourceKeys.length && `${eventAudit.missingSourceKeys.length} events of the source are missing`,
+].filter(Boolean);
+if (gaps.length) {
+  console.error(`FAIL: ${gaps.join("; ")}`);
+  process.exitCode = 1;
+}

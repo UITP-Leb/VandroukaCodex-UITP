@@ -4,16 +4,7 @@ import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent } from "./contentAccess";
 import { validateCmsPublicAssetUrl, validateOptionalHttpHttpsCmsUrl } from "@/lib/cmsUrl";
-
-
-function normalizeSlug(value: unknown) {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/ё/g, "е")
-    .replace(/[^a-zа-я0-9]+/gi, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 100);
-}
+import { contentSlug } from "@/lib/contentSlug";
 
 export const LandingEvents: CollectionConfig = {
   slug: "events",
@@ -276,7 +267,7 @@ export const LandingEvents: CollectionConfig = {
         if (!data) return data;
         const merged = { ...(originalDoc ?? {}), ...data } as Record<string, unknown>;
         const title = String(merged.title ?? "");
-        const slug = String(merged.slug ?? "").trim() || normalizeSlug(title);
+        const slug = String(merged.slug ?? "").trim() || contentSlug(title, 100);
         const eventDate = String(merged.event_date ?? "");
         const calendarMonth = eventDate.match(/^\d{4}-(\d{2})-/)?.[1];
         const parsedMonth = calendarMonth ? Number(calendarMonth) - 1 : Number.NaN;

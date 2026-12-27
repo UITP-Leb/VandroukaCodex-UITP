@@ -9,7 +9,8 @@ This repository keeps Codex safeguards project-local. It does not modify a devel
 this repository:
 
 - production deploy, production VPS access, remote copy, and force-push are forbidden;
-- ordinary push, direct SQL, migrations, and external email transport tests require approval;
+- ordinary push, direct SQL, migrations, external email transport tests, and the suites that may ask real
+  providers (`qa:alesya`, `qa:providers`, `qa:release`) require approval;
 - repository inspection and documented local verification commands are allowed.
 
 Rules supplement `AGENTS.md`; they are not a complete security boundary. Prefix rules can reliably

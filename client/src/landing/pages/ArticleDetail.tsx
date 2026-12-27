@@ -4,16 +4,26 @@ import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Footer from "../components/Footer";
 import Header from "../components/Header";
+import NotFoundNotice from "../components/NotFoundNotice";
+import type { BlogPost } from "@/data/blogPosts";
 import { articles } from "../data/articles";
 import { useCmsArticles } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeArticle } from "@/i18n/publicContent";
-import { normalizeAppLocale, withLocale } from "@/i18n/locales";
+import { normalizeAppLocale, withLocale, type AppLocale } from "@/i18n/locales";
 
-function ArticleDetail({ id }: { id: string }) {
+export type KnownPost = { locale: AppLocale; post: BlogPost } | null;
+
+export function ArticleNotFound() {
   const { t, i18n } = useTranslation();
   const locale = normalizeAppLocale(i18n.language);
-  const cmsArticles = useCmsArticles(articles);
+  return <NotFoundNotice title={t("article.notFound")} backHref={withLocale("/journal", locale)} backLabel={t("article.back")} />;
+}
+
+function ArticleDetail({ id, known }: { id: string; known: KnownPost }) {
+  const { t, i18n } = useTranslation();
+  const locale = normalizeAppLocale(i18n.language);
+  const cmsArticles = useCmsArticles(articles, known);
   const sourceArticle = cmsArticles.find(a => a.id === id);
   const article = sourceArticle ? localizeArticle(sourceArticle, locale) : null;
 
@@ -21,13 +31,7 @@ function ArticleDetail({ id }: { id: string }) {
     window.scrollTo(0, 0);
   }, [id]);
 
-  if (!article) {
-    return (
-      <div className="bg-white min-h-screen text-black flex items-center justify-center">
-        <h1 className="text-2xl font-bold">{t("article.notFound")}</h1>
-      </div>
-    );
-  }
+  if (!article) return <ArticleNotFound />;
 
   return (
     <div data-beltrip-page="article" className="bg-white min-h-screen text-black font-sans flex flex-col">
