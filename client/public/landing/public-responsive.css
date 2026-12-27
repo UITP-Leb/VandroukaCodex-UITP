@@ -291,6 +291,32 @@ html { -webkit-text-size-adjust: 100%; }
   }
 }
 
+/* The Belarusian page has the longest language name and header link: the list is wide enough for
+   the whole name, and the row still ends with the menu button inside the screen. */
+html[lang="be"] .beltrip-landing-header .beltrip-language-select {
+  width: 128px !important; max-width: 128px !important; min-width: 128px !important;
+}
+@media (min-width: 768px) and (max-width: 804px) {
+  html[lang="be"] .beltrip-landing-header .beltrip-header-actions { gap: 6px !important; }
+}
+@media (max-width: 480px) {
+  html[lang="be"] .beltrip-landing-header .beltrip-language-select {
+    width: 142px !important; max-width: 142px !important; min-width: 142px !important;
+    margin-inline: -22px;
+  }
+}
+@media (max-width: 374px) {
+  html[lang="be"] .beltrip-landing-header .beltrip-header-login {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: center;
+    white-space: normal !important;
+  }
+}
+@media (max-width: 330px) {
+  html[lang="be"] .beltrip-landing-header .beltrip-header-logo { width: 76px !important; }
+}
+
 /* Landing card polish: annual date caveats are shown once outside card images. */
 .beltrip-annual-date-notice {
   margin: 12px 0 0;
