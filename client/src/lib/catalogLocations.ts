@@ -4,7 +4,7 @@ import type { RoutePlaceInput } from "@/lib/tripLocationRouteSync";
 import type { CatalogLocation, CatalogLocale, CatalogNames, LocationCategory } from "@/types/tripLocationsCatalog";
 import type { TripGoal } from "@/onboarding/onboardingTypes";
 import type { Trip } from "@/store/tripsStore";
-import { catalogLanguage, catalogLocalizedName, catalogLocalizedDescription } from "@/lib/catalogLocalization";
+import { catalogLanguage, catalogLocalizedName, catalogLocalizedDescription, catalogLocalizedMeta } from "@/lib/catalogLocalization";
 
 export type ApiRoutePlace = {
   id: string;
@@ -342,7 +342,7 @@ export function buildRoutePointsFromCatalog(
     name: catalogDisplayName(place, locale),
     coordinates: place.coordinates,
     description: catalogDescription(place, locale),
-    estimatedTime: place.duration?.trim() || defaultVisitDuration(locale),
+    estimatedTime: catalogLocalizedMeta(place, "duration", locale) || defaultVisitDuration(locale),
   }));
 }
 

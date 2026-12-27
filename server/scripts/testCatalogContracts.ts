@@ -14,10 +14,17 @@ import {
   validatePublicRemoteUrl,
 } from "../src/catalog/contracts.js";
 import type { LocationRow } from "../src/rag/indexer.js";
+import { TOP_BELARUS_ATTRACTIONS } from "../src/seeds/attractions.js";
+import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js";
+import { ATTRACTIONS_BATCH_02 } from "../src/seeds/attractionsBatch02.js";
+import { ATTRACTIONS_BATCH_03_NATURE } from "../src/seeds/attractionsBatch03Nature.js";
+import { ATTRACTIONS_BATCH_04_NATURE } from "../src/seeds/attractionsBatch04Nature.js";
+import { ATTRACTIONS_BATCH_05_2_NATURE } from "../src/seeds/attractionsBatch05_2Nature.js";
 
 // The indexer module needs a connection string to load; nothing here connects.
 process.env.DATABASE_URL ??= "postgresql://localhost/unused";
 const { locationToChunk } = await import("../src/rag/indexer.js");
+const { estimatedDurationMinutes } = await import("../src/seeds/locationCatalog.js");
 
 const categories = new Map<string, string>([
   ["culture", "culture"],
@@ -146,6 +153,58 @@ const ragChunk = locationToChunk(ragRow);
 assert.match(ragChunk.content, /Подтверждённая стоимость входа: 12 BYN/);
 assert.ok(!JSON.stringify(ragChunk).includes(supplierReference), "RAG content must not include supplier/internal references");
 assert.doesNotMatch(locationToChunk({ ...ragRow, entry_fee_verified_at: null }).content, /12 BYN/);
+
+for (const [label, minutes] of [
+  ["1-2 часа", 90], ["1,5-2,5 часа", 120], ["1,5-2 часа", 105], ["30-60 минут", 45], ["2 часа", 120],
+  ["полдня-день", 360], ["1 день", 480], ["по договорённости", null],
+] as const) {
+  assert.equal(estimatedDurationMinutes(label), minutes, `${label} in minutes`);
+}
+for (const place of TOP_BELARUS_ATTRACTIONS) {
+  assert.ok(estimatedDurationMinutes(place.estimatedTime), `${place.id}: the visit duration is readable`);
+}
+
+// The bundled places: one record per place, texts for visitors only, points of the sources.
+const kilometres = (a: [number, number], b: [number, number]) =>
+  Math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * Math.cos((a[0] * Math.PI) / 180));
+const comparableName = (value: string) => value.toLocaleLowerCase("ru").replaceAll("ё", "е").replace(/[^\p{L}\p{N}]+/gu, "");
+const bundledNames = new Map<string, (typeof TOP_BELARUS_ATTRACTIONS)[number][]>();
+for (const place of TOP_BELARUS_ATTRACTIONS) {
+  const key = comparableName(place.name);
+  for (const other of bundledNames.get(key) ?? []) {
+    assert.ok(kilometres(place.coordinates, other.coordinates) > 5, `${place.id} and ${other.id} are one place`);
+  }
+  bundledNames.set(key, [...(bundledNames.get(key) ?? []), place]);
+
+  const translated = ATTRACTION_TRANSLATIONS[place.id];
+  for (const text of [place.name, place.description, ...Object.values(translated ?? {})]) {
+    assert.ok(text.trim(), `${place.id}: empty text`);
+    assert.doesNotMatch(text, /&[a-z]+;|visitor|event-|(Область|Вобласць):|地区：/i, `${place.id}: working notes in a public text`);
+  }
+  if (translated) {
+    assert.notEqual(translated.descriptionBe, place.description, `${place.id}: Belarusian text`);
+    assert.match(translated.descriptionZh, /\p{Script=Han}/u, `${place.id}: Chinese text`);
+  }
+}
+const bundledById = new Map(TOP_BELARUS_ATTRACTIONS.map((place) => [place.id, place]));
+for (const id of Object.keys(ATTRACTION_TRANSLATIONS)) assert.ok(bundledById.has(id), `${id}: translation without a place`);
+for (const source of [
+  ...ATTRACTIONS_BATCH_02, ...ATTRACTIONS_BATCH_03_NATURE, ...ATTRACTIONS_BATCH_04_NATURE, ...ATTRACTIONS_BATCH_05_2_NATURE,
+]) {
+  const place = bundledById.get(source.id);
+  if (place) assert.ok(kilometres(place.coordinates, source.coordinates) < 2, `${place.id}: the point differs from its source`);
+}
+
+// Values that the interface translates through its dictionary.
+const dictionary = JSON.parse(readFileSync(resolve("../client/src/i18n/catalogTerms.json"), "utf8")) as Record<string, Record<string, unknown>>;
+const comparableTerm = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const knownTerms = Object.fromEntries(Object.entries(dictionary).map(([field, terms]) => [field, new Set(Object.keys(terms).map(comparableTerm))]));
+for (const place of TOP_BELARUS_ATTRACTIONS) {
+  const values = { city: place.city, region: place.region, workingHours: place.workingHours, bestSeason: place.bestSeason, duration: place.estimatedTime };
+  for (const [field, value] of Object.entries(values)) {
+    if (value) assert.ok(knownTerms[field]?.has(comparableTerm(value)), `${place.id}: no translation of ${field} "${value}"`);
+  }
+}
 
 const photoImporter = readFileSync(resolve("src/catalog/photos.ts"), "utf8");
 assert.match(photoImporter, /hostname: resolved\.address/, "photo downloads must connect to the validated DNS address");

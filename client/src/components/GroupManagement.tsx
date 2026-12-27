@@ -14,6 +14,7 @@ import { cn } from "../lib/utils";
 import { showToast } from "../lib/toast";
 import { useTripsStore, type TripMember, type PendingInvite, type MemberPreferences } from "../store/tripsStore";
 import { useShallow } from "zustand/react/shallow";
+import { InviteDeliveryError } from "../store/trips/membersSlice";
 import { useAuthStore } from "../store/authStore";
 import { useAuthGate } from "../hooks/useAuthGate";
 import { formatDisplayDate, toDateInputValue } from "../lib/dateUtils";
@@ -229,7 +230,11 @@ export function GroupManagement({
       setInviteEmails([]);
       handleCloseInvite();
       showToast.success(t("groupsExtra.invitesSent", { count: inviteEmails.length }));
-    } catch {
+    } catch (error) {
+      if (error instanceof InviteDeliveryError) {
+        // The others are invited: a repeat must not send them a second letter with a new link.
+        setInviteEmails(error.failures.map((failure) => failure.email));
+      }
       showToast.error(t("groupsExtra.inviteError"));
     }
   };

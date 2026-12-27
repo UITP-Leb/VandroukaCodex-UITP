@@ -34,9 +34,17 @@ export function useFinishListedDraft(tripId: string): void {
     void (async () => {
       const route = await api.get<{ stops?: unknown[] }>(`/trips/${tripId}/route`);
       if (!route.stops?.length) {
-        await saveOnboardingRoute(tripId, answers, i18n.language).catch((error) => {
+        const save = (places: unknown[]) => saveOnboardingRoute(
+          tripId,
+          { ...answers, routePlanning: { ...answers.routePlanning, selectedRouteStops: places } },
+          i18n.language,
+        );
+        const chosen = answers.routePlanning.selectedRouteStops;
+        await save(chosen).catch(async (error) => {
           const max = routePointLimitFromError(error);
           if (max === null) throw error;
+          // The places that fit the plan are kept; the person is told why the rest is missing.
+          await save(chosen.slice(0, max));
           showToast.error(t("tripWorkspace.locations.freeRoutePointLimit", { max }));
         });
       }

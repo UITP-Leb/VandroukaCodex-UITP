@@ -186,6 +186,42 @@ test("places above the plan limit are refused in the open and none of the chosen
   }
 });
 
+test("a trip left on the summary is a trip: a new wizard starts anew and opening it saves the route", async ({ page, request }) => {
+  const me = await person(request, "ORGANIZER_B");
+  try {
+    const { body: catalog } = await me.call("GET", "/locations/catalog?limit=6");
+    const places = catalog.items.slice(0, 6).map((place, order) => ({ placeId: place.id, order }));
+    const tripId = await createDraft(me, {
+      step: "transport",
+      travelDates: { departureDate: isoDay(20), returnDate: isoDay(23), flexibleDates: false },
+      routePlanning: { routeInitialized: true, selectedRouteStops: places },
+    });
+    await openWizard(page, me);
+    await press(page, "Следующий шаг");
+    const summary = page.getByRole("button", { name: "Перейти в планировщик", exact: true });
+    await expect(summary).toBeVisible();
+    await eventually(async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.step).toBe("placeholder");
+    await page.waitForTimeout(1_000);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(summary).toBeVisible({ timeout: 30_000 });
+
+    // Left by its address, not through the page: "new trip" in the same tab means another trip.
+    await page.goto("/ru/dashboard/trips", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(3_500);
+    await page.getByRole("button", { name: /Создать новую поездку/ }).click();
+    await step(page, "type");
+
+    // The first opening from the list ends the wizard; the plan allows five places of the six.
+    await page.goto(`/ru/dashboard/trip/${tripId}/route`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("На бесплатном тарифе можно добавить не более 5 локаций в маршрут.")).toBeVisible({ timeout: 30_000 });
+    await eventually(async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.onboardingCompleted).toBe(true);
+    const { body: route } = await me.call("GET", `/trips/${tripId}/route`);
+    expect(route.stops.map((stop) => stop.placeId).filter(Boolean)).toEqual(places.slice(0, 5).map((place) => place.placeId));
+  } finally {
+    await me.cleanUp();
+  }
+});
+
 test("the budget survives a change of currency and a skipped step sets no limit", async ({ page, request }) => {
   const me = await person(request, "ORGANIZER_B");
   try {
