@@ -26,6 +26,7 @@ export function MapPointCard({ cardRef, stop, onClose, onMoreInfo }: MapPointCar
   const map = useMap();
   const { t } = useTranslation();
   const closeTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
   const [visible, setVisible] = useState(false);
   const [hasImage, setHasImage] = useState(Boolean(stop.image));
   const [position, setPosition] = useState(() =>
@@ -36,11 +37,16 @@ export function MapPointCard({ cardRef, stop, onClose, onMoreInfo }: MapPointCar
     setPosition(map.latLngToContainerPoint(stop.coordinates));
   }, [map, stop.coordinates]);
 
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // Stable on purpose: a page that renders while the card fades out must not stop the closing.
   const requestClose = useCallback(() => {
     setVisible(false);
     if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(onClose, EXIT_MS);
-  }, [onClose]);
+    closeTimerRef.current = window.setTimeout(() => onCloseRef.current(), EXIT_MS);
+  }, []);
 
   useEffect(() => {
     setHasImage(Boolean(stop.image));

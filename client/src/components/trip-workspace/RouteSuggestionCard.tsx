@@ -33,6 +33,7 @@ export function RouteSuggestionCard({
   const { t, i18n } = useTranslation();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
   const [visible, setVisible] = useState(false);
   const [hasImage, setHasImage] = useState(Boolean(suggestion.image));
   const [position, setPosition] = useState(() => map.latLngToContainerPoint(suggestion.coordinates));
@@ -41,11 +42,16 @@ export function RouteSuggestionCard({
     setPosition(map.latLngToContainerPoint(suggestion.coordinates));
   }, [map, suggestion.coordinates]);
 
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // Stable on purpose: a page that renders while the card fades out must not stop the closing.
   const requestClose = useCallback(() => {
     setVisible(false);
     if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(onClose, EXIT_MS);
-  }, [onClose]);
+    closeTimerRef.current = window.setTimeout(() => onCloseRef.current(), EXIT_MS);
+  }, []);
 
   useEffect(() => {
     setHasImage(Boolean(suggestion.image));
