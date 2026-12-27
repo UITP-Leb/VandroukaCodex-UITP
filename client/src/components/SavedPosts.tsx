@@ -7,7 +7,9 @@ import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "motion/react";
 import { Bookmark, BookmarkX } from "lucide-react";
 import { useBookmarksStore } from "../store/bookmarksStore";
-import { BLOG_POSTS, type BlogPost } from "../data/blogPosts";
+import type { BlogPost } from "../data/blogPosts";
+import { useArticleScroll } from "../hooks/useArticleScroll";
+import { renderContent } from "./Blog";
 
 // Re-use PostCard and ArticleView from Blog.tsx via a local inline approach
 // to avoid circular imports Ð²Ð‚â€ we duplicate the minimal card+article shell here
@@ -19,8 +21,6 @@ import {
   BookmarkCheck,
 } from "lucide-react";
 import { type BlogCategory } from "../data/blogPosts";
-import { withMessages } from "@/i18n/withMessages";
-import { localizeBlogPost } from "@/i18n/publicContent";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
 
 // Ð²â€Ð‚Ð²â€Ð‚ helpers (same as Blog.tsx) Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚
@@ -45,35 +45,35 @@ function categoryTone(cat: BlogCategory) {
 
 // Ð²â€Ð‚Ð²â€Ð‚ SavedPosts Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚
 
-function SavedPostsView() {
+export function SavedPosts() {
   const { t, i18n } = useTranslation();
   const locale = normalizeAppLocale(i18n.language);
   const localeTag = BROWSER_LOCALE_TAGS[locale];
   const { savedIds, toggleSave, isSaved } = useBookmarksStore();
   const [remotePosts, setRemotePosts] = useState<BlogPost[]>([]);
   const [openPost, setOpenPost] = useState<BlogPost | null>(null);
+  const { listRef, rememberList } = useArticleScroll(openPost?.id ?? null);
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/blog/posts", { cache: "no-store" })
+    setOpenPost(null); // A post opened in another language must not linger after switching.
+    setRemotePosts([]);
+    fetch(`/api/blog/posts?locale=${locale}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => { if (alive && Array.isArray(data.posts)) setRemotePosts(data.posts); })
       .catch(() => { if (alive) setRemotePosts([]); });
     return () => { alive = false; };
-  }, []);
-
-  const allPosts = useMemo(
-    () => [
-      ...remotePosts,
-      ...BLOG_POSTS.map((post) => localizeBlogPost(post, locale)),
-    ],
-    [remotePosts, locale],
-  );
+  }, [locale]);
 
   const savedPosts = useMemo(
-    () => allPosts.filter((p) => savedIds.includes(p.id)),
-    [allPosts, savedIds]
+    () => remotePosts.filter((p) => savedIds.includes(p.id)),
+    [remotePosts, savedIds]
   );
+
+  function openArticle(post: BlogPost) {
+    rememberList();
+    setOpenPost(post);
+  }
 
   // Ð²â€Ð‚Ð²â€Ð‚ Article view Ð²â€Ð‚Ð²â€Ð‚
   if (openPost) {
@@ -122,11 +122,11 @@ function SavedPostsView() {
               <h1 className={styles.articleTitle}>{openPost.title}</h1>
               <div className={styles.articleHeroMeta}>
                 <span className={styles.articleAuthorName}>{openPost.author.name}</span>
-                <span className={styles.articleMetaDot} aria-hidden="true">Â·</span>
+                <span className={styles.articleMetaDot} aria-hidden="true">·</span>
                 <span className={styles.articleMetaItem}>
                   <Calendar size={13} aria-hidden="true" /> {formatDate(openPost.publishedAt, localeTag)}
                 </span>
-                <span className={styles.articleMetaDot} aria-hidden="true">Â·</span>
+                <span className={styles.articleMetaDot} aria-hidden="true">·</span>
                 <span className={styles.articleMetaItem}>
                   <Clock size={13} aria-hidden="true" /> {t("blog.readingTime", { n: openPost.readingTime })}
                 </span>
@@ -137,6 +137,9 @@ function SavedPostsView() {
           <div className={styles.articleLayout}>
             <div className={styles.articleBody}>
               <p className={styles.articleLead}>{openPost.excerpt}</p>
+              <div className={styles.articleContent}>
+                {renderContent(openPost.content)}
+              </div>
               <div className={styles.articleTags}>
                 {openPost.tags.map((tag) => (
                   <span key={tag} className={styles.tag}>
@@ -153,7 +156,7 @@ function SavedPostsView() {
 
   // Ð²â€Ð‚Ð²â€Ð‚ List view Ð²â€Ð‚Ð²â€Ð‚
   return (
-    <div className={styles.blog}>
+    <div className={styles.blog} ref={listRef}>
       <header className={styles.pageHeader}>
         <div className={styles.pageHeaderIcon} aria-hidden="true">
           <Bookmark size={22} />
@@ -180,8 +183,8 @@ function SavedPostsView() {
                   className={styles.card}
                   tabIndex={0}
                   aria-label={post.title}
-                  onClick={() => setOpenPost(post)}
-                  onKeyDown={(e) => e.key === "Enter" && setOpenPost(post)}
+                  onClick={() => openArticle(post)}
+                  onKeyDown={(e) => e.key === "Enter" && openArticle(post)}
                 >
                   <div className={styles.cardImage}>
                     <img
@@ -245,7 +248,7 @@ function SavedPostsView() {
                           className={styles.readMore}
                           onClick={(event) => {
                             event.stopPropagation();
-                            setOpenPost(post);
+                            openArticle(post);
                           }}
                         >
                           {t("blog.readMore")} <ArrowRight size={14} aria-hidden="true" />
@@ -281,5 +284,3 @@ function SavedPostsView() {
     </div>
   );
 }
-
-export const SavedPosts = withMessages("articles", SavedPostsView);

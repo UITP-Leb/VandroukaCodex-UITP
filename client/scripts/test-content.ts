@@ -3,10 +3,15 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import type { Payload } from "payload";
 import { articles, type Article } from "../src/landing/data/articles";
-import { articleToNewsItem, mergeArticles, newsItemsFromRows, type NewsRow } from "../src/lib/articleFeed";
+import { isArticleTooLong } from "../src/data/blogPosts";
+import { articleToNewsItem, mergeArticles, newsItemsFromRows, postToArticle, type NewsRow } from "../src/lib/articleFeed";
+import { articleReadingTime, publicBlogPost } from "../src/lib/blogPostRows";
+import { contentSlug, slugFromParam } from "../src/lib/contentSlug";
 import { catalogLocalizedCityLabel, catalogLocalizedMeta } from "../src/lib/catalogLocalization";
 import { openContentSeedLog } from "../src/payload/lib/contentSeedLog";
 import { isOutdatedBundledCopy } from "../src/payload/lib/siteTextPolicy";
+import { BlogPosts } from "../src/payload/collections/BlogPosts";
+import { LandingEvents } from "../src/payload/collections/LandingEvents";
 
 // The interface texts behind this module are loaded with require(), as the bundler does.
 Object.assign(globalThis, { require: createRequire(new URL("../src/i18n/messages.ts", import.meta.url)) });
@@ -64,6 +69,59 @@ await test("an article created by an administrator is readable", () => {
     newsItemsFromRows([{ ...created, body: ["Абзац 1", "Абзац 2"] }], articles, inEnglish)[0]?.content.map((block) => block.text),
     ["Абзац 1", "Абзац 2"],
   );
+});
+
+await test("an address keeps the letters of every site language and opens as it is stored", () => {
+  assert.equal(contentSlug("Свята ў Мінску"), "свята-ў-мінску");
+  assert.equal(contentSlug("Падарожжа ў Нясвіж і Мір!"), "падарожжа-ў-нясвіж-і-мір");
+  assert.equal(contentSlug("  Ёлка: 5 идей  "), "елка-5-идей");
+  assert.equal(contentSlug("白俄罗斯 Guide"), "白俄罗斯-guide");
+  assert.equal(contentSlug("Браслаўскі край".normalize("NFD")), "браслаўскі-край");
+  assert.equal(contentSlug("!!!"), "");
+  assert.equal(contentSlug("я".repeat(200)).length, 80);
+  for (const slug of ["чудесный-отдых-на-нарочи-m1abc", "castle-ghosts", "100%"]) {
+    assert.equal(slugFromParam(slug === "100%" ? slug : encodeURIComponent(slug)), slug);
+  }
+});
+type Hook = (args: { data: Record<string, unknown>; originalDoc?: Record<string, unknown> }) => Record<string, unknown>;
+await test("the CMS gives an article and an event an address without holes", () => {
+  const article = (BlogPosts.hooks!.beforeChange![0] as unknown as Hook)({ data: { title: "Свята ў Мінску", content: "Текст" } });
+  assert.equal(article.slug, "свята-ў-мінску");
+  const event = (LandingEvents.hooks!.beforeChange![0] as unknown as Hook)({ data: { title: "Дзень Мінска і вобласці", status: "draft" } });
+  assert.equal(event.slug, "дзень-мінска-і-вобласці");
+});
+await test("the reading time follows the text until an editor sets it", () => {
+  const words = (count: number) => Array.from({ length: count }, () => "слово").join(" ");
+  const save = BlogPosts.hooks!.beforeChange![0] as unknown as Hook;
+  const minutes = (data: Record<string, unknown>, originalDoc?: Record<string, unknown>) => save({ data: { title: "Статья", ...data }, originalDoc }).reading_time;
+  assert.equal(minutes({ content: words(2700), reading_time: null }), 15);
+  assert.equal(minutes({ content: words(2700) }), 15);
+  assert.equal(minutes({ content: words(2700), reading_time: 7 }), 7);
+  const stored = { title: "Статья", content: words(2700), reading_time: 15 };
+  assert.equal(minutes({ content: words(900), reading_time: 15 }, stored), 5, "the estimate is not a decision of the editor");
+  assert.equal(minutes({ content: words(900), reading_time: 7 }, { ...stored, reading_time: 7 }), 7);
+  assert.equal(articleReadingTime(null, "城".repeat(3600)), 10);
+});
+const storedPost = {
+  id: 12, slug: "мой-маршрут-m1", title: "Мой маршрут", excerpt: "Коротко", content: "## День 1\n\nПишчаловский замок", category: "routes",
+  tags: "Минск, замки", source_locale: "ru", reading_time: null, published_at: "2026-10-01T10:00:00.000Z",
+  submitted_by_name: "Автор", submitted_by_email: "author@example.test", cover_image: "/cover.webp", translations: null,
+};
+await test("an article is shown in the language it is written in", () => {
+  const post = publicBlogPost(storedPost, "ru")!;
+  assert.equal(post.readingTime, 2, "an article saved without a reading time gets the estimate");
+  assert.ok(!JSON.stringify(post).includes("author@example.test"));
+  assert.equal(publicBlogPost(storedPost, "en"), null);
+  const article = postToArticle(post, "Маршруты");
+  assert.deepEqual([article.id, article.tag], ["мой-маршрут-m1", "Маршруты"]);
+  assert.deepEqual(article.content, [{ type: "header", text: "День 1" }, { type: "paragraph", text: "Пишчаловский замок" }]);
+});
+await test("a submitted article is refused when it is longer than the moderators receive", () => {
+  const texts = { title: "Т".repeat(120), excerpt: "О".repeat(240), content: ` ${"Т".repeat(12000)} ` };
+  assert.equal(isArticleTooLong(texts), false);
+  for (const field of ["title", "excerpt", "content"] as const) {
+    assert.equal(isArticleTooLong({ ...texts, [field]: `${texts[field].trim()}!` }), true, field);
+  }
 });
 
 await test("a site text follows the release until an editor changes it", () => {
