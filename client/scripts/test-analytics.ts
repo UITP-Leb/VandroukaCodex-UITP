@@ -62,7 +62,7 @@ const browser = {
 };
 Object.assign(globalThis, { window: browser, location, document, localStorage });
 
-const { analyticsTrack, startAnalytics } = await import("../src/analytics/posthog-client");
+const { analyticsTrack, setAnalyticsOptOut, startAnalytics } = await import("../src/analytics/posthog-client");
 const library = await startAnalytics();
 assert.ok(library, "analytics starts with a key and a consent");
 const accepted: Array<{ event: string; properties: Record<string, unknown> }> = [];
@@ -75,6 +75,16 @@ assert.deepEqual(accepted.map(({ event, properties }) => [event, properties.toke
   ["page_viewed", "phc_public_project_key"],
 ]);
 assert.equal(JSON.stringify(accepted).includes("hidden"), false);
+
+// The switch in the privacy settings of the account stops the events and lets them go again.
+setAnalyticsOptOut(true);
+analyticsTrack("pricing_viewed", { locale: "ru" });
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.equal(accepted.length, 2);
+setAnalyticsOptOut(false);
+analyticsTrack("pricing_viewed", { locale: "ru" });
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.equal(accepted.length, 3);
 
 console.log("analytics privacy checks passed");
 process.exit(0);
