@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createChatCompletion, isAiConfigured } from "@/lib/aiProvider";
 import { appendRagToSystemPromptWithMeta } from "@/lib/ragContext";
 import { requireSession } from "@/lib/alesyaTripAccess";
+import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 
 type RouteLocale = "ru" | "be" | "en" | "zh";
 
@@ -277,7 +278,7 @@ function buildRoute(userMessage: string, selectedPlaces: RoutePlace[], context: 
       description: place.description,
       coordinates: place.coordinates,
       category: place.sourceCategory || place.category,
-      estimatedTime: place.duration,
+      estimatedTime: catalogLocalizedMeta(place, "duration", locale),
       estimatedCost: place.entryFee ?? 0,
       image: place.image,
     })),
