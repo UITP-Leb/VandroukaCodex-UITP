@@ -49,6 +49,12 @@ export class QaReport {
     }
   }
 
+  /** A check that cannot run here. It is neither a success nor a failure, so it is printed with its reason. */
+  skip(name, reason) {
+    this.results.push({ name, status: "skipped", durationMs: 0, reason });
+    console.log(`SKIPPED ${name}: ${reason}`);
+  }
+
   async save() {
     const finishedAt = new Date().toISOString();
     const counts = this.results.reduce((acc, item) => ({ ...acc, [item.status]: (acc[item.status] || 0) + 1 }), {});
@@ -98,13 +104,20 @@ export function assertQaIdentity(email) {
   assert(local?.startsWith("qa-") && domain?.endsWith(".test"), `Unsafe QA identity: ${email}`);
 }
 
-export async function request(pathname, options = {}) {
+/** `base` is the Express API; pass `baseUrl` for a route that only Next.js has. */
+export async function request(pathname, { base = apiUrl, ...options } = {}) {
   const headers = { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
-  const response = await fetch(`${apiUrl}${pathname}`, { ...options, headers, redirect: options.redirect || "manual", signal: AbortSignal.timeout(options.timeout || 20_000) });
+  const response = await fetch(`${base}${pathname}`, { ...options, headers, redirect: options.redirect || "manual", signal: AbortSignal.timeout(options.timeout || 20_000) });
   const text = await response.text();
   let body = text;
   try { body = text ? JSON.parse(text) : null; } catch { /* keep text */ }
   return { response, body, text };
+}
+
+/** What the recorded providers of the stack were asked for: e-mails, model calls, geocoding. */
+export async function recordedEvents() {
+  const { body } = await request("/events", { base: process.env.QA_FAKE_URL });
+  return body;
 }
 
 export function bearer(token) {

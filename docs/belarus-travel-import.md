@@ -89,11 +89,8 @@ It reads `.cache/belarus-travel-import-report.json`, sends only unresolved attra
 ## Verification after import
 
 ```powershell
-cd C:\vandrouka
-npm run qa:belarus-travel
-node qa\verify-five-fixes.mjs
-
 cd C:\vandrouka\server
+npm run catalog:validate
 npm run test:belarus-travel-parser
 npm run build
 
@@ -102,7 +99,7 @@ npm run check:i18n
 npm run build:prod
 ```
 
-Database sanity checks can be run in PostgreSQL:
+These commands check the importer, the built-in list of places and the applications. Check the imported rows themselves in PostgreSQL:
 
 ```sql
 SELECT count(*)

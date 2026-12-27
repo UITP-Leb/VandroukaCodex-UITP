@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${APP_URL:=http://127.0.0.1:3000}"
-: "${BACKEND_URL:=http://127.0.0.1:4000}"
+# No default address: on the production server the usual ports belong to the live site.
+: "${APP_URL:?Set APP_URL to the site of a test installation, for example http://127.0.0.1:3100}"
+: "${BACKEND_URL:?Set BACKEND_URL to the API of a test installation, for example http://127.0.0.1:4100}"
 : "${MAX_USERS:=500}"
 : "${WS_USERS:=0}"
 export APP_URL BACKEND_URL MAX_USERS WS_USERS
