@@ -281,6 +281,16 @@ html { -webkit-text-size-adjust: 100%; }
   }
 }
 
+/* Logo, language, sign-in and menu do not fit into one line here: the sign-in label takes two. */
+@media (max-width: 345px) {
+  .beltrip-landing-header .beltrip-header-login {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: center;
+    white-space: normal !important;
+  }
+}
+
 /* Landing card polish: annual date caveats are shown once outside card images. */
 .beltrip-annual-date-notice {
   margin: 12px 0 0;
