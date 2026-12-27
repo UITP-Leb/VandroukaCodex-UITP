@@ -5,6 +5,8 @@ function hasTripDashboardContent(trip: Trip): boolean {
   if (trip.startDate || trip.endDate) return true;
   if (trip.locationPreviews?.length) return true;
   if (trip.route?.points?.length) return true;
+  // Other people already share this trip: it must never look like an empty leftover.
+  if ((trip.members?.length ?? 0) > 1 || trip.pendingInvites?.length) return true;
   return false;
 }
 
@@ -27,22 +29,14 @@ export function getListedTrips(trips: Trip[]): Trip[] {
   return trips.filter(isTripListedInDashboard);
 }
 
-/** Empty trip shells from TripSwitcher / workspace auto-create. They never appear in lists. */
+/**
+ * Empty trip shells that never got past creation. The lists hide them, but the browser does not
+ * delete them: chat, expenses and tasks are not part of the list, so it cannot tell they are empty.
+ */
 export function isUnfinishedTripShell(trip: Trip): boolean {
   if (isTripListedInDashboard(trip)) return false;
   if (isOnboardingCreationState(trip.creationState)) return false;
   return true;
-}
-
-const SHELL_GRACE_MS = 60 * 60 * 1000;
-
-/**
- * A trip that is being created right now, in another tab or on another device, looks
- * like an empty shell too. Only a shell that nobody has touched for an hour is abandoned.
- */
-export function isAbandonedTripShell(trip: Trip, now = Date.now()): boolean {
-  if (!isUnfinishedTripShell(trip)) return false;
-  return !(now - Date.parse(trip.updatedAt) < SHELL_GRACE_MS);
 }
 
 /** The newest own draft. A friend's unfinished trip belongs to the friend and is never continued here. */

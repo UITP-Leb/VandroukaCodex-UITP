@@ -1,7 +1,7 @@
 "use client";
 
 import { addWeeks, format } from "date-fns";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTripCalendar, useTripLocations, useTripRoute } from "@/hooks/useTripWorkspaceSections";
 import { toDateInputValue } from "@/lib/dateUtils";
 import type { SavedRoute } from "@/lib/routeEdits";
@@ -80,6 +80,9 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
     clampCalendarDays(buildEmptyWeek(baseWeekStart, 0), baseWeekStart, tripEndDate),
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [resetCount, setResetCount] = useState(0);
+  /** Shows the week as the server sent it last: takes back a change of this page that was not saved. */
+  const resetDays = useCallback(() => setResetCount((count) => count + 1), []);
 
   const routeEnhancementOptions = useMemo(() => {
     const creation = trip?.creationState;
@@ -139,7 +142,7 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
       ),
     );
     setSelectedDate(null);
-  }, [apiCalendar, baseWeekStart, isGuest, routeEnhancementOptions, trip, tripEndDate, weekOffset]);
+  }, [apiCalendar, baseWeekStart, isGuest, resetCount, routeEnhancementOptions, trip, tripEndDate, weekOffset]);
 
   return {
     baseWeekStart,
@@ -147,6 +150,7 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
     days,
     hasLoaded,
     isLoading,
+    loadedCalendar: apiCalendar,
     /** The week did not load: its events are unknown, which is not the same as an empty week. */
     loadFailed: !isGuest && !apiCalendar && Boolean(calendarError),
     /** The route as the server sent it, the base for a saved change. Null while it is unknown. */
@@ -156,6 +160,7 @@ export function useTripCalendarData(tripId: string, isGuest: boolean, weekOffset
     refetch,
     refetchLocations,
     refetchRoute,
+    resetDays,
     routePickerCoordinates,
     routeStops,
     selectedDate,

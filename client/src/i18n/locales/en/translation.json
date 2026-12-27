@@ -61,8 +61,8 @@
     "continueEmail": "Continue with email",
     "continueGoogle": "Continue with Google",
     "signingIn": "Signing in…",
-    "emailLinkSent": "Sign-in code sent. Check your inbox.",
-    "oauthError": "Google login failed. Check OAuth configuration for this environment.",
+    "emailLinkSent": "If an account exists, we sent a sign-in code. Check your inbox.",
+    "oauthError": "Google sign-in failed. Try again or sign in another way.",
     "welcomeBack": "Welcome back!",
     "accountCreated": "Account created — welcome!",
     "errorGeneric": "Something went wrong",
@@ -101,6 +101,7 @@
     "verifyCodeSendAgain": "Send code again",
     "verifyCodeSent": "New code sent.",
     "verifyCodeInvalid": "Enter the 6 digits from the email.",
+    "passwordCleared": "Email confirmed. To sign in with a password, set one via “Forgot password?”.",
     "changeEmail": "Change email",
     "resetInvalidTitle": "Link invalid",
     "resetInvalidSub": "This reset link has expired or was already used. Request a new one.",
@@ -1353,7 +1354,6 @@
     "tripCreated": "Trip created — tell AI Guide about it!",
     "tripDeleted": "Trip deleted",
     "nameUpdated": "Name updated",
-    "describeTrip": "Describe your current trip to AI Guide",
     "qrCodeSaved": "QR code saved"
   },
   "groupsMessenger": {
@@ -2484,6 +2484,12 @@
       "applyRoute": "Apply route",
       "apply": "Apply"
     },
+    "unavailable": {
+      "missingTitle": "Trip not found",
+      "missingText": "It was deleted, or you do not have access to it.",
+      "failedTitle": "Could not open the trip",
+      "failedText": "Check your connection and try again."
+    },
     "backToTrips": "All trips"
   },
   "calendar": {
@@ -3559,6 +3565,7 @@
       "nameRequired": "Name required.",
       "validEmailRequired": "Valid email required.",
       "profileSaved": "Profile saved.",
+      "emailChangePending": "Profile saved. We sent a link to {{email}}: your email changes once you open it.",
       "verificationComplete": "Verification marked complete.",
       "googleDisconnected": "Google disconnected.",
       "googleConnected": "Google connected locally.",
@@ -4349,8 +4356,8 @@
     "revoke": "Revoke test subscription",
     "loading": "Loading billing…",
     "inviteReason": "You joined a group where each participant pays for their own subscription.",
-    "groupAccessReason": "Access to this group requires an active subscription or organizer payment.",
-    "organizerPending": "The organizer chose whole-group payment. Access will open after the organizer payment succeeds.",
+    "groupAccessReason": "Joining this group is free. The group chat and Alesya require an active subscription or organizer payment.",
+    "organizerPending": "The organizer chose whole-group payment. Paid features will open after the organizer payment succeeds.",
     "organizerCovered": "This trip is paid by the organizer — your access is already active.",
     "individualInfo": "Each participant in this group uses their own paid subscription.",
     "mockBadge": "PAYMENT TEST ENVIRONMENT",
@@ -4376,8 +4383,8 @@
     "invitePaymentTitle": "Who pays for participant access?",
     "invitePaymentOrganizer": "I pay for the whole group",
     "invitePaymentIndividual": "Each participant pays",
-    "invitePaymentOrganizerHint": "After the organizer pays, access opens for everyone in this group, including members who join later.",
-    "invitePaymentIndividualHint": "After accepting the invite, each participant pays for their own subscription before accessing the group workspace.",
+    "invitePaymentOrganizerHint": "After the organizer pays, paid features open for everyone in this group, including members who join later.",
+    "invitePaymentIndividualHint": "Participants join the group for free. Each one pays for their own subscription to use the group chat and Alesya.",
     "escortAccessTitle": "Escort support is active",
     "escortAccessDesc": "Your plan includes personal trip support. Send a request to the manager for this trip or your account.",
     "escortRequest": "Request escort support",

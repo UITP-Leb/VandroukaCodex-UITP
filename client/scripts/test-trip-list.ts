@@ -1,6 +1,6 @@
 /** Which trips the "My trips" list shows and which draft the onboarding may continue. */
 import assert from "node:assert/strict";
-import { findIncompleteOnboardingDraft, isAbandonedTripShell, isOnboardingCreationState, isTripListedInDashboard, isUnfinishedTripShell } from "../src/lib/tripList";
+import { findIncompleteOnboardingDraft, isOnboardingCreationState, isTripListedInDashboard, isUnfinishedTripShell } from "../src/lib/tripList";
 import type { Trip } from "../src/types/trip";
 
 const trip = (id: string, creationState: unknown, extra: Partial<Trip> = {}) =>
@@ -37,14 +37,17 @@ assert.equal(findIncompleteOnboardingDraft([friends, trip("own-draft", draft)], 
 const onSummary = trip("summary", { ...draft, step: "placeholder" }, { startDate: "2026-11-05" });
 assert.equal(isTripListedInDashboard(onSummary), true);
 assert.equal(findIncompleteOnboardingDraft([onSummary], "me"), undefined);
-// An empty shell may be purged, a draft and a listed trip may not.
-assert.equal(isUnfinishedTripShell(trip("shell", { onboardingCompleted: false, step: "type", tripType: null })), true);
+// An empty shell is left out of the lists, a draft and a listed trip are not shells.
+const emptyShell = { onboardingCompleted: false, step: "placeholder", tripType: null };
+assert.equal(isUnfinishedTripShell(trip("shell", emptyShell)), true);
 assert.equal(isUnfinishedTripShell(trip("draft", draft)), false);
 assert.equal(isUnfinishedTripShell(renamed), false);
-// A shell that appeared a moment ago may be a trip being created in another tab.
-const shell = trip("shell", { onboardingCompleted: false, step: "type", tripType: null });
-const touched = Date.parse(shell.updatedAt);
-assert.equal(isAbandonedTripShell(shell, touched + 59 * 60_000), false);
-assert.equal(isAbandonedTripShell(shell, touched + 61 * 60_000), true);
-assert.equal(isAbandonedTripShell(renamed, touched + 61 * 60_000), false);
+// A group is not empty as soon as somebody else is in it or invited, even without dates and places.
+const people = [{ id: "a" }, { id: "b" }] as Trip["members"];
+const invites = [{ id: "i" }] as Trip["pendingInvites"];
+assert.equal(isTripListedInDashboard(trip("group", emptyShell, { members: people })), true);
+assert.equal(isTripListedInDashboard(trip("invited", emptyShell, { members: people.slice(1), pendingInvites: invites })), true);
+assert.equal(isTripListedInDashboard(trip("alone", emptyShell, { members: people.slice(1), pendingInvites: [] })), false);
+// An unfinished draft stays out of the list also when friends are already invited.
+assert.equal(isTripListedInDashboard(trip("shared-draft", draft, { members: people })), false);
 console.log("trip list checks passed");

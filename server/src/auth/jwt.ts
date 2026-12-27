@@ -12,29 +12,34 @@ export interface AccessPayload {
   name: string;
 }
 
+type TokenKind = "access" | "refresh";
+
 export function signAccess(payload: AccessPayload): string {
-  return jwt.sign(payload, SECRET, { expiresIn: ACCESS_TTL });
+  return jwt.sign({ ...payload, typ: "access" satisfies TokenKind }, SECRET, { expiresIn: ACCESS_TTL });
 }
 
 export function signRefresh(payload: { sub: string }): string {
-  return jwt.sign(payload, SECRET, { expiresIn: REFRESH_TTL, jwtid: randomUUID() });
+  return jwt.sign({ ...payload, typ: "refresh" satisfies TokenKind }, SECRET, { expiresIn: REFRESH_TTL, jwtid: randomUUID() });
+}
+
+/** One key signs both kinds, so a token is accepted only where its own kind is expected. */
+function verifyKind<T extends object>(token: string, expected: TokenKind): T | null {
+  try {
+    const payload = jwt.verify(token, SECRET) as T & { typ?: unknown; email?: unknown };
+    // Tokens issued before the kind was recorded stay valid: only access tokens name the e-mail.
+    const kind = payload.typ ?? (typeof payload.email === "string" ? "access" : "refresh");
+    return kind === expected ? payload : null;
+  } catch {
+    return null;
+  }
 }
 
 export function verifyAccess(token: string): AccessPayload | null {
-  try {
-    const decoded = jwt.verify(token, SECRET) as AccessPayload;
-    return decoded;
-  } catch {
-    return null;
-  }
+  return verifyKind<AccessPayload>(token, "access");
 }
 
 export function verifyRefresh(token: string): { sub: string } | null {
-  try {
-    return jwt.verify(token, SECRET) as { sub: string };
-  } catch {
-    return null;
-  }
+  return verifyKind<{ sub: string }>(token, "refresh");
 }
 
 export function refreshExpiryDate(): string {

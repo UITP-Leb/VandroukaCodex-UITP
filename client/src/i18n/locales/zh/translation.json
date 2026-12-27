@@ -61,8 +61,8 @@
     "continueEmail": "使用邮箱继续",
     "continueGoogle": "使用 Google 继续",
     "signingIn": "登录中…",
-    "emailLinkSent": "登录链接已发送，请查收邮件。",
-    "oauthError": "Google 登录失败，请检查 OAuth 配置。",
+    "emailLinkSent": "如果账号存在，我们已发送登录验证码，请查收邮件。",
+    "oauthError": "Google 登录失败，请重试或使用其他方式登录。",
     "welcomeBack": "欢迎回来！",
     "accountCreated": "账号已创建，欢迎！",
     "errorGeneric": "出现错误",
@@ -76,7 +76,7 @@
     "addDigit": "请至少添加一个数字",
     "nameRequired": "请输入姓名",
     "loginModePassword": "密码",
-    "loginModeMagicLink": "邮件链接",
+    "loginModeMagicLink": "邮箱验证码",
     "forgotPassword": "忘记密码？",
     "forgotPasswordTitle": "重置密码",
     "forgotPasswordSub": "输入邮箱，我们将发送重置链接。",
@@ -101,6 +101,7 @@
     "verifyCodeSendAgain": "再次发送验证码",
     "verifyCodeSent": "新的验证码已发送。",
     "verifyCodeInvalid": "请输入邮件中的 6 位数字。",
+    "passwordCleared": "邮箱已确认。如需使用密码登录，请通过“忘记密码？”设置密码。",
     "changeEmail": "更改邮箱",
     "resetInvalidTitle": "链接无效",
     "resetInvalidSub": "重置链接已过期或已被使用，请重新申请。",
@@ -1353,7 +1354,6 @@
     "tripCreated": "旅行已创建 — 告诉 AI 向导 你的旅行！",
     "tripDeleted": "旅行已删除",
     "nameUpdated": "名称已更新",
-    "describeTrip": "向 AI 向导 描述当前旅行",
     "qrCodeSaved": "二维码已保存"
   },
   "groupsMessenger": {
@@ -2484,6 +2484,12 @@
       "applyRoute": "应用路线",
       "apply": "申请"
     },
+    "unavailable": {
+      "missingTitle": "未找到该行程",
+      "missingText": "该行程已被删除，或您没有访问权限。",
+      "failedTitle": "无法打开行程",
+      "failedText": "请检查网络连接后重试。"
+    },
     "backToTrips": "所有行程"
   },
   "calendar": {
@@ -3567,6 +3573,7 @@
       "nameRequired": "姓名必填。",
       "validEmailRequired": "需要有效的电子邮件。",
       "profileSaved": "个人资料已保存。",
+      "emailChangePending": "个人资料已保存。我们已向 {{email}} 发送链接，打开后邮箱才会更改。",
       "verificationComplete": "验证标记为完成。",
       "googleDisconnected": "Google 已断开连接。",
       "googleConnected": "Google 本地连接。",
@@ -4349,8 +4356,8 @@
     "revoke": "取消测试订阅",
     "loading": "正在加载账单…",
     "inviteReason": "您加入了一个由每位参与者自行购买订阅的团队。",
-    "groupAccessReason": "访问该团队需要有效订阅或由组织者完成付款。",
-    "organizerPending": "组织者选择为整个团队付款；付款成功后将自动开放访问。",
+    "groupAccessReason": "加入该团队是免费的。使用群组聊天和 Alesya 需要有效订阅或由组织者完成付款。",
+    "organizerPending": "组织者选择为整个团队付款；付款成功后将自动开放付费功能。",
     "organizerCovered": "该行程已由组织者付款，您的访问权限已开放。",
     "individualInfo": "该团队中的每位参与者使用自己的付费订阅。",
     "mockBadge": "支付测试环境",
@@ -4376,8 +4383,8 @@
     "invitePaymentTitle": "谁为参与者的访问权限付费？",
     "invitePaymentOrganizer": "我为整个团队付费",
     "invitePaymentIndividual": "每位参与者自行付费",
-    "invitePaymentOrganizerHint": "组织者付款后，本团队所有成员都会获得访问权限，包括之后加入的成员。",
-    "invitePaymentIndividualHint": "接受邀请后，每位参与者需要先购买自己的订阅，才能访问团队工作区。",
+    "invitePaymentOrganizerHint": "组织者付款后，付费功能将向本团队所有成员开放，包括之后加入的成员。",
+    "invitePaymentIndividualHint": "参与者可免费加入团队。群组聊天和 Alesya 的订阅由每位参与者自行购买。",
     "escortAccessTitle": "陪同支持已激活",
     "escortAccessDesc": "此套餐包含个人行程支持。可针对当前行程或账户向经理提交申请。",
     "escortRequest": "申请陪同支持",

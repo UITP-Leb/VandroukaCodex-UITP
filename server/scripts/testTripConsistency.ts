@@ -88,6 +88,27 @@ try {
     await query("INSERT INTO trip_members (trip_id, user_id, role, status) VALUES ($1, $2, 'member', 'ready')", [tripId, id]);
   }
 
+  await check("a trip id that belongs to somebody else creates nothing", async () => {
+    const tripsOf = (user: string) => query("SELECT id FROM trips WHERE owner_id = $1", [user]);
+    const create = (user: string) => fetch(base, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${signAccess({ sub: user, email: `${user}@example.test` } as Parameters<typeof signAccess>[0])}`,
+      },
+      body: JSON.stringify({ id: tripId, name: "copy" }),
+    });
+    const refused = await create(users[1]!);
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json()).code, "TRIP_ID_TAKEN");
+    assert.equal((await tripsOf(users[1]!)).length, 0);
+    // The owner repeating the request gets the trip that is there.
+    const repeated = await create(owner);
+    assert.equal(repeated.status, 200);
+    assert.equal((await repeated.json()).name, "consistency");
+    assert.equal((await tripsOf(owner)).length, 2);
+  });
+
   await check("a booking is mirrored through its whole life", async () => {
     const created = await call(owner, "POST", "/bookings", booking("Hotel", 100, "pending"));
     assert.equal(created.status, 201, JSON.stringify(created.body));

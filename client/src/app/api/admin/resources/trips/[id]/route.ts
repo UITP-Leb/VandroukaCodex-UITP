@@ -23,7 +23,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       db.query(`SELECT id, from_stop_id, to_stop_id, mode, duration, distance, via, position FROM public.route_legs WHERE trip_id=$1 ORDER BY position`, [id]),
       db.query(`SELECT id, limit_amount, spent_amount FROM public.budget_categories WHERE trip_id=$1 ORDER BY id`, [id]),
       db.query(`SELECT id, category_id, title, amount, currency, paid_by, created_at, estimated, source, day, item_type FROM public.budget_expenses WHERE trip_id=$1 ORDER BY created_at DESC`, [id]),
-      db.query(`SELECT id, date, type, title, tag, position FROM public.calendar_events WHERE trip_id=$1 ORDER BY date, position`, [id]),
+      db.query(`SELECT id, date, type, title, tag, position FROM public.calendar_events WHERE trip_id=$1 ORDER BY date, start_time NULLS LAST, position`, [id]),
       db.query(`SELECT id, title, assignee_name, completed, position, created_at, updated_at FROM public.admin_trip_tasks WHERE trip_id=$1 ORDER BY position`, [id]),
       db.query(`SELECT email, status, sent_at FROM public.trip_invites WHERE trip_id=$1 ORDER BY sent_at DESC`, [id]),
       db.query(`SELECT s.catalog_location_id, s.name, s.lat, s.lng, s.position, s.created_at FROM public.trip_location_selections s WHERE s.trip_id=$1 ORDER BY s.position`, [id]),
