@@ -25,6 +25,7 @@ const contextSchema = z.object({
   tripId: z.string().optional(),
   allowLiveTransport: z.boolean().optional(),
   forceWebSearch: z.boolean().optional(),
+  includeTripContext: z.boolean().optional(),
 });
 
 const tripContextSchema = z.object({
@@ -117,6 +118,7 @@ ragRouter.post("/context", requireServiceAuth, async (req, res) => {
       allowLiveTransport: parsed.data.allowLiveTransport,
       forceWebSearch: parsed.data.forceWebSearch,
       currentUserId: userId ?? undefined,
+      includeTripContext: parsed.data.includeTripContext,
     });
     res.json(result);
   } catch (err) {
