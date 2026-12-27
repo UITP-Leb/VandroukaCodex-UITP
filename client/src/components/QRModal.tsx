@@ -58,10 +58,8 @@ export function QRModal({ isOpen, onClose, tripId, tripName, mode = "invite" }: 
       QRCode.toCanvas(canvasRef.current, shareUrl, {
         width: qrSize,
         margin: 2,
-        color: {
-          dark: getComputedStyle(document.documentElement).getPropertyValue("--c-text").trim() || "#111418",
-          light: getComputedStyle(document.documentElement).getPropertyValue("--c-inverse").trim() || "#ffffff",
-        },
+        // Dark on white in both themes: many scanners do not read inverted codes.
+        color: { dark: "#171717", light: "#ffffff" },
         errorCorrectionLevel: "M",
       }, (err) => {
         if (err) {
