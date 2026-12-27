@@ -3965,7 +3965,10 @@
   },
   "smartTips": {
     "prefsTitle": "参与者的偏好",
-    "prefsDesc": "{{count}} 成员未表明偏好",
+    "prefsDesc_one": "{{count}} 成员未表明偏好",
+    "prefsDesc_few": "{{count}} 成员未表明偏好",
+    "prefsDesc_many": "{{count}} 成员未表明偏好",
+    "prefsDesc_other": "{{count}} 成员未表明偏好",
     "fillPrefs": "填写",
     "datesTitle": "旅行日期",
     "datesDesc": "输入旅行日期以预订住宿和门票",

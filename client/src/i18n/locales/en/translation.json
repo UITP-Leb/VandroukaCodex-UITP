@@ -3965,7 +3965,10 @@
   },
   "smartTips": {
     "prefsTitle": "Participants' preferences",
-    "prefsDesc": "{{count}} member(s) did not indicate a preference",
+    "prefsDesc_one": "{{count}} member did not indicate a preference",
+    "prefsDesc_few": "{{count}} members did not indicate a preference",
+    "prefsDesc_many": "{{count}} members did not indicate a preference",
+    "prefsDesc_other": "{{count}} members did not indicate a preference",
     "fillPrefs": "Fill in",
     "datesTitle": "Travel dates",
     "datesDesc": "Enter travel dates to book accommodation and tickets",
