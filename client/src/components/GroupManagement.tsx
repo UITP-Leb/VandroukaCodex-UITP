@@ -18,10 +18,13 @@ import { useShallow } from "zustand/react/shallow";
 import { InviteDeliveryError } from "../store/trips/membersSlice";
 import { useAuthStore } from "../store/authStore";
 import { useAuthGate } from "../hooks/useAuthGate";
-import { formatDisplayDate, toDateInputValue } from "../lib/dateUtils";
+import { formatDisplayDate, needsBothDates, toDateInputValue } from "../lib/dateUtils";
 import { QRModal } from "./QRModal";
+import { RemoveMemberDialog } from "./trip-workspace/RemoveMemberDialog";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import styles from "./GroupManagement.module.scss";
+
+const EMPTY_PREFERENCES: MemberPreferences = { dietaryRestrictions: "", activityLevel: "medium", bringing: "", notes: "" };
 
 interface GroupManagementProps {
   groupId: string;
@@ -48,7 +51,7 @@ export function GroupManagement({
   const { t, i18n } = useTranslation();
   const {
     trips, activeTrip: activeTripId,
-    updateTrip, removeMember,
+    updateTrip,
     removePendingInvite, sendInvites,
     createInviteLink,
     updateMemberPreferences,
@@ -57,7 +60,6 @@ export function GroupManagement({
       trips: s.trips,
       activeTrip: s.activeTrip,
       updateTrip: s.updateTrip,
-      removeMember: s.removeMember,
       removePendingInvite: s.removePendingInvite,
       sendInvites: s.sendInvites,
       createInviteLink: s.createInviteLink,
@@ -111,7 +113,10 @@ export function GroupManagement({
 
   // ── Preferences state ─────────────────────────────────────────────────────
   const [expandedPrefs, setExpandedPrefs] = useState<Record<string, boolean>>({});
+  /** Only what was changed here and is not saved yet. */
   const [editingPrefs, setEditingPrefs] = useState<Record<string, MemberPreferences>>({});
+  const [savingPrefs, setSavingPrefs] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<TripMember | null>(null);
 
   const maxMembers = 8;
   const currentCount = allMembers.length + pendingInvites.filter((i) => i.status === "pending").length;
@@ -121,6 +126,10 @@ export function GroupManagement({
     ? activeTrip.ownerId === user?.id
     : allMembers.find((m) => m.id === user?.id)?.role === "organizer";
 
+  /** The server takes the preferences only from the member or from the organizer. */
+  const isPrefsLocked = (member: TripMember) =>
+    savingPrefs === member.id || !(isOrganizer || member.id === user?.id);
+
   useAccessibleOverlay({
     open: Boolean(isOrganizer && showInvitePanel),
     containerRef: invitePanelRef,
@@ -129,16 +138,21 @@ export function GroupManagement({
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
-  const handleSaveName = () => {
+  const handleSaveName = async () => {
     if (!ensureAuth()) return;
     if (!editedName.trim() || !activeTrip) return;
-    updateTrip(activeTrip.id, { name: editedName });
+    try {
+      await updateTrip(activeTrip.id, { name: editedName });
+    } catch {
+      showToast.error(t("common.saveFailed"));
+      return;
+    }
     onUpdateGroup?.(editedName);
     setIsEditingName(false);
     showToast.success(t("groupsExtra.nameUpdated"));
   };
 
-  const handleSaveDetails = () => {
+  const handleSaveDetails = async () => {
     if (!ensureAuth()) return;
     if (!activeTrip) return;
 
@@ -157,15 +171,24 @@ export function GroupManagement({
         return;
       }
     }
+    if (needsBothDates(activeTrip, editedStartDate, editedEndDate)) {
+      showToast.error(t("tripWorkspace.settings.datesRequired"));
+      return;
+    }
     if (editedStartDate && editedEndDate && editedStartDate > editedEndDate) {
       showToast.error(t("groupsExtra.dateError"));
       return;
     }
-    updateTrip(activeTrip.id, {
-      description: editedDescription,
-      startDate: editedStartDate || undefined,
-      endDate: editedEndDate || undefined,
-    });
+    try {
+      await updateTrip(activeTrip.id, {
+        description: editedDescription,
+        startDate: editedStartDate || undefined,
+        endDate: editedEndDate || undefined,
+      });
+    } catch {
+      showToast.error(t("common.saveFailed"));
+      return;
+    }
     setIsEditingDetails(false);
     showToast.success(t("groupsExtra.detailsUpdated"));
   };
@@ -192,11 +215,10 @@ export function GroupManagement({
     }
   };
 
-  const handleRemoveMember = (memberId: string) => {
+  const handleRemoveMember = (member: TripMember) => {
     if (!ensureAuth()) return;
     if (!activeTrip || !isOrganizer) return;
-    removeMember(activeTrip.id, memberId);
-    showToast.success(t("groupsExtra.memberRemoved"));
+    setRemoving(member);
   };
 
   const handleAddEmail = () => {
@@ -240,11 +262,15 @@ export function GroupManagement({
     }
   };
 
-  const handleCancelInvite = (inviteId: string) => {
+  const handleCancelInvite = async (inviteId: string) => {
     if (!ensureAuth()) return;
     if (!activeTrip) return;
-    void removePendingInvite(activeTrip.id, inviteId);
-    showToast.success(t("groupsExtra.inviteCancelled"));
+    try {
+      await removePendingInvite(activeTrip.id, inviteId);
+      showToast.success(t("groupsExtra.inviteCancelled"));
+    } catch {
+      showToast.error(t("tripWorkspace.chat.actionFailed"));
+    }
   };
 
   const handleCopyInviteLink = async () => {
@@ -259,27 +285,30 @@ export function GroupManagement({
     }
   };
 
-  const togglePrefs = (memberId: string, member: TripMember) => {
+  const togglePrefs = (memberId: string) => {
     if (!ensureAuth()) return;
     setExpandedPrefs((prev) => ({ ...prev, [memberId]: !prev[memberId] }));
-    if (!editingPrefs[memberId]) {
-      setEditingPrefs((prev) => ({
-        ...prev,
-        [memberId]: member.preferences ?? {
-          dietaryRestrictions: "",
-          activityLevel: "medium",
-          bringing: "",
-          notes: "",
-        },
-      }));
-    }
   };
 
-  const handleSavePrefs = (memberId: string) => {
+  const prefsOf = (member: TripMember) => editingPrefs[member.id] ?? member.preferences ?? EMPTY_PREFERENCES;
+
+  const editPrefs = (member: TripMember, change: Partial<MemberPreferences>) => {
+    setEditingPrefs((prev) => ({ ...prev, [member.id]: { ...prefsOf(member), ...change } }));
+  };
+
+  const handleSavePrefs = async (member: TripMember) => {
     if (!ensureAuth()) return;
-    if (!activeTrip || !editingPrefs[memberId]) return;
-    updateMemberPreferences(activeTrip.id, memberId, editingPrefs[memberId]);
-    showToast.success(t("groupManagementExtra.prefsSaved"));
+    if (!activeTrip) return;
+    setSavingPrefs(member.id);
+    try {
+      await updateMemberPreferences(activeTrip.id, member.id, prefsOf(member));
+      setEditingPrefs(({ [member.id]: _saved, ...others }) => others);
+      showToast.success(t("groupManagementExtra.prefsSaved"));
+    } catch {
+      showToast.error(t("common.saveFailed"));
+    } finally {
+      setSavingPrefs(null);
+    }
   };
 
   const formatDate = (iso?: string) => {
@@ -571,7 +600,7 @@ export function GroupManagement({
                 <div className={styles.memberActions}>
                   <button
                     type="button"
-                    onClick={() => togglePrefs(member.id, member)}
+                    onClick={() => togglePrefs(member.id)}
                     className={cn(styles.prefsToggleBtn, expandedPrefs[member.id] && styles.active)}
                     title={t("groupsExtra.preferences")}
                     aria-expanded={expandedPrefs[member.id] ?? false}
@@ -582,7 +611,7 @@ export function GroupManagement({
                   {isOrganizer && member.role !== "organizer" && (
                     <button
                       type="button"
-                      onClick={() => handleRemoveMember(member.id)}
+                      onClick={() => handleRemoveMember(member)}
                       className={styles.removeBtn}
                       title={t("common.delete")}
                       aria-label={`${t("common.delete")} ${member.name}`}
@@ -594,7 +623,7 @@ export function GroupManagement({
               </div>
 
               {/* Preferences panel */}
-              {expandedPrefs[member.id] && editingPrefs[member.id] && (
+              {expandedPrefs[member.id] && (
                 <div className={styles.prefsPanel}>
                   <div className={styles.prefsGrid}>
                     <div className={styles.prefsField}>
@@ -602,13 +631,10 @@ export function GroupManagement({
                       <input
                         type="text"
                         className={styles.prefsInput}
-                        value={editingPrefs[member.id].dietaryRestrictions}
-                        onChange={(e) =>
-                          setEditingPrefs((prev) => ({
-                            ...prev,
-                            [member.id]: { ...prev[member.id], dietaryRestrictions: e.target.value },
-                          }))
-                        }
+                        value={prefsOf(member).dietaryRestrictions}
+                        maxLength={500}
+                        disabled={isPrefsLocked(member)}
+                        onChange={(e) => editPrefs(member, { dietaryRestrictions: e.target.value })}
                         placeholder={t("groupManagementExtra.dietPlaceholder")}
                       />
                     </div>
@@ -616,15 +642,10 @@ export function GroupManagement({
                       <label className={styles.prefsLabel}>{t("groupManagementExtra.prefsActivity")}</label>
                       <select
                         className={styles.prefsSelect}
-                        value={editingPrefs[member.id].activityLevel}
+                        value={prefsOf(member).activityLevel}
+                        disabled={isPrefsLocked(member)}
                         onChange={(e) =>
-                          setEditingPrefs((prev) => ({
-                            ...prev,
-                            [member.id]: {
-                              ...prev[member.id],
-                              activityLevel: e.target.value as MemberPreferences["activityLevel"],
-                            },
-                          }))
+                          editPrefs(member, { activityLevel: e.target.value as MemberPreferences["activityLevel"] })
                         }
                       >
                         <option value="low">{t("groupManagementExtra.prefsActivityLow")}</option>
@@ -637,13 +658,10 @@ export function GroupManagement({
                       <input
                         type="text"
                         className={styles.prefsInput}
-                        value={editingPrefs[member.id].bringing}
-                        onChange={(e) =>
-                          setEditingPrefs((prev) => ({
-                            ...prev,
-                            [member.id]: { ...prev[member.id], bringing: e.target.value },
-                          }))
-                        }
+                        value={prefsOf(member).bringing}
+                        maxLength={500}
+                        disabled={isPrefsLocked(member)}
+                        onChange={(e) => editPrefs(member, { bringing: e.target.value })}
                         placeholder={t("groupManagementExtra.bringingPlaceholder")}
                       />
                     </div>
@@ -651,13 +669,10 @@ export function GroupManagement({
                       <label className={styles.prefsLabel}>{t("groupManagementExtra.prefsNotes")}</label>
                       <textarea
                         className={styles.prefsTextarea}
-                        value={editingPrefs[member.id].notes}
-                        onChange={(e) =>
-                          setEditingPrefs((prev) => ({
-                            ...prev,
-                            [member.id]: { ...prev[member.id], notes: e.target.value },
-                          }))
-                        }
+                        value={prefsOf(member).notes}
+                        maxLength={2000}
+                        disabled={isPrefsLocked(member)}
+                        onChange={(e) => editPrefs(member, { notes: e.target.value })}
                         rows={2}
                         placeholder={t("groupManagementExtra.notesPlaceholder")}
                       />
@@ -666,7 +681,8 @@ export function GroupManagement({
                   <button
                     type="button"
                     className={styles.prefsSaveBtn}
-                    onClick={() => handleSavePrefs(member.id)}
+                    disabled={isPrefsLocked(member)}
+                    onClick={() => void handleSavePrefs(member)}
                   >
                     <Check size={13} /> {t("common.save")}
                   </button>
@@ -848,6 +864,10 @@ export function GroupManagement({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {activeTrip && (
+        <RemoveMemberDialog tripId={activeTrip.id} member={removing} onClose={() => setRemoving(null)} />
+      )}
 
       {/* QR Modal */}
       {isOrganizer && activeTrip && (

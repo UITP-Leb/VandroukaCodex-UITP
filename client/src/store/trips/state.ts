@@ -34,6 +34,8 @@ export interface TripsState {
   fetchGroupMessages: (tripId: string) => Promise<boolean>;
   loadMoreGroupMessages: (tripId: string) => Promise<boolean>;
   markChatRead: (tripId: string, lastReadMessageId: string) => Promise<void>;
+  /** Asks the server how many messages are unread; an open chat counts them itself. */
+  refreshChatUnread: (tripId: string) => Promise<void>;
   removeGroupMessage: (tripId: string, messageId: string) => void;
   prependGroupMessages: (tripId: string, messages: GroupMessage[], nextCursor: string | null) => void;
 
@@ -61,7 +63,7 @@ export interface TripsState {
   removeTask: (tripId: string, taskId: string) => void;
 
   // Member preferences
-  updateMemberPreferences: (tripId: string, memberId: string, preferences: MemberPreferences) => void;
+  updateMemberPreferences: (tripId: string, memberId: string, preferences: MemberPreferences) => Promise<void>;
 
   // Live locations (WS-only, not persisted)
   setLiveLocation: (tripId: string, loc: LiveLocation) => void;

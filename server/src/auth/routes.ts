@@ -30,6 +30,7 @@ import {
 import { publicFrontendUrl } from "../lib/publicUrl.js";
 import { FORMER_MEMBER_SOURCE } from "../trips/budgetAllocations.js";
 import { releaseMemberPlacesInTx } from "../trips/selectionChanges.js";
+import { revokeShareLinksOfMemberInTx } from "../trips/shareService.js";
 import { hub } from "../ws/hub.js";
 import { isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 import { removeUnusedAvatarFile } from "../routes/uploads.js";
@@ -787,6 +788,8 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
     );
     await client.query("UPDATE messages SET deleted_by = NULL WHERE deleted_by = $1", [user.id]);
     await client.query("UPDATE messages SET user_avatar = NULL WHERE user_id = $1", [user.id]);
+
+    await revokeShareLinksOfMemberInTx(client, user.id);
 
     // Remove membership in every surviving trip, not only trips the user owned.
     await client.query("DELETE FROM trip_members WHERE user_id = $1", [user.id]);

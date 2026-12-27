@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Copy, Crown, MapPin, MessageSquare, UserMinus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Avatar, Badge, Button, Modal } from "@/components/ui";
@@ -9,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { useAuthStore } from "@/store/authStore";
 import { useTripsStore, type TripMember } from "@/store/tripsStore";
+import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import styles from "./TripGroupView.module.scss";
 
 interface TripMemberProfileModalProps {
@@ -28,7 +30,7 @@ export function TripMemberProfileModal({
   const { t, i18n } = useTranslation();
   const { user } = useAuthStore();
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
-  const removeMember = useTripsStore((s) => s.removeMember);
+  const [removing, setRemoving] = useState<TripMember | null>(null);
   const { ensureAuth, gate } = useAuthGate(
     t("authGate.descGroup")
   );
@@ -45,11 +47,9 @@ export function TripMemberProfileModal({
     });
   };
 
-  const handleRemoveMember = async (memberId: string) => {
+  const handleRemoveMember = (target: TripMember) => {
     if (!ensureAuth() || !trip) return;
-    await removeMember(trip.id, memberId);
-    onClose();
-    showToast.success(t("tripWorkspace.group.memberRemoved"));
+    setRemoving(target);
   };
 
   const handleMessageMember = () => {
@@ -152,7 +152,7 @@ export function TripMemberProfileModal({
                   <button
                     type="button"
                     className={cn(styles.memberAction, styles.memberActionDanger)}
-                    onClick={() => void handleRemoveMember(member.id)}
+                    onClick={() => handleRemoveMember(member)}
                   >
                     <UserMinus size={16} aria-hidden />
                     {t("tripWorkspace.group.removeFromGroup")}
@@ -163,6 +163,12 @@ export function TripMemberProfileModal({
           </div>
         )}
       </Modal>
+      <RemoveMemberDialog
+        tripId={tripId}
+        member={removing}
+        onClose={() => setRemoving(null)}
+        onRemoved={onClose}
+      />
       {gate}
     </>
   );
