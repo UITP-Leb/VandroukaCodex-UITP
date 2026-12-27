@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 
 import config from "@payload-config";
 import { requireServerEnv } from "@/lib/env";
+import { adminIpAllowed } from "@/middleware";
 import { ADMIN_ROLES, isAdminRole, type AdminRole } from "./rolePolicy";
 
 export { ADMIN_ROLES, type AdminRole } from "./rolePolicy";
@@ -28,6 +29,7 @@ export async function requireAdmin(
   headers: Headers,
   allowed: readonly AdminRole[] = ADMIN_ROLES,
 ): Promise<AdminSession> {
+  if (!adminIpAllowed({ headers })) throw new AdminHttpError(403, "Доступ в админ-панель с этого адреса закрыт");
   const payload = await getPayload({ config });
   const { user } = await payload.auth({ headers });
   if (!user) throw new AdminHttpError(401, "Требуется вход в админ-панель");
@@ -49,6 +51,20 @@ export async function requireAdmin(
 export class AdminHttpError extends Error {
   constructor(public readonly status: number, message: string) {
     super(message);
+  }
+}
+
+/** Multipart headers around the file itself. */
+const FORM_OVERHEAD_BYTES = 64 * 1024;
+
+export async function readUploadForm(req: Request, maxFileBytes: number): Promise<FormData> {
+  if (Number(req.headers.get("content-length") ?? 0) > maxFileBytes + FORM_OVERHEAD_BYTES) {
+    throw new AdminHttpError(413, `Файл слишком большой. Максимум ${Math.round(maxFileBytes / 1024 / 1024)} МБ.`);
+  }
+  try {
+    return await req.formData();
+  } catch {
+    throw new AdminHttpError(400, "Файл получен не полностью. Повторите загрузку.");
   }
 }
 
