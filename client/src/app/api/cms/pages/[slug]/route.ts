@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPayload } from "payload";
 import config from "@payload-config";
 import { normalizeAppLocale } from "@/i18n/locales";
+import { publicCmsPage } from "@/lib/publicCmsPage";
 import { isPayloadDatabaseReachable } from "../../payloadDatabase";
 
 function safeSlug(value: string) {
@@ -68,16 +69,13 @@ export async function GET(
       const page = pageResult.docs[0] as unknown as Record<string, unknown> | undefined;
       const blocks = blocksResult.docs;
       if (!page && blocks.length === 0) return null;
-      return {
-        ...(page ?? {
-          id: `blocks:${slug}:${requestedLocale}`,
-          slug,
-          locale: requestedLocale,
-          status: "published",
-          title: "",
-        }),
-        blocks,
-      };
+      return publicCmsPage(page ?? {
+        id: `blocks:${slug}:${requestedLocale}`,
+        slug,
+        locale: requestedLocale,
+        status: "published",
+        title: "",
+      }, blocks);
     };
 
     const localized = await findContent(locale);

@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { generateImportMap } from "payload";
 import { catalogChangeProblem } from "../src/admin/catalogTaxonomy";
+import { csvLine } from "../src/admin/csv";
+import { adminRoleLabel } from "../src/admin/rolePolicy";
 import { changedTripFields, tripRefusalText } from "../src/admin/tripChange";
+import { publicCmsPage } from "../src/lib/publicCmsPage";
+import { auditActionLabel, auditSectionLabel } from "../src/payload/lib/auditLabels";
 import { formatJsonFieldText, parseJsonFieldText, validateJsonObjectField } from "../src/payload/lib/jsonObjectField";
 
 let passed = 0;
@@ -91,6 +95,36 @@ async function main() {
     assert.deepEqual(changedTripFields({ startDate: null }, { ...stored, start_date: "2027-05-10" }), { startDate: null });
     assert.match(tripRefusalText("WORKSPACE_MODE_GROUP_REQUIRED"), /участник/);
     assert.equal(tripRefusalText(undefined), "Не удалось изменить поездку");
+  });
+
+  await test("the audit log names roles, actions and sections in words", () => {
+    assert.equal(adminRoleLabel("content-manager"), "Менеджер контента");
+    assert.equal(adminRoleLabel("moderator"), "Модератор");
+    assert.equal(auditActionLabel("blog.delete"), "Удалил статью блога");
+    assert.equal(auditActionLabel("page-block.create"), "Создал блок страницы");
+    assert.equal(auditActionLabel("partner-request.status"), "Изменил статус партнёрской заявки");
+    assert.equal(auditActionLabel("catalog.photo-candidate.approve"), "Одобрил найденную фотографию места");
+    assert.equal(auditActionLabel("something.new"), "Действие: something.new", "an unknown code stays readable");
+    assert.equal(auditSectionLabel("blog_posts"), "статьи блога");
+  });
+
+  await test("an export line keeps dates plain and formulas harmless", () => {
+    assert.equal(
+      csvLine([new Date("2026-12-25T20:04:08.237Z"), null, { a: 1 }, 'say "hi"', "=1+1", 5]),
+      '"2026-12-25T20:04:08.237Z","","{""a"":1}","say ""hi""","\'=1+1","5"',
+    );
+  });
+
+  await test("a visitor receives the content of a page without its editorial fields", () => {
+    const editorial = { updatedBy: "editor@example.test", updated_by: "editor@example.test", createdAt: "2026-01-01" };
+    const page = publicCmsPage(
+      { id: 1, slug: "terms", title: "Условия", metaTitle: "Условия BELTRIP", ...editorial },
+      [{ id: 2, page_slug: "terms", kind: "faq", title: "Вопрос", ...editorial }],
+    );
+    assert.deepEqual(page, {
+      id: 1, slug: "terms", title: "Условия", metaTitle: "Условия BELTRIP",
+      blocks: [{ id: 2, page_slug: "terms", kind: "faq", title: "Вопрос" }],
+    });
   });
 
   console.log(`admin panel tests: ${passed} passed`);
