@@ -9,6 +9,7 @@ test.beforeEach(({}, testInfo) => {
   test.setTimeout(90_000);
 });
 
+const tripName = `Live route ${Date.now()}`;
 let organizer;
 let member;
 let places;
@@ -31,7 +32,8 @@ async function signInByApi(email, password) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
-  return { email, password, token: (await response.json()).accessToken };
+  const { accessToken, user } = await response.json();
+  return { email, password, token: accessToken, id: user.id };
 }
 
 const choose = (person, place) => api(person, "POST", `/trips/${tripId}/locations/selections`, { catalogLocationId: place.id });
@@ -65,7 +67,7 @@ test.beforeAll(async ({}, testInfo) => {
   organizer = await signInByApi(process.env.QA_ORGANIZER_EMAIL, process.env.QA_ORGANIZER_PASSWORD);
   member = await signInByApi(process.env.QA_MEMBER_EMAIL, process.env.QA_MEMBER_PASSWORD);
   places = (await api(organizer, "GET", "/locations/catalog?limit=3&q=QA")).items;
-  ({ id: tripId } = await api(organizer, "POST", "/trips", { name: "Live route" }));
+  ({ id: tripId } = await api(organizer, "POST", "/trips", { name: tripName }));
   await api(organizer, "PATCH", `/trips/${tripId}/creation`, { onboardingCompleted: true, tripType: "friends" });
   await api(organizer, "PATCH", `/trips/${tripId}`, { startDate: "2027-03-01", endDate: "2027-03-05" });
   const { url } = await api(organizer, "POST", `/trips/${tripId}/invite-link`, {});
@@ -165,4 +167,22 @@ test("a catalog stop that nobody has chosen can be taken off the route", async (
   await page.getByRole("button", { name: "Убрать из маршрута" }).click();
   await expect(card).toHaveCount(0);
   await expect.poll(async () => (await savedRoute()).stops.map((stop) => stop.name)).toEqual(route.stops.map((stop) => stop.name));
+});
+
+test("a member who was taken out and a deleted trip leave the open page", async ({ page }) => {
+  await enter(page, member, "/route");
+  await expect(timeline(page).getByText(places[2].name).first()).toBeVisible({ timeout: 30_000 });
+  await api(organizer, "DELETE", `/trips/${tripId}/members/${member.id}`);
+  await expect(page.getByText("Поездка не найдена")).toBeVisible();
+  // The place that only this member had chosen left the route with them.
+  expect((await savedRoute()).stops.map((stop) => stop.placeId)).not.toContain(places[2].id);
+
+  await page.context().clearCookies();
+  await enter(page, organizer, "");
+  await expect(page.locator("textarea, [contenteditable=true]").first()).toBeVisible({ timeout: 30_000 });
+  await api(organizer, "DELETE", `/trips/${tripId}`);
+  await expect(page.getByText("Поездка не найдена")).toBeVisible();
+  await page.getByRole("button", { name: "Все поездки" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/trips/);
+  await expect(page.getByText(tripName)).toHaveCount(0);
 });
