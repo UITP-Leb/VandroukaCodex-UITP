@@ -263,10 +263,18 @@ const scenarios = {
 
   async "a release by hand shows the log and returns the exit code"() {
     commit({}, { "server/migration.sql": "SELECT 1;" });
+    // The client has always received the address of the server when its own file names none.
+    write(clientEnv, "");
     const { code, output } = await byHand().closed;
+    write(clientEnv, `DATABASE_URL=${databaseUrl}\n`);
     assert.equal(code, 0, output);
     assert.match(output, /SUCCESS target=/);
+    assert.match(output, /WARNING: DATABASE_URL .* differs/);
+    assert.equal((await about(3000)).env.DATABASE_URL, databaseUrl);
     assert.equal((await byHand({ DEPLOY_REPO: "example/other" }).closed).code, 2);
+    const full = await byHand({ DEPLOY_MIN_FREE_MB: "999999999" }).closed;
+    assert.equal(full.code, 2);
+    assert.match(status().message, /MB are free/);
   },
 
   async "a release over the time limit is refused before the switch"() {
