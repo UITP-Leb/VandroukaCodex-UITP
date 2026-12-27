@@ -822,7 +822,9 @@ locationsRouter.put("/selections", async (req: AuthedRequest, res) => {
   if (!access) return res.status(404).json({ error: "Trip not found" });
 
   const parsed = selectionsSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+  // A request without the list must not be taken for an empty one: that clears the route.
+  const requested = parsed.success ? parsed.data.location_ids ?? parsed.data.locationIds : undefined;
+  if (!parsed.success || !requested) return res.status(400).json({ error: "Invalid payload" });
   if (access.role !== "organizer") {
     return res.status(403).json({
       error: "Only the organizer can replace the shared activity list",
@@ -830,7 +832,7 @@ locationsRouter.put("/selections", async (req: AuthedRequest, res) => {
     });
   }
 
-  const ids = [...new Set(parsed.data.location_ids ?? parsed.data.locationIds ?? [])];
+  const ids = [...new Set(requested)];
 
   try {
     const maxSelections = await routeSelectionLimitForUser(req.user!.sub, tripId);

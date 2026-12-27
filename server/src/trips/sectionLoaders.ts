@@ -373,7 +373,7 @@ export async function loadBudgetSection(tripId: string, userId: string, trip: Tr
     total_spent: totalSpent,
     my_total: participantTotals.find((participant) => participant.userId === userId)?.amount ?? 0,
     participant_totals: participantTotals,
-    traveler_count: Math.max(1, balanceMembers.length),
+    traveler_count: Math.max(1, members.length),
     warnings,
     categories: categories.map((c) => ({
       id: c.id,

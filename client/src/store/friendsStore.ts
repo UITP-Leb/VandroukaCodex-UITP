@@ -9,7 +9,8 @@ export interface FriendModel {
   email: string;
   note: string;
   shared: number;
-  avatar: string;
+  /** Empty without a picture: `Avatar` draws the initials itself. */
+  avatar?: string | null;
   online?: boolean;
   away?: boolean;
   inviteToken?: string;
@@ -19,7 +20,7 @@ export interface FriendInvite {
   token: string;
   inviterName: string;
   inviterEmail: string;
-  inviterAvatar: string;
+  inviterAvatar?: string | null;
   url: string;
   createdAt: string;
 }
@@ -29,7 +30,7 @@ export interface FriendRequest {
   inviterId: string;
   inviterName: string;
   inviterEmail: string;
-  inviterAvatar: string;
+  inviterAvatar?: string | null;
   inviteeEmail: string;
   createdAt: string;
   expiresAt: string;
@@ -39,7 +40,7 @@ interface InvitePayload {
   token: string;
   inviterName: string;
   inviterEmail: string;
-  inviterAvatar: string;
+  inviterAvatar?: string | null;
   createdAt: string;
 }
 
@@ -56,7 +57,7 @@ interface FriendsStoreState {
   sendFriendRequest: (email: string) => Promise<void>;
   acceptFriendRequest: (token: string) => Promise<FriendModel | null>;
   declineFriendRequest: (token: string) => Promise<void>;
-  createInviteLink: (origin: string, inviter: { name: string; email: string; avatar: string }) => Promise<FriendInvite>;
+  createInviteLink: (origin: string, inviter: { name: string; email: string; avatar?: string }) => Promise<FriendInvite>;
   previewInvite: (encodedInvite: string) => Promise<FriendRequest | null>;
   acceptInvite: (encodedInvite: string) => Promise<AcceptInviteResult>;
   declineInvite: (encodedInvite: string) => Promise<void>;
@@ -75,10 +76,6 @@ function decodeInvite(value: string): InvitePayload {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
   const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
   return JSON.parse(decodeURIComponent(atob(padded))) as InvitePayload;
-}
-
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
 }
 
 function addLocalFriend(friends: FriendModel[], friend: FriendModel): FriendModel[] {
@@ -143,7 +140,7 @@ export const useFriendsStore = create<FriendsStoreState>()(
           token: makeId("friend-invite"),
           inviterName: inviter.name.trim() || "BELTRIP traveler",
           inviterEmail: inviter.email.trim() || "traveler@vandrouka.local",
-          inviterAvatar: inviter.avatar || initials(inviter.name) || "VT",
+          inviterAvatar: inviter.avatar,
           createdAt: new Date().toISOString(),
         };
         const encoded = encodeInvite(payload);
@@ -164,7 +161,7 @@ export const useFriendsStore = create<FriendsStoreState>()(
               inviterId: `legacy-${payload.token}`,
               inviterName: payload.inviterName,
               inviterEmail: payload.inviterEmail,
-              inviterAvatar: payload.inviterAvatar || initials(payload.inviterName) || "VT",
+              inviterAvatar: payload.inviterAvatar,
               inviteeEmail: "",
               createdAt: payload.createdAt,
               expiresAt: new Date(Date.parse(payload.createdAt) + 30 * 24 * 60 * 60 * 1000).toISOString(),
@@ -200,7 +197,7 @@ export const useFriendsStore = create<FriendsStoreState>()(
             email: payload.inviterEmail,
             note: "Travel buddy",
             shared: 0,
-            avatar: payload.inviterAvatar || initials(payload.inviterName) || "VT",
+            avatar: payload.inviterAvatar,
             online: true,
             inviteToken: payload.token,
           };
