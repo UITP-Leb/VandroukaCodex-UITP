@@ -3,6 +3,7 @@ import { be, enUS, ru, zhCN } from "date-fns/locale";
 import type { TFunction } from "i18next";
 import { catalogCleanName } from "@/lib/catalogLocations";
 import { normalizeAppLocale } from "@/lib/dateUtils";
+import { departureLabel } from "@/lib/departureLabel";
 import { placeName } from "@/lib/placeDirectory";
 import type { GroupMessage, Trip } from "@/store/tripsStore";
 
@@ -167,7 +168,7 @@ function formatDeparture(trip: Trip, t: TripSummaryT, tRoot: TFunction): string 
     return city ? `${myLocation} · ${city}` : myLocation;
   }
 
-  return departure.label?.trim() || departure.city?.trim() || t("notSpecified");
+  return departureLabel(departure, tRoot) || departure.city?.trim() || t("notSpecified");
 }
 
 function formatTransport(trip: Trip, t: TripSummaryT): string {

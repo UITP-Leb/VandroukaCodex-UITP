@@ -13,10 +13,12 @@ function normalizeTransportType(type?: string): YandexTransportType {
   return "unknown";
 }
 
-function priceFromSegment(segment: YandexSearchSegment): number | null {
-  const place = segment.tickets_info?.places?.find((item) => item.price?.whole != null);
-  if (!place?.price) return null;
-  return Number(`${place.price.whole}.${String(place.price.cents ?? 0).padStart(2, "0")}`);
+/** Tickets are sold in different currencies: without the currency the number means nothing. */
+function priceFromSegment(segment: YandexSearchSegment): NormalizedYandexTransportOption["price"] {
+  const place = segment.tickets_info?.places?.find((item) => item.price?.whole != null && item.currency);
+  if (!place?.price || !place.currency) return null;
+  const amount = Number(`${place.price.whole}.${String(place.price.cents ?? 0).padStart(2, "0")}`);
+  return { amount, currency: place.currency, estimated: false };
 }
 
 interface SegmentContext {
@@ -49,7 +51,6 @@ function mapSegment(
     arrivalTime: segment.arrival ?? null,
     durationMinutes: Math.round((segment.duration ?? 0) / 60),
     price: priceFromSegment(segment),
-    currency: "BYN",
     carrier: thread?.carrier?.title ?? null,
     number,
     sourceUrl: null,

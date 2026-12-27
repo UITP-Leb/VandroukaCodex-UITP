@@ -582,15 +582,17 @@
   align-items: center;
   gap: $space-1;
   flex-shrink: 0;
-  opacity: 0;
   transition: opacity $dur-fast $ease-out;
 
-  .stopBody:hover & {
-    opacity: 1;
-  }
+  // Hidden until hover only where there is a mouse to hover with.
+  @media (min-width: $bp-md + 1px) and (hover: hover) and (pointer: fine) {
+    opacity: 0;
 
-  @media (max-width: $bp-md) {
-    opacity: 1;
+    .stopBody:hover &,
+    .stopBody:focus-visible &,
+    &:has(:focus-visible) {
+      opacity: 1;
+    }
   }
 }
 

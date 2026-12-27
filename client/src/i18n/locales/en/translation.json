@@ -2979,6 +2979,7 @@
     "detectingLocation": "Detecting location...",
     "departurePlaceholder": "Enter city or address",
     "departureDefault": "Minsk, Belarus",
+    "departureNotFound": "We couldn't find this place on the map. Check the name or enter the nearest city.",
     "geoDenied": "Location access denied. Enter your starting point manually.",
     "geoUnavailable": "Geolocation is not available in this browser.",
     "currentLocation": "Current location",
