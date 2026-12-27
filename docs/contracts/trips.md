@@ -60,14 +60,14 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 
 - An event goes to every connection of the trip, the author's own included: the chat may be open on their other device. The browser drops a repeat by message ID.
 - Events with chat content (`new_message`, `message_updated`, `message_deleted`, `reaction_updated`, `poll_voted`) follow the paid-plan rule of `GET /messages`. A member without it stays connected and gets the updates of the trip only. The right is read on connection and with every membership recheck.
-- The live connection does not replay anything. The browser reads the newest page of messages again when the connection opens, after a break the tasks and the trip too, and joins the page with what is on the screen (`applyLatestPage`). A trip loaded again never replaces the chat state of the browser (`keepChatState`).
+- The live connection does not replay anything. The browser reads the messages again when the connection opens, as far back as they are on the screen, after a break the tasks and the trip too, and joins them with what is on the screen (`applyLatestPage`). A change that comes live during such a request is newer than its answer. A trip loaded again never replaces the chat state of the browser (`keepChatState`).
 - `POST /messages` and `POST /polls` accept `clientMessageKey` (up to 64 characters, unique per trip and author): a repeated request returns the stored message and is not announced again. The browser keeps the key while the same text is sent again after a failure.
 - `POST /messages/read` only moves the mark forward. The browser reports a message once.
 - Messages carry the present picture of their author; the stored copy is for authors without an account.
 - The server handles the messages of one connection in order. A live position belongs to the connection that sent it and ends with it. A failed access check drops the message but not the connection; only a clear refusal closes it with 4003.
 - A socket address needs a valid access token: take it from `getSocketToken`, never from `getAccessToken` directly. Reconnecting has no limit of attempts and starts at once when the page or the network is back.
 - Changing the group remounts the chat: the position is no longer shared, the unfinished text stays with its group.
-- The payment screen of the chat appears only after the server has refused. A check that failed offers to repeat it.
+- The payment screen of the chat appears only after the server has refused this time: an earlier refusal may be from before the payment. A check that failed offers to repeat it.
 - Regression: `npm --prefix server run test:group-chat` (database), `npm --prefix client run test:group-chat`, `npm run qa:e2e -- --project=chromium-1440 --grep "group-chat"`.
 
 ## Route and creation state

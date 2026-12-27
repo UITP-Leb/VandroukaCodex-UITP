@@ -3,6 +3,7 @@ import { ApiError, api, getAccessToken, tryRefreshTokens } from "../../lib/apiCl
 import { countUnreadMessages } from "../../lib/tripUnread";
 import type { TripBillingAccess } from "../../types/billing";
 import { getFeatureAccess } from "../../types/subscription";
+import type { GroupMessage } from "../../types/trip";
 import { useSubscriptionStore } from "../subscriptionStore";
 import { applyLatestPage, mapApiMessage } from "./mapping";
 import { getIsGuest } from "./session";
@@ -11,6 +12,29 @@ import type { TripsSlice } from "./state";
 let historyRequests = 0;
 /** The newest answer that is on the screen: requests overlap, and an older one must not undo it. */
 const shownHistory = new Map<string, number>();
+/** The last request sent before a message changed here: its answer may have been read before the change. */
+const changedAfter = new Map<string, number>();
+
+/** The newest page, and then as far back as the visitor has loaded: a change there may have been missed too. */
+async function readHistory(tripId: string, shown: GroupMessage[]) {
+  const read = async (page: string) => {
+    const res = await api.get<{ items?: Record<string, unknown>[]; next_cursor?: string | null } | Record<string, unknown>[]>(
+      `/trips/${tripId}/messages?${page}`
+    );
+    const items = Array.isArray(res) ? res : (res.items ?? []);
+    return { messages: items.map(mapApiMessage), cursor: Array.isArray(res) ? null : (res.next_cursor ?? null) };
+  };
+  const shownIds = new Set(shown.map((m) => m.id));
+  let { messages, cursor } = await read("limit=50");
+  if (!messages.some((m) => shownIds.has(m.id))) return { messages, cursor };
+  const oldest = Date.parse(shown[0].timestamp);
+  while (cursor && Date.parse(messages[0].timestamp) > oldest) {
+    const older = await read(`limit=100&cursor=${encodeURIComponent(cursor)}`);
+    messages = [...older.messages, ...messages];
+    cursor = older.cursor;
+  }
+  return { messages, cursor };
+}
 
 export const createChatSlice: TripsSlice<
   | "fetchGroupMessages"
@@ -46,31 +70,30 @@ export const createChatSlice: TripsSlice<
       ),
     }));
     const request = ++historyRequests;
-    const known = new Set(get().trips.find((t) => t.id === tripId)?.groupMessages.map((m) => m.id));
+    const shown = get().trips.find((t) => t.id === tripId)?.groupMessages ?? [];
+    const known = new Set(shown.map((m) => m.id));
     try {
-      const [res, readRes] = await Promise.all([
-        api.get<{ items?: Record<string, unknown>[]; next_cursor?: string | null } | Record<string, unknown>[]>(
-          `/trips/${tripId}/messages?limit=50`
-        ),
+      const [history, readRes] = await Promise.all([
+        readHistory(tripId, shown),
         api.get<{ last_read_message_id?: string | null }>(`/trips/${tripId}/messages/read`).catch(() => ({
           last_read_message_id: null,
         })),
       ]);
       if (request < (shownHistory.get(tripId) ?? 0)) return true;
       shownHistory.set(tripId, request);
-      const msgs = Array.isArray(res) ? res : (res.items ?? []);
-      const mapped = msgs.map((m) => mapApiMessage(m as Record<string, unknown>));
-      const nextCursor = Array.isArray(res) ? null : (res.next_cursor ?? null);
       set((state) => ({
-        trips: state.trips.map((t) =>
-          t.id === tripId
-            ? {
-                ...t,
-                ...applyLatestPage(t, mapped, nextCursor, known),
-                lastReadMessageId: readRes.last_read_message_id ?? t.lastReadMessageId,
-              }
-            : t
-        ),
+        trips: state.trips.map((t) => {
+          if (t.id !== tripId) return t;
+          const changed = new Map(
+            t.groupMessages.filter((m) => (changedAfter.get(m.id) ?? 0) >= request).map((m) => [m.id, m]),
+          );
+          const page = history.messages.map((m) => changed.get(m.id) ?? m);
+          return {
+            ...t,
+            ...applyLatestPage(t, page, history.cursor, known),
+            lastReadMessageId: readRes.last_read_message_id ?? t.lastReadMessageId,
+          };
+        }),
       }));
       return true;
     } catch (err) {
@@ -140,6 +163,7 @@ export const createChatSlice: TripsSlice<
   },
 
   removeGroupMessage: (tripId, messageId) => {
+    changedAfter.set(messageId, historyRequests);
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId
@@ -169,6 +193,7 @@ export const createChatSlice: TripsSlice<
   },
 
   updateGroupMessage: (tripId, messageId, updates) => {
+    changedAfter.set(messageId, historyRequests);
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId

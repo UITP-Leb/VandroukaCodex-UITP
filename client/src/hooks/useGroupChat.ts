@@ -138,6 +138,8 @@ export function useGroupChat(tripId: string | null, currentUserId: string) {
       // "WebSocket is closed before the connection is established" and causes
       // avoidable reconnect churn. Reuse the in-flight/open socket instead.
       if (ws.current.readyState === WebSocket.CONNECTING || ws.current.readyState === WebSocket.OPEN) return;
+      // It is ending and will not be asked for its last event any more.
+      interruptedRef.current = true;
     }
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
