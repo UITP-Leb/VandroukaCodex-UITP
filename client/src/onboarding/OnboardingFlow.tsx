@@ -845,6 +845,8 @@ export function OnboardingFlow() {
         setCompletionError(t("tripWorkspace.locations.freeRoutePointLimit", { max: maxPoints }));
       } else if (errorCode(error) === "WORKSPACE_MODE_GROUP_REQUIRED") {
         setCompletionError(t("tripWorkspace.settings.soloModeMembersBlocked"));
+      } else if (errorCode(error) === "TRIP_TOO_LONG") {
+        setCompletionError(t("tripWorkspace.settings.tripTooLong"));
       } else {
         setCompletionError(t("onboarding.summaryCompleteFailed"));
       }

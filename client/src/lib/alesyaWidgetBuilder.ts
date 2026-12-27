@@ -395,7 +395,7 @@ export async function buildDynamicWidgetAttachment(
     }
 
     case "budget-split": {
-      const total = budget.totalBudgetByn;
+      const total = budget.totalBudgetByn ?? budget.totalEstimateByn;
       const currency = "BYN";
       const alloc = trip.creationState?.budgetAllocation;
       const effectiveTotal = total;
