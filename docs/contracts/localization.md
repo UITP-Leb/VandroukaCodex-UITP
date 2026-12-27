@@ -1,5 +1,9 @@
 # Localization
 
+## Dates
+
+Browsers based on Chromium have no Belarusian dates: `Intl` answers in the language of the browser. Format every visible date with `formatLocaleDate` / `localeDateParts` (`client/src/i18n/formatDate.ts`), which brings its own Belarusian months and weekdays, and pass date-fns patterns through `datePattern` (`client/src/lib/dateUtils.ts`), which holds the Chinese order. Never join a day and a month by hand.
+
 ## Editorial content
 
 Reader-facing CMS `pages` and `page-blocks` are published only on their exact locale (`ru`, `be`, `en`, `zh`). Do not fall back to a Russian CMS body on non-Russian routes. Built-in legal/about/pricing content continues to use the per-language i18n dictionaries when no matching published CMS page exists; additional dynamic CMS-only pages return 404 until a reviewed translation is published.
