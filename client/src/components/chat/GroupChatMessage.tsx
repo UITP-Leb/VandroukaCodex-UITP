@@ -20,6 +20,7 @@ import {
   formatMessageDay,
   formatMessageTime,
   formatReplyPreview,
+  splitMessageText,
 } from "./groupChatFormat";
 import type { GroupChatRoom } from "./useGroupChatRoom";
 import type { MessageActions } from "./useMessageActions";
@@ -34,6 +35,7 @@ interface GroupChatMessageProps {
   actions: MessageActions;
   delivered: boolean;
   onReply: (message: GroupMessage) => void;
+  onShowMessage: (messageId: string) => void;
   onAlesyaPrompt: (prompt: string) => void;
   onCardAction: (label: string) => void;
 }
@@ -134,16 +136,25 @@ function SystemNotice({
   );
 }
 
-function MentionedText({ text }: { text: string }) {
-  return text.split(/(@[\p{L}\p{N}_-]+)/gu).map((part, index) =>
-    part.startsWith("@") ? (
-      <span key={`${part}-${index}`} className={styles.mention}>
-        {part}
+/** The text with its web addresses as links and "@name" marked, but not inside an address. */
+function MessageText({ text }: { text: string }) {
+  return splitMessageText(text).map((part, index) => {
+    const key = `${part.text}-${index}`;
+    if (part.type === "link") {
+      return (
+        <a key={key} href={part.text} target="_blank" rel="noopener noreferrer" className={styles.messageLink}>
+          {part.text}
+        </a>
+      );
+    }
+    return part.type === "mention" ? (
+      <span key={key} className={styles.mention}>
+        {part.text}
       </span>
     ) : (
-      part
-    ),
-  );
+      part.text
+    );
+  });
 }
 
 function MessageButtons({
@@ -219,6 +230,7 @@ function PersonMessage({
   actions,
   delivered,
   onReply,
+  onShowMessage,
   onAlesyaPrompt,
   onCardAction,
 }: GroupChatMessageProps) {
@@ -281,11 +293,7 @@ function PersonMessage({
                   <button
                     type="button"
                     className={styles.replyPreview}
-                    onClick={() =>
-                      document
-                        .getElementById(`message-${replyMessage.id}`)
-                        ?.scrollIntoView({ behavior: "smooth", block: "center" })
-                    }
+                    onClick={() => onShowMessage(replyMessage.id)}
                   >
                     <span className={styles.replyLine} />
                     <span className={styles.replyContent}>
@@ -298,6 +306,7 @@ function PersonMessage({
                 )}
                 {message.type === "poll" && message.poll ? (
                   <PollMessage
+                    id={`message-${message.id}`}
                     poll={message.poll}
                     currentUserId={currentUserId}
                     variant={isOwn ? "own" : "other"}
@@ -332,7 +341,7 @@ function PersonMessage({
                   </div>
                 ) : (
                   <span id={`message-${message.id}`}>
-                    <MentionedText text={message.text} />
+                    <MessageText text={message.text} />
                   </span>
                 )}
                 {message.reactions && message.reactions.length > 0 && (

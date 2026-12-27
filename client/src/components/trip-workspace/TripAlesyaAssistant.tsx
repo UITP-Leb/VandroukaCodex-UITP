@@ -32,11 +32,17 @@ export function TripAlesyaAssistant({ tripId, embedded = false }: TripAlesyaAssi
   const tripAccess = useSubscriptionStore((state) => state.tripAccess[tripId]);
   const loadTripAccess = useSubscriptionStore((state) => state.loadTripAccess);
   const locale = getLocaleFromPath(pathname) ?? DEFAULT_LOCALE;
+  const [accessFailed, setAccessFailed] = useState(false);
+
+  const checkAccess = useCallback(() => {
+    setAccessFailed(false);
+    void loadTripAccess(tripId).catch(() => setAccessFailed(true));
+  }, [loadTripAccess, tripId]);
 
   useEffect(() => {
     if (!currentUserId) return;
-    void loadTripAccess(tripId).catch(() => undefined);
-  }, [currentUserId, loadTripAccess, tripId]);
+    checkAccess();
+  }, [currentUserId, checkAccess]);
 
   const section = getTripSectionFromPath(pathname, tripId);
   const context = useMemo(
@@ -132,7 +138,15 @@ export function TripAlesyaAssistant({ tripId, embedded = false }: TripAlesyaAssi
 
   if (!context) return null;
   if (!tripAccess) {
-    return <div className={styles.loading}>{t("common.loading")}</div>;
+    if (!accessFailed) return <div className={styles.loading}>{t("common.loading")}</div>;
+    return (
+      <div className={styles.paywall}>
+        <div className={styles.paywallCard}>
+          <p role="alert">{t("subscription.alesyaCheckFailed")}</p>
+          <button type="button" className={styles.paywallLink} onClick={checkAccess}>{t("common.retry")}</button>
+        </div>
+      </div>
+    );
   }
   if (tripAccess.tier === "FREE") {
     const organizerPending = tripAccess.billingMode === "organizer" && !tripAccess.isOrganizer;

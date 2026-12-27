@@ -16,6 +16,7 @@ import { useTripsStore } from "../store/tripsStore";
 import { useAuthStore } from "../store/authStore";
 import { localizedText } from "../lib/placeDirectory";
 import { showToast } from "../lib/toast";
+import { tripDurationText } from "../lib/tripTravelDates";
 import { cn, formatCurrency } from "../lib/utils";
 import { PaymentHistory } from "../components/PaymentHistory";
 import { ExportMenu } from "../components/ExportMenu";
@@ -276,7 +277,7 @@ export function EstimatesScreen() {
             <div className={styles.summaryValue}>{totalBudget > 0 ? fmt(totalBudget) : "—"}</div>
             <div className={styles.summaryMeta}>
               {routePoints.length > 0
-                ? `${routePoints.length} ${t("trips.points")}`
+                ? `${routePoints.length} ${t("groupsMessenger.routePoints", { count: routePoints.length })}`
                 : selectedActivities.length > 0
                 ? `${selectedActivities.length} ${t("planner.activities")}`
                 : t("estimatesExtra.noData")}
@@ -286,12 +287,12 @@ export function EstimatesScreen() {
             <div className={styles.summaryLabel}>{t("estimatesExtra.perPerson")}</div>
             <div className={styles.summaryValue}>{perPerson > 0 ? fmt(perPerson) : "—"}</div>
             <div className={styles.summaryMeta}>
-              {participantCount} {t("trips.participants")} · {hasPerMemberCosts ? t("estimatesExtra.citySplit") : t("estimatesExtra.equalSplit")}
+              {t("groupChatExtra.participantCount", { count: participantCount })} · {hasPerMemberCosts ? t("estimatesExtra.citySplit") : t("estimatesExtra.equalSplit")}
             </div>
           </div>
           <div className={styles.summaryCard}>
             <div className={styles.summaryLabel}>{t("estimatesExtra.duration")}</div>
-            <div className={styles.summaryValue}>{activeTrip?.route?.totalDuration ?? "—"}</div>
+            <div className={styles.summaryValue}>{(activeTrip?.route && tripDurationText(activeTrip, t)) || "—"}</div>
             <div className={styles.summaryMeta}>{activeTrip?.route ? t("estimatesExtra.byAI") : t("estimatesExtra.noRoute")}</div>
           </div>
         </div>

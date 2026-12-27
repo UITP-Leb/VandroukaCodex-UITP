@@ -7,13 +7,14 @@ import type { Poll } from "../store/tripsStore";
 import styles from "./PollMessage.module.scss";
 
 interface Props {
+  id?: string;
   poll: Poll;
   currentUserId: string;
   variant?: "own" | "other";
   onVote: (optionId: string) => void;
 }
 
-export function PollMessage({ poll, currentUserId, variant = "other", onVote }: Props) {
+export function PollMessage({ id, poll, currentUserId, variant = "other", onVote }: Props) {
   const { t, i18n } = useTranslation();
   const totalVotes = poll.options.reduce((sum, option) => sum + option.voterIds.length, 0);
   const userVotedFor = poll.options.find((option) => option.voterIds.includes(currentUserId))?.id ?? null;
@@ -21,7 +22,7 @@ export function PollMessage({ poll, currentUserId, variant = "other", onVote }: 
   const votePlural = new Intl.PluralRules(i18n.language).select(totalVotes);
 
   return (
-    <div className={cn(styles.root, variant === "own" ? styles.own : styles.other)}>
+    <div id={id} className={cn(styles.root, variant === "own" ? styles.own : styles.other)}>
       <p className={styles.question}>{poll.question}</p>
       <div className={styles.options}>
         {poll.options.map((option) => {

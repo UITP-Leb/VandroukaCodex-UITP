@@ -6,6 +6,7 @@ type MissingRow = {
   name: string;
   rag_status: string | null;
   rag_indexed_at: Date | string | null;
+  has_vector: boolean;
   registry_keys: string[] | null;
 };
 
@@ -18,7 +19,7 @@ const officialRows = await query<{ count: string | number }>(
 );
 
 const missing = await query<MissingRow>(
-  `SELECT lc.id,lc.name,lc.rag_status,lc.rag_indexed_at,
+  `SELECT lc.id,lc.name,lc.rag_status,lc.rag_indexed_at,COALESCE(bool_or(kc.embedding IS NOT NULL),false) AS has_vector,
           array_remove(array_agg(DISTINCT lcs.metadata_json->>'registryKey'),NULL) AS registry_keys
      FROM public.location_catalog lc
      JOIN public.location_catalog_sources lcs ON lcs.catalog_id=lc.id
@@ -26,7 +27,7 @@ const missing = await query<MissingRow>(
        ON kc.source='location_catalog' AND kc.source_id=lc.id AND kc.id=('loc:' || lc.id)
     WHERE lcs.metadata_json->>'sourceRegistry'='belarus-by-v2'
       AND lc.content_status='published' AND lc.is_active=true AND lc.alesya_enabled=true
-      AND (lc.rag_status<>'indexed' OR lc.rag_indexed_at IS NULL OR kc.id IS NULL)
+      AND (lc.rag_status<>'indexed' OR lc.rag_indexed_at IS NULL OR kc.embedding IS NULL)
     GROUP BY lc.id,lc.name,lc.rag_status,lc.rag_indexed_at
     ORDER BY lc.name,lc.id`,
 );
@@ -65,7 +66,7 @@ const report = {
 console.log(JSON.stringify(report, null, 2));
 
 if (Number(officialRows[0]?.count ?? 0) < 1 || missing.length > 0 || missingRequired.length > 0) {
-  console.error("[catalog-rag-release] NOT READY: one or more official BELTRIP cards are missing from Alesya's canonical RAG index.");
+  console.error("[catalog-rag-release] NOT READY: one or more official BELTRIP cards are missing from Alesya's canonical RAG index or have no vector.");
   process.exitCode = 3;
 } else {
   console.log("[catalog-rag-release] READY: every published official BELTRIP card is indexed for Alesya, including UNESCO and Alexandria anchors.");
