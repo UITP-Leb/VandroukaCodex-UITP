@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, api } from "@/lib/apiClient";
 import { clearGuestPlannerDrafts, loadGuestImportDraft, type StoredGuestImport } from "@/lib/guestPlanner";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { isSupportedLocale, numberLocale, withLocale } from "@/i18n/locales";
 import { useAuthStore } from "@/store/authStore";
 import { useTripsStore } from "@/store/tripsStore";
@@ -25,6 +26,7 @@ export function GuestPlannerImportClient() {
   const [message, setMessage] = useState("");
   const localeCode = i18n.language.slice(0, 2);
   const locale = isSupportedLocale(localeCode) ? localeCode : "ru";
+  const formatDay = (value: string) => formatLocaleDate(new Date(`${value}T12:00:00`), locale, { day: "numeric", month: "long", year: "numeric" });
 
   useEffect(() => {
     void initializeAuth();
@@ -85,7 +87,7 @@ export function GuestPlannerImportClient() {
         <h1 id="guest-import-title">{t("guestPlanner.import.title")}</h1>
         <p className={styles.lead}>{t("guestPlanner.import.text")}</p>
         <dl className={styles.facts}>
-          <div><dt>{t("guestPlanner.import.dates")}</dt><dd>{draft.summary.startDate} — {draft.summary.endDate}</dd></div>
+          <div><dt>{t("guestPlanner.import.dates")}</dt><dd>{formatDay(draft.summary.startDate)} — {formatDay(draft.summary.endDate)}</dd></div>
           <div><dt>{t("guestPlanner.import.travelers")}</dt><dd>{draft.summary.travelers}</dd></div>
           <div><dt>{t("guestPlanner.import.budget")}</dt><dd>{draft.summary.budget.toLocaleString(numberLocale(locale))} BYN</dd></div>
         </dl>
