@@ -78,12 +78,22 @@ test("a new account goes from registration through its profile to the page it ca
     await page.waitForTimeout(300);
     await expect(city).toHaveValue("Минск");
     const next = page.getByRole("button", { name: "Далее", exact: true });
+    // A new name loads the profile once more, now with all its fields: the last steps stay, and so do the choices in them.
+    await page.getByLabel("Имя", { exact: true }).fill("Анна");
+    const loadedComplete = page.waitForResponse((response) => response.request().method() === "GET" && /\/remote-api\/profile$/.test(response.url()));
     await next.click();
-    await expect(page.getByRole("heading", { name: "Уведомления и приватность" })).toBeVisible();
+    const privacyStep = page.getByRole("heading", { name: "Уведомления и приватность" });
+    await expect(privacyStep).toBeVisible();
+    await page.getByRole("combobox", { name: "Видимость профиля" }).selectOption("Private");
+    await loadedComplete;
+    await page.waitForTimeout(500);
+    await expect(privacyStep).toBeVisible();
     await next.click();
     await page.getByRole("button", { name: "На панель", exact: true }).click();
     await expect(page).toHaveURL(/\/ru\/dashboard\/friends$/, { timeout: 20_000 });
     await expect(page.getByRole("heading", { name: "Друзья" }).first()).toBeVisible();
+    expect(await sql("SELECT name, privacy_json ->> 'profileVisibility' AS visibility FROM users WHERE email = $1", [email]))
+      .toEqual([{ name: "Анна", visibility: "Private" }]);
   } finally {
     await removeAccount(email);
   }
