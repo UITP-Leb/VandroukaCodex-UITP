@@ -1,4 +1,4 @@
-import { test, expect, openLoaded } from "./support.mjs";
+import { test, expect, openLoaded, tooWide } from "./support.mjs";
 import AxeBuilder from "@axe-core/playwright";
 
 const tripPath = `/ru/dashboard/trip/${process.env.QA_RESPONSIVE_TRIP_ID}`;
@@ -47,10 +47,7 @@ for (const route of routes) {
     if (["/ru/auth", "/ru/register"].includes(route)) {
       await expect(page.locator("h1")).toBeVisible();
     }
-    const state = await page.evaluate(() => ({
-      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    }));
-    expect(state.overflow, `${route} horizontal overflow`).toBeLessThanOrEqual(2);
+    expect(await tooWide(page), `${route} horizontal overflow`).toEqual([]);
     const fatal = errors.filter((message) => !/favicon|hydration.*extension|downloadable font: download failed|Loading chunk .* failed|^Error @ webpack-internal:.*intercept-console-error\.js/i.test(message));
     expect(fatal, `${route} console errors`).toEqual([]);
     if (testInfo.project.name.startsWith("chromium")) expect(await seriousViolations(page, route), `${route} accessibility`).toEqual([]);

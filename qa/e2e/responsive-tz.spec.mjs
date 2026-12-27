@@ -1,4 +1,4 @@
-import { test, expect, openLoaded } from "./support.mjs";
+import { test, expect, openLoaded, tooWide } from "./support.mjs";
 
 const viewports = [
   { name: "320", width: 320, height: 720 },
@@ -80,29 +80,11 @@ async function assertResponsivePage(page, route, viewportName) {
     expect(response?.status() ?? 200, `${viewportName}px ${route} HTTP status`).toBeLessThan(400);
     await dismissCookieConsent(page);
 
-    const layout = await page.evaluate(() => {
-      const root = document.documentElement;
-      const body = document.body;
-      const overflow = Math.max(root.scrollWidth - root.clientWidth, body.scrollWidth - root.clientWidth);
-      const offenders = [...document.querySelectorAll("body *")]
-        .filter((element) => {
-          const style = getComputedStyle(element);
-          if (style.display === "none" || style.visibility === "hidden") return false;
-          if (style.position === "fixed" && style.transform !== "none") return false;
-          const rect = element.getBoundingClientRect();
-          return rect.width > 0 && (rect.right > window.innerWidth + 3 || rect.left < -3);
-        })
-        .slice(0, 8)
-        .map((element) => {
-          const rect = element.getBoundingClientRect();
-          return `${element.tagName.toLowerCase()}.${String(element.className || "").split(" ").slice(0, 2).join(".")} [${Math.round(rect.left)}..${Math.round(rect.right)}]`;
-        });
-      return { overflow, offenders };
-    });
+    const wide = await tooWide(page);
 
     // Requests that the next page would cut off belong to this page.
     await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
-    expect(layout.overflow, `${viewportName}px ${route} horizontal overflow; ${layout.offenders.join(" | ")}`).toBeLessThanOrEqual(3);
+    expect(wide, `${viewportName}px ${route} horizontal overflow`).toEqual([]);
     expect(errors, `${viewportName}px ${route} console/page errors`).toEqual([]);
   } finally {
     page.off("console", onConsole);
@@ -141,8 +123,7 @@ test("TZ mobile navigation is not wider than 320px viewport", async ({ page }, t
   await page.setViewportSize({ width: 320, height: 720 });
   await openLoaded(page, "/ru/dashboard");
   await dismissCookieConsent(page);
-  const width = await page.evaluate(() => document.documentElement.scrollWidth);
-  expect(width).toBeLessThanOrEqual(323);
+  expect(await tooWide(page)).toEqual([]);
 });
 
 test("TZ responsive — marketing landing at 320/390/768", async ({ page }, testInfo) => {
@@ -153,8 +134,7 @@ test("TZ responsive — marketing landing at 320/390/768", async ({ page }, test
     for (const route of ["/ru", "/ru/events"]) {
       const response = await openLoaded(page, route);
       expect(response?.status() ?? 200).toBeLessThan(400);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      expect(overflow, `${viewport.width}px landing ${route} horizontal overflow`).toBeLessThanOrEqual(3);
+      expect(await tooWide(page), `${viewport.width}px landing ${route} horizontal overflow`).toEqual([]);
     }
   }
 });

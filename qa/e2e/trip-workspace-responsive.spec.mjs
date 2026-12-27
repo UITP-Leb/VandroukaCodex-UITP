@@ -1,4 +1,4 @@
-import { test, expect, openLoaded } from "./support.mjs";
+import { test, expect, openLoaded, tooWide } from "./support.mjs";
 
 const email=process.env.QA_ORGANIZER_EMAIL;
 const password=process.env.QA_ORGANIZER_PASSWORD;
@@ -13,9 +13,6 @@ async function auth(page){
  await page.getByRole("button",{name:"Войти",exact:true}).click();
  await page.waitForURL(/\/ru\/(dashboard|onboarding|register)/,{timeout:20000});
 }
-async function horizontalOverflow(page){
- return page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
-}
 for(const width of [320,360,390,600,768,820,1024,1025]){
  test("trip workspace sections fit "+width+"px",async({page})=>{
   test.skip(!email||!password||!tripId,"Disposable QA account and trip ID required");
@@ -25,7 +22,7 @@ for(const width of [320,360,390,600,768,820,1024,1025]){
   for(const section of sections){
    const response=await openLoaded(page,`/ru/dashboard/trip/${encodeURIComponent(tripId)}${section}`);
    expect.soft(response?.status()??200,section+" HTTP").toBeLessThan(400);
-   expect.soft(await horizontalOverflow(page),section+" global horizontal overflow").toBeLessThanOrEqual(2);
+   expect.soft(await tooWide(page),section+" horizontal overflow").toEqual([]);
   }
  });
 }

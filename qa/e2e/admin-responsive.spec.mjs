@@ -1,4 +1,4 @@
-import { test, expect, openLoaded } from "./support.mjs";
+import { test, expect, openLoaded, tooWide } from "./support.mjs";
 const email=process.env.QA_ADMIN_EMAIL;
 const password=process.env.QA_ADMIN_PASSWORD;
 const widths=[320,360,390,600,768,820,1024,1025];
@@ -11,11 +11,7 @@ async function login(page){
  await page.waitForURL(/\/admin(?:\/|$)/,{timeout:20000});
 }
 async function checkOverflow(page,path,width){
- const value=await page.evaluate(()=>({
-  viewport: document.documentElement.clientWidth,
-  overflow: Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-document.documentElement.clientWidth
- }));
- expect.soft(value.overflow,path+" "+width+"px whole-page overflow").toBeLessThanOrEqual(3);
+ expect.soft(await tooWide(page),path+" "+width+"px horizontal overflow").toEqual([]);
 }
 for(const width of widths){
  test("admin login layout "+width+"px",async({page})=>{

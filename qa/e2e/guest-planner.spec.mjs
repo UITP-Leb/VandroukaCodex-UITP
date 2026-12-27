@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, tooWide } from "./support.mjs";
 import AxeBuilder from "@axe-core/playwright";
 
 function qaClientIp(testInfo) {
@@ -44,8 +44,7 @@ test("guest planner builds an honest one-place route across browser matrix", asy
   await expect(page.getByTestId("guest-preview")).toContainText(/\d км/);
   await expect(page.getByTestId("guest-preview").locator("ol li")).toHaveCount(2);
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, "guest planner horizontal overflow").toBeLessThanOrEqual(2);
+  expect(await tooWide(page), "guest planner horizontal overflow").toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("guest-planner-one-poi.png"), fullPage: true });
 });
 
@@ -259,7 +258,6 @@ test("guest planner remains usable at 320px", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await openPlaces(page);
   await buildPreview(page);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, "320px horizontal overflow").toBeLessThanOrEqual(2);
+  expect(await tooWide(page), "320px horizontal overflow").toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("guest-planner-320.png"), fullPage: true });
 });

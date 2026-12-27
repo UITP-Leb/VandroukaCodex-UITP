@@ -1,12 +1,11 @@
-import { test, expect, openLoaded } from "./support.mjs";
+import { test, expect, openLoaded, tooWide } from "./support.mjs";
 const publicPaths = ["/ru", "/ru/events", "/ru/journal", "/ru/catalog", "/ru/tariffs", "/ru/faq", "/ru/about", "/ru/contacts", "/ru/payment-info"];
 for (const width of [320,360,390,768,820,1024]) {
  test("public routes have no page overflow at "+width+"px", async ({page}) => {
   await page.setViewportSize({width,height:850});
   for (const path of publicPaths) {
    await openLoaded(page,path);
-   const dimensions=await page.evaluate(()=>({vw:document.documentElement.clientWidth,sw:document.documentElement.scrollWidth}));
-   expect.soft(dimensions.sw,path+" at "+width+"px").toBeLessThanOrEqual(dimensions.vw+2);
+   expect.soft(await tooWide(page),path+" at "+width+"px").toEqual([]);
   }
  });
 }
