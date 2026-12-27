@@ -4124,6 +4124,7 @@
       "searchPlaceholder": "Name, city, or region",
       "loading": "Loading the verified catalog…",
       "empty": "No verified places match these conditions. Change the filters or destination.",
+      "more": "Show more ({{count}})",
       "free": "Free",
       "fee": "Entry {{amount}} BYN",
       "feeUnknown": "Price not verified"
@@ -4167,6 +4168,7 @@
       "budget": "Enter a whole amount from 0 to 1,000,000 BYN.",
       "poiRequired": "Choose at least one tourist place.",
       "poiLimit": "The free route limit is 5 places. Remove one place to add another.",
+      "zeroBudgetRemoved": "Places without confirmed free entry were removed: the trip budget is 0 BYN.",
       "catalog": "The catalog is temporarily unavailable.",
       "preview": "The route could not be validated.",
       "storage": "The browser could not securely keep the draft in this tab."

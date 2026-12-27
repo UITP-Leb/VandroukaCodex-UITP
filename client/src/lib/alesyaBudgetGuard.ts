@@ -23,7 +23,9 @@ export type AlesyaBudgetBreakdown = {
 };
 
 function travelerCount(trip: Trip): number {
-  return Math.max(trip.members?.length ?? 0, trip.participantIds?.length ?? 0, 1);
+  const joined = Math.max(trip.members?.length ?? 0, trip.participantIds?.length ?? 0, 1);
+  // Until the others join, a group trip is estimated for the number of people it is planned for.
+  return joined > 1 || trip.workspaceMode !== "group" ? joined : Math.max(joined, trip.creationState?.travelers ?? 1);
 }
 
 function stopCount(trip: Trip): number {
