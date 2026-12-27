@@ -42,6 +42,6 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     });
     return Response.json({ ok: true, row });
   } catch (error) {
-    return adminErrorResponse(error);
+    return adminErrorResponse(error, { name: "Имя" });
   }
 }

@@ -162,10 +162,11 @@ export async function GET(request: NextRequest) {
 
     const payload = await getPayload({ config });
     const [textsResult, linksResult, settingsResult, mediaResult] = await Promise.all([
+      // A row without an editor is a copy of the bundled text, which the page already has.
       payload.find({
         collection: "site-texts",
         overrideAccess: true,
-        where: { status: { equals: "published" } },
+        where: { and: [{ status: { equals: "published" } }, { updated_by: { exists: true } }] },
         limit: 5000,
         pagination: false,
       }),

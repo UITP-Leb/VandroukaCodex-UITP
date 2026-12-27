@@ -236,6 +236,8 @@ for (const [place, title, expected] of [
   [sophia, "Полоцк. Спасо-Преображенская церковь.jpg", false],
   [mir, "Вид на Мирский замок 2019.jpg", true],
   [mir, "Лидский замок.jpg", false],
+  [photoPlace("Национальный парк «Беловежская пуща»", "Каменюки", "Białowieża Forest"), "Białowieża Forest, Belarus.jpg", true],
+  [photoPlace("Национальный парк «Беловежская пуща»", "Каменюки", "Białowieża Forest"), "Białowieża Forest, Poland.jpg", false],
   [struve, "Дуга Струве, Тупишки.jpg", true],
   [struve, "Тупишки церковь.jpg", false],
 ] as const) assert.equal(photoTitleNamesPlace(place, title), expected, `${place.name} <- ${title}`);

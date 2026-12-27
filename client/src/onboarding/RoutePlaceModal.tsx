@@ -13,7 +13,7 @@ import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import { departureCity, departureLabel } from "@/lib/departureLabel";
 import { resolveDepartureCoordinates } from "@/lib/routeLegRouting";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import type { CatalogLocation } from "@/types/tripLocationsCatalog";
 import type { DepartureLocation } from "./onboardingTypes";
 import { Button } from "@/components/ui/Button";
@@ -79,6 +79,7 @@ export function RoutePlaceModal({
 
   const modalRef = useRef<HTMLDivElement>(null);
   useAccessibleOverlay({ open: true, containerRef: modalRef, onClose });
+  const overlayClick = useOverlayClick(onClose);
 
   const name = useMemo(
     () => (place ? catalogDisplayName(place, lang) : ""),
@@ -146,7 +147,7 @@ export function RoutePlaceModal({
     <AnimatePresence>
       <motion.div
         className={styles.overlay}
-        onClick={onClose}
+        {...overlayClick}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}

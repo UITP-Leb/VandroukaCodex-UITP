@@ -1,7 +1,7 @@
 "use client";
 
 import { Trans, useTranslation } from "react-i18next";
-import { useCmsPage, hasCmsBody, hasCmsBlocks } from "@/lib/useCmsPage";
+import { useCmsPage, hasCmsBody } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
@@ -14,7 +14,6 @@ export function TermsContent() {
   const { t } = useTranslation();
   const cmsPage = useCmsPage("terms");
   const cmsBodyEnabled = hasCmsBody(cmsPage);
-  const cmsBlocksEnabled = hasCmsBlocks(cmsPage);
   const { settings } = useCmsSiteContent();
   const legalEmail = settings.legalEmail || t("legal.emailLegal");
 
@@ -26,9 +25,7 @@ export function TermsContent() {
         <p className={styles.heroMeta}>{t("legal.lastUpdated", { date: t("legal.dateValue") })}</p>
       </div>
 
-      {cmsBlocksEnabled ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : cmsBodyEnabled ? (
+      {cmsBodyEnabled ? (
         <div className={styles.prose}>
           {cmsPage?.subtitle && <p className={styles.heroSubtitle}>{cmsPage.subtitle}</p>}
           <CmsRichText value={cmsPage?.body} />
@@ -92,6 +89,7 @@ export function TermsContent() {
         </div>
       </div>
       )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
     </div>
   );
 }

@@ -88,7 +88,7 @@ export function SortableEventCard({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } = useSortable({
     id: event.id,
     disabled,
   });
@@ -147,6 +147,8 @@ export function SortableEventCard({
         )}
         {!disabled && (
           <button
+            // After a move with the keyboard the focus returns here, not to the delete button.
+            ref={setActivatorNodeRef}
             type="button"
             className={styles.eventDragHandle}
             {...attributes}

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Building2, CalendarDays, CheckCircle2, Handshake, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { authErrorMessage } from "@/lib/authErrorMessage";
-import { hasCmsBody, hasCmsBlocks, useCmsPage } from "@/lib/useCmsPage";
+import { hasCmsBody, useCmsPage } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 
@@ -91,13 +91,12 @@ export function CooperationContent() {
         <p>{cmsPage?.subtitle || t("cooperation.subtitle")}</p>
       </header>
 
-      {hasCmsBlocks(cmsPage) ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : hasCmsBody(cmsPage) && (
+      {hasCmsBody(cmsPage) && (
         <div className={styles.cmsBody}>
           <CmsRichText value={cmsPage?.body} />
         </div>
       )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
 
       <div className={styles.tabs} role="tablist" aria-label={t("cooperation.title")}>
         <button type="button" className={tab === "catalog" ? styles.activeTab : ""} onClick={() => { setTab("catalog"); setSent(null); setError(""); }}>
