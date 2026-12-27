@@ -9,7 +9,7 @@
     "build": "next build",
     "build:prod": "next build --no-lint",
     "analyze": "ANALYZE=true next build",
-    "start": "next start",
+    "start": "node --dns-result-order=ipv4first node_modules/next/dist/bin/next start -H localhost",
     "lint": "eslint .",
     "type-check": "tsc --noEmit",
     "check:i18n": "node scripts/check-hardcoded-ui-text.mjs && node scripts/check-i18n.mjs",
