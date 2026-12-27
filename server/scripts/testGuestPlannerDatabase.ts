@@ -88,6 +88,14 @@ try {
     assert.equal(chosen!.description, "English description");
   });
 
+  await check("a photo under CC BY comes with its author, other photos without a line", async () => {
+    await query("UPDATE location_catalog_photos SET attribution = 'Author', license_code = 'cc-by-sa-4.0' WHERE catalog_id = $1", [place("culture-1")]);
+    const { items } = await catalog(1, 24);
+    const credit = (name: string) => items.find((item) => item.id === place(name))!.photoCredit;
+    assert.deepEqual(credit("culture-1"), { attribution: "Author", license: "cc-by-sa-4.0", sourceUrl: "https://example.org/photo" });
+    assert.equal(credit("culture-0"), null);
+  });
+
   await check("every page mixes the categories and all pages together hold every place once", async () => {
     const pages = await Promise.all([1, 2, 3, 4].map((page) => catalog(page, 3)));
     assert.deepEqual([pages[0]!.total, pages[0]!.totalPages], [12, 4]);

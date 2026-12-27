@@ -152,14 +152,17 @@ export async function runAdminChecks(report, organizer) {
     await refusal("PATCH", `/api/admin/content/catalog/${catalogId}`, { nameBe: "а".repeat(201) }, "Название BE: не длиннее 200");
   });
   await report.check("the blocks of a page leave the site together with the page", async () => {
-    const own = { slug: contentSlug, locale: "ru", status: "published" };
-    const page = await admin("POST", "/api/pages", { ...own, title: "QA", metaTitle: "QA", metaDescription: "QA" });
+    const own = { slug: contentSlug, locale: "ru", status: "published", title: "QA", metaTitle: "QA", metaDescription: "QA" };
+    const page = await admin("POST", "/api/pages", own);
     const pageId = page.body?.doc?.id;
     assert(page.status === 201 && pageId, `page ${page.status} ${page.text}`);
+    const second = await admin("POST", "/api/pages", own);
+    if (second.body?.doc?.id) await admin("DELETE", `/api/pages/${second.body.doc.id}`);
     const block = await admin("POST", "/api/page-blocks", { page_slug: contentSlug, locale: "ru", status: "published", kind: "callout", title: "QA" });
     const blockId = block.body?.doc?.id;
     const shown = async () => (await admin("GET", `/api/cms/pages/${contentSlug}?locale=ru`, undefined, {})).body?.page?.blocks?.length ?? 0;
     try {
+      assert(second.status === 400 && second.text.includes("уже есть"), `second page of one address ${second.status} ${second.text}`);
       assert(block.status === 201 && blockId, `block ${block.status} ${block.text}`);
       assert(await shown() === 1, "the published block is not on its page");
       const hidden = await admin("PATCH", `/api/pages/${pageId}`, { status: "draft" });

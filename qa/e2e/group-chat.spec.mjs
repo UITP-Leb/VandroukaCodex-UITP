@@ -477,6 +477,33 @@ test("a failed access check offers to repeat it instead of asking to pay", async
   await expect(page.locator("textarea").last()).toBeVisible();
 });
 
+test("a trip without the paid plan opens on its route also when the first redirect is lost", async ({ page }) => {
+  await page.route("**/billing/access/**", (route) =>
+    route.fulfill({ json: { tier: "FREE", billingMode: "individual", isOrganizer: true } }));
+  await enter(page, people.organizer, "/ru/dashboard/trips");
+  const card = page.getByText("QA chat: talk", { exact: true }).first();
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  // The router drops such a request now and then; here it always drops the first one.
+  await page.evaluate(() => {
+    const { router } = window.next;
+    const replace = router.replace;
+    window.lostRedirects = 0;
+    router.replace = (href, options) => {
+      if (window.lostRedirects === 0 && href.endsWith("/route")) window.lostRedirects += 1;
+      else replace(href, options);
+    };
+  });
+  await card.click();
+  await expect(page).toHaveURL(new RegExp(`/ru/dashboard/trip/${talkTrip}/route$`), { timeout: 30_000 });
+  expect(await page.evaluate(() => window.lostRedirects)).toBe(1);
+
+  // The person who opens the chat right after it stays there.
+  await page.locator(`nav a[href$="/dashboard/trip/${talkTrip}"]`).first().click();
+  await expect(page.getByText("Требуется улучшение тарифа")).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await expect(page).toHaveURL(new RegExp(`/ru/dashboard/trip/${talkTrip}$`));
+});
+
 test("a refusal from before the payment is not shown again while the access is checked", async ({ page }) => {
   let answer = "refused";
   await page.route("**/billing/access/**", (route) => {

@@ -128,7 +128,7 @@ export const Pages: CollectionConfig = {
   ],
   hooks: {
     beforeValidate: [
-      ({ data, originalDoc }) => {
+      async ({ data, originalDoc, req }) => {
         if (!data) return data;
         const merged = { ...(originalDoc ?? {}), ...data } as Record<string, unknown>;
         const slug = normalizedSlug(merged.slug);
@@ -137,7 +137,20 @@ export const Pages: CollectionConfig = {
         if (RESERVED_DYNAMIC_SLUGS.has(slug)) {
           throw editorError(`Адрес «/${slug}» занят системной страницей BELTRIP и не может быть создан через CMS`);
         }
-        return { ...data, slug, locale, page_key: `${slug}:${locale}` };
+        const page_key = `${slug}:${locale}`;
+        // The unique key is a hidden field: its own refusal would name a field that the form does not show.
+        const same = await req.payload.find({
+          collection: "pages",
+          overrideAccess: true,
+          where: { page_key: { equals: page_key } },
+          depth: 0,
+          limit: 1,
+          pagination: false,
+        });
+        if (same.docs[0] && same.docs[0].id !== originalDoc?.id) {
+          throw editorError(`Страница «/${slug}» на этом языке уже есть. Измените её или укажите другой адрес.`);
+        }
+        return { ...data, slug, locale, page_key };
       },
     ],
     beforeChange: [

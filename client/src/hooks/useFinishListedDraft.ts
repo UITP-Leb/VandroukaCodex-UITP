@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import type { TripLocationSelection } from "@/hooks/useTripWorkspaceSections";
 import { api } from "@/lib/apiClient";
 import { saveOnboardingRoute } from "@/lib/materializeOnboardingRoute";
 import { routePointLimitFromError } from "@/lib/routePointLimit";
@@ -28,29 +29,37 @@ export function useFinishListedDraft(tripId: string): void {
   useEffect(() => {
     if (!isUnfinished || inFlight.has(tripId)) return;
     const { getTripById, patchCreationState } = useTripsStore.getState();
-    const answers = getTripById(tripId)?.creationState;
+    const trip = getTripById(tripId);
+    const answers = trip?.creationState;
     if (!answers) return;
     inFlight.add(tripId);
     void (async () => {
-      const route = await api.get<{ stops?: unknown[] }>(`/trips/${tripId}/route`);
-      if (!route.stops?.length) {
-        const save = (places: unknown[]) => saveOnboardingRoute(
+      const [route, places] = await Promise.all([
+        api.get<{ stops?: unknown[] }>(`/trips/${tripId}/route`),
+        api.get<{ selected?: Pick<TripLocationSelection, "addedBy">[] }>(`/trips/${tripId}/locations`),
+      ]);
+      // What friends have added since does not mean that the places of the wizard are saved.
+      const isOnlyOfFriends = trip.members.length > 1 && !places.selected?.some((place) => place.addedBy === userId);
+      if (!route.stops?.length || isOnlyOfFriends) {
+        const save = (chosen: unknown[]) => saveOnboardingRoute(
           tripId,
-          { ...answers, routePlanning: { ...answers.routePlanning, selectedRouteStops: places } },
+          { ...answers, routePlanning: { ...answers.routePlanning, selectedRouteStops: chosen } },
           i18n.language,
         );
         const chosen = answers.routePlanning.selectedRouteStops;
-        await save(chosen).catch(async (error) => {
-          const max = routePointLimitFromError(error);
+        let max: number | null = null;
+        const saved = await save(chosen).catch((error) => {
+          max = routePointLimitFromError(error);
           if (max === null) throw error;
-          // The places that fit the plan are kept; the person is told why the rest is missing.
-          await save(chosen.slice(0, max));
-          showToast.error(t("tripWorkspace.locations.freeRoutePointLimit", { max }));
+          return save(chosen.slice(0, max));
         });
+        max ??= saved?.maxPoints ?? null;
+        // The places that fit the plan are kept; the person is told why the rest is missing.
+        if (max !== null) showToast.error(t("tripWorkspace.locations.freeRoutePointLimit", { max }));
       }
       await patchCreationState(tripId, { onboardingCompleted: true });
     })()
       .catch((error) => console.warn("[trip workspace] unfinished trip was not completed", error))
       .finally(() => inFlight.delete(tripId));
-  }, [i18n.language, isUnfinished, t, tripId]);
+  }, [i18n.language, isUnfinished, t, tripId, userId]);
 }

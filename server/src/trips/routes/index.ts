@@ -346,7 +346,11 @@ export async function changeTripSettings(
     if (datesChanged && nextStart && nextEnd) {
       const maxDay = inclusiveTripDays(nextStart, nextEnd);
       const outsideStops = await client.query<{ id: string }>(
-        "SELECT id FROM route_stops WHERE trip_id = $1 AND (day > $2 OR day < 1) LIMIT 1",
+        // Old placeholders ("choose a hotel", "free day") are shown nowhere, so nobody could move them.
+        `SELECT id FROM route_stops
+         WHERE trip_id = $1 AND (day > $2 OR day < 1)
+           AND stop_type <> 'free-day' AND requires_user_choice = false
+         LIMIT 1`,
         [trip.id, maxDay]
       );
       if (outsideStops.rows.length) return { code: "TRIP_DATES_ROUTE_CONFLICT", status: 409 };

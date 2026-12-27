@@ -11,8 +11,8 @@ quota or bill.
 | --- | --- | --- |
 | Legacy trip chat, every sent message | `ChatScreen` -> `/api/ai/classify` | Scope/classification completion unless a deterministic guard recognizes the request. |
 | Legacy trip chat, first sent message | `ChatScreen` -> `/api/ai/trip-meta` | One completion for a trip name and description. It runs asynchronously in addition to the main answer. |
-| Legacy trip chat, ordinary answer | `/api/ai/chat` | Up to one scope completion, one query embedding for RAG, optional web/validator work, then one streamed chat completion. |
-| Legacy trip chat, route answer | `/api/ai/route` | One query embedding for RAG, optional web/validator work, then one route-selection completion. |
+| Legacy trip chat, ordinary answer | `/api/ai/chat` | Up to one scope completion, one query embedding for RAG, optional web search, then one streamed chat completion. |
+| Legacy trip chat, route answer | `/api/ai/route` | One query embedding for RAG, optional web search, then one route-selection completion. |
 | Dashboard Alesya | `DashboardAlesyaWidget` -> `/api/ai/chat` | Up to one scope completion, RAG embedding/web work, then one chat completion. |
 | Onboarding floating Alesya widget | `OnboardingAlesyaWidget` -> `/api/ai/onboarding` | Up to one scope completion, RAG embedding/web work, then one chat completion. No request is made merely by opening the widget. |
 | Onboarding step 7 initial route | `RoutePlanningStep` -> `/api/ai/onboarding-route` with `action=suggest` | No chat completion and no embedding. The misleading `/api/ai` route name hides a deterministic PostgreSQL catalog query and geographic ordering. |
@@ -20,20 +20,17 @@ quota or bill.
 | Group chat `@Алеся` and Alesya widget actions | `alesyaChatReply` -> `/api/ai/alesya-scope`, possibly `/api/ai/alesya-intent`, then `/api/ai/group-chat` | The client pre-check can spend one scope completion; unknown intent can spend one intent completion; `/group-chat` can classify scope again, run RAG, and spend one answer completion. Regex/deterministic cases skip some calls. |
 | Trip-section Alesya | `fetchTripSectionAlesyaReply` | Client scope completion can be followed by the same internal `/group-chat` scope + RAG + answer pipeline. |
 | Route widget attached to a group answer | `attachRouteWidgetIfReady` -> `/api/ai/route` | A route request can add another RAG query embedding and another route completion after the textual group-chat answer was already generated. |
-| Alesya route rebuild action | `alesyaActions` -> `/api/ai/route` | One RAG query embedding plus one route completion, with optional web/validator work. |
+| Alesya route rebuild action | `alesyaActions` -> `/api/ai/route` | One RAG query embedding plus one route completion, with optional web search. |
 
 Worst case for one ambiguous group route message is therefore multiple calls,
 not one: client scope, intent, server scope, textual answer, and route selection
-(up to five chat completions), plus two RAG query embeddings. If both RAG
-passes trigger Tavily enrichment, each can also invoke the server-side POI
-validator.
+(up to five chat completions), plus two RAG query embeddings.
 
 ## Hidden RAG and maintenance model calls
 
 | Trigger | Code | Cost behavior |
 | --- | --- | --- |
 | Any `/api/rag/context` retrieval while embeddings are configured | `server/src/rag/search.ts` | `searchVector()` embeds the user query once, even though full-text search also runs. |
-| Tavily-backed RAG web result | `retriever.ts` -> `enrichCatalogFromSnippets()` | One validator completion can run to extract and verify Belarus POIs before geocoding/catalog insertion. This is separate from the answer model. Free Wikipedia/Wikivoyage/DuckDuckGo fallback snippets do not by themselves enable the validator. |
 | Start of the background worker | `server/src/background/tasks.ts` -> `indexKnowledgeBase()` | Every new or changed catalog/guide chunk gets an embedding. Unchanged chunks are hash-skipped. |
 | Admin catalog save or explicit retry | admin RAG route -> `/api/rag/reindex` | Same indexer behavior: one embedding per changed chunk. |
 | Manual localization generation | `client/scripts/translate-dictionary-gaps.mjs` | Direct OpenRouter completions when an operator runs the script; not a user-runtime call. |

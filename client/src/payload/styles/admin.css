@@ -1431,6 +1431,11 @@ header *:has(> .vandrouka-admin-icon-wrap) {
 
 /* Wave 4 — administrative app shell and user profile */
 .app-header { position: sticky !important; top: 0; z-index: 90; background: var(--theme-bg) !important; overflow: visible !important; }
+/* On a phone the names in the path of a record give way, so that the account button stays on the screen. */
+.app-header .app-header__step-nav-wrapper,
+.app-header .step-nav,
+.app-header .step-nav > a { min-width: 0; }
+.app-header .step-nav > span:not(.step-nav__last) { flex-shrink: 0; }
 .vandrouka-admin-wordmark { display: inline-flex; align-items: center; min-height: 32px; color: var(--theme-text); font-size: 14px; font-weight: 750; letter-spacing: -0.02em; white-space: nowrap; }
 .app-header a[href*="/account"], .app-header a[href*="/admin/account"] { display: inline-flex !important; align-items: center; padding: 7px 12px !important; border: 1px solid var(--theme-elevation-200); border-radius: 999px; background: var(--theme-elevation-50); text-decoration: none !important; gap: 8px; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s; }
 .app-header a[href*="/account"]::after { content: "Мой аккаунт"; font-size: 12px; font-weight: 750; color: var(--theme-text); }
