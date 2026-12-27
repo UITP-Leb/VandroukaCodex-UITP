@@ -56,7 +56,7 @@ Current reviewed `origin/deploy`: `64f0b1f`.
 ## 2026-07-15 and earlier
 
 - Auth redirect: successful password/email-code/restored-cookie/Google exchanges hydrate and leave `/auth`; locale sync waits until destination. Transient `/auth/me` does not revoke; explicit `401|403|404 missing user` may.
-- Email: SMTP → Resend → Gmail API fallback. Provider failure never enables bypass. Migration `019_email_verification_challenges.sql` supports concurrent 15-minute code/link challenges and one-time consumption.
+- Email: SMTP → Gmail API fallback (Resend, once a step between them, was removed). Provider failure never enables bypass. Migration `019_email_verification_challenges.sql` supports concurrent 15-minute code/link challenges and one-time consumption.
 - Compatibility migrations: `022_email_verification_schema_compat.sql`, `023_user_profile_schema_compat.sql`, `024_trip_social_schema_compat.sql`, `025_trip_workspace_schema_compat.sql`, `026_uuid_production_baseline.sql`, and `027_calendar_event_id_compat.sql` preserve legacy UUID/TEXT data.
 - Payload: `/admin` reads allowlisted operational data live from `public`, with role-limited actions, audit, TOTP, reset, and consent-qualified PostHog. No mirror collections. Directus is rollback-only.
 - Payload routing: Next handles `/api/admin-users`, `/api/blog-posts`, `/api/faq-items`, `/api/payload-preferences`, and `/api/payload-locked-documents` before generic Express `/api/`.
