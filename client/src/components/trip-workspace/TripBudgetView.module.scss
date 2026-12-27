@@ -88,7 +88,7 @@
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
-  grid-template-rows: auto auto;
+  grid-template-rows: auto 1fr;
   gap: $space-8;
   flex: 0 0 auto;
   min-height: 0;
@@ -268,9 +268,13 @@
 
 .ledgerCard {
   grid-column: 2;
+  grid-row: 1 / span 2;
   min-height: 0;
 
-  @media (max-width: $bp-lg - 1) { grid-column: 1; }
+  @media (max-width: $bp-lg) {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
 .totalAmount {
@@ -532,15 +536,17 @@
   background: var(--c-surface);
   box-shadow: var(--shadow-sm);
 
+  // --length is the number of characters: a long sum or word gets smaller instead of running onto the ring.
   strong {
     color: var(--c-text);
-    font-size: $fs-20;
+    font-size: min(#{$fs-20}, calc(138px / var(--length)));
     line-height: 1;
+    white-space: nowrap;
   }
 
   span {
     color: var(--c-text-muted);
-    font-size: $fs-11;
+    font-size: min(#{$fs-11}, calc(105px / var(--length)));
     font-weight: $fw-semibold;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -1324,10 +1330,10 @@
   }
 
   .donutCenter {
-    width: 70px;
+    width: 84px;
 
-    strong { font-size: $fs-16; }
-    span { font-size: $fs-11; }
+    strong { font-size: min(#{$fs-16}, calc(126px / var(--length))); }
+    span { font-size: min(#{$fs-11}, calc(95px / var(--length))); }
   }
 
   .chartLegendItem {
@@ -1337,11 +1343,6 @@
     i {
       width: 8px;
       height: 8px;
-    }
-
-    strong {
-      max-width: 8ch;
-      @include truncate;
     }
   }
 

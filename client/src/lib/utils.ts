@@ -18,9 +18,8 @@ const CURRENCY_SYMBOL: Record<Currency, string> = {
   RUB: "₽",
 };
 
-const CURRENCY_LABEL: Record<Currency, string> = {
-  EUR: "€",
-  USD: "$",
+/** Russian and Belarusian texts only: other languages show the currency code. */
+const CYRILLIC_CURRENCY_LABEL: Partial<Record<Currency, string>> = {
   BYN: "р.",
   RUB: "руб.",
 };
@@ -46,13 +45,14 @@ export function formatPrice(amount: number, currency: string = "EUR", locale?: s
 }
 
 /**
- * Полная форма валюты для текстов/смет: `formatCurrency(13, "RUB")` → «13 руб.».
+ * Полная форма валюты для текстов/смет: `formatCurrency(13, "RUB")` → «13 руб.», `formatCurrency(13, "RUB", "en")` → «13 RUB».
  * Сохраняет прежнюю сигнатуру, но теперь безопасна относительно «?».
  */
 export function formatCurrency(amount: number, currency: string = "BYN", locale?: string): string {
   const cur = toCurrency(currency);
-  const symbol = CURRENCY_LABEL[cur];
-  const formatted = new Intl.NumberFormat(BROWSER_LOCALE_TAGS[normalizeAppLocale(locale)], {
+  const appLocale = normalizeAppLocale(locale);
+  const symbol = appLocale === "ru" || appLocale === "be" ? CYRILLIC_CURRENCY_LABEL[cur] : cur;
+  const formatted = new Intl.NumberFormat(BROWSER_LOCALE_TAGS[appLocale], {
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(amount);
