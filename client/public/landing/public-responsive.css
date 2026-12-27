@@ -50,7 +50,11 @@ html { -webkit-text-size-adjust: 100%; }
 .beltrip-landing-features .beltrip-features-mobile { display: none; }
 [data-beltrip-page="article"] :where(p,h1,h2,li),
 [data-beltrip-page="event-detail"] :where(p,h1,h2,a) { overflow-wrap: anywhere; }
-[data-beltrip-page="event-detail"] h1 { overflow-wrap: break-word; hyphens: auto; }
+/* Words that do not fit into one line of the title get a hyphen instead of a torn-off letter. */
+@supports (hyphenate-limit-chars: 17) {
+  [data-beltrip-page="event-detail"] h1 { hyphens: auto; hyphenate-limit-chars: 17 4 4; }
+  @media (min-width: 1024px) { [data-beltrip-page="event-detail"] h1 { hyphenate-limit-chars: 13 4 4; } }
+}
 @media (max-width: 1024px) {
   .beltrip-landing-header { padding-inline: 16px; gap: 8px; }
   .beltrip-landing-header .beltrip-header-actions { gap: 10px; }

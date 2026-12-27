@@ -7,7 +7,7 @@ import { ArrowLeft, CalendarDays, ExternalLink, Mail, MapPin, Phone, Plus, UserR
 import { useTranslation } from "react-i18next";
 import Footer from "../components/Footer";
 import Header from "../components/Header";
-import { allEvents, isAnnualSourceEvent, annualEventDateNotice } from "../data/eventsData";
+import { allEvents, isAnnualSourceEvent, eventDateConfirmedForYear, eventYear, annualEventDateNotice } from "../data/eventsData";
 import { useCmsEvents } from "../lib/cmsContent";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent } from "@/i18n/eventLocalization";
@@ -53,6 +53,9 @@ function EventDetail({ id }: { id: string }) {
   const sourceEvent = id ? cmsEvents.find((item) => item.id === id) : null;
   const event = sourceEvent ? localizeEvent(sourceEvent, locale) : null;
   const formattedDate = event ? formatEventDate(event, BROWSER_LOCALE_TAGS[locale]) : "";
+  const currentYear = new Date().getFullYear();
+  const dateOpen = sourceEvent != null && isAnnualSourceEvent(sourceEvent)
+    && !eventDateConfirmedForYear(sourceEvent, Math.max(currentYear, eventYear(sourceEvent) ?? 0));
   const officialLink = event?.link && /^https?:\/\//i.test(event.link) ? event.link : null;
   const mapLink = eventHasRouteCoordinates(sourceEvent)
     ? `https://yandex.ru/maps/?pt=${event.longitude},${event.latitude}&z=14&l=map`
@@ -139,7 +142,7 @@ function EventDetail({ id }: { id: string }) {
                   <span className="bg-transparent border border-black/10 text-black/80 text-[10px] md:text-xs font-bold px-4 py-1.5 rounded-full uppercase tracking-wider inline-block">
                     {event.category}
                   </span>
-                  {isAnnualSourceEvent(sourceEvent) ? (
+                  {dateOpen ? (
                     <span className="bg-neutral-100 border border-black/10 text-black/60 text-[10px] md:text-xs font-bold px-4 py-1.5 rounded-full uppercase tracking-wider inline-block">
                       {annualEventDateNotice(locale)}
                     </span>

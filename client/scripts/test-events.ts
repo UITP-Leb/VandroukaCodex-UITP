@@ -159,6 +159,15 @@ test("in December the wheel and the search for the nearest date reach January", 
   assert.equal(select([edition], today).events[0]?.id, "january");
   assert.equal(select([edition], day(2027, 1, 6)).mode, "day");
 });
+test("a confirmed event is found from every day of its month, a coming one before the seasonal records", () => {
+  const edition = variant({ id: "confirmed", sourceIndex: undefined, sourceRow: undefined, sourceYear: 2027, eventDate: "2027-01-06", eventEndDate: null, status: "published" });
+  const january = (date: number, limit = 200) => select([...allEvents, edition], day(2027, 1, date), [], limit).events.map((event) => event.id);
+  assert.equal(january(1, 3)[0], "confirmed");
+  assert.equal(january(6, 3)[0], "confirmed");
+  assert.equal(january(20).at(-1), "confirmed");
+  assert.ok(!january(20, 3).includes("confirmed"));
+  assert.ok(!select([...allEvents, edition], day(2027, 2, 1), [], 200).events.some((event) => event.id === "confirmed"));
+});
 test("the unconfirmed-date notice exists in four languages", () => {
   const notices = ["ru", "en", "be", "zh"].map(annualEventDateNotice);
   assert.equal(new Set(notices).size, 4);

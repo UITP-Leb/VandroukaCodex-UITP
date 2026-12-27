@@ -390,6 +390,15 @@ export function eventsForCalendarSelectionAcrossYears(
   const broad = broadDateEventsForMonth(source, year, month, categories, source.length);
   const exact = combineExactAndBroad(confirmed, broad, source.length);
   const seen = new Set(exact.map((event) => event.id));
+  // Confirmed events of the other days of this month: hidden, they would be harder to find than unconfirmed ones.
+  const sameMonth = source
+    .filter((event) => !seen.has(event.id) && belongsToCategory(event)
+      && parseCalendarDate(event.eventDate) !== null && eventIntersectsMonth(event, year, month))
+    .sort((a, b) => seasonalDistance(a, selectedDate) - seasonalDistance(b, selectedDate));
+  const isOver = (event: AppEvent) =>
+    normalizedDay((parseCalendarDate(event.eventEndDate) ?? parseCalendarDate(event.eventDate))!) < normalizedDay(selectedDate);
+  const coming = sameMonth.filter((event) => !isOver(event));
+  for (const event of sameMonth) seen.add(event.id);
   // If the CMS publishes a real edition this year, suppress the old edition
   // of that same annual series in seasonal recommendations.
   const confirmedSeries = new Set(source
@@ -410,9 +419,11 @@ export function eventsForCalendarSelectionAcrossYears(
       return true;
     });
 
-  const events = [...exact, ...seasonal].slice(0, limit);
-  if (events.length) {
-    const mode = confirmed.length ? ("day" as const) : broad.length ? ("broad" as const) : ("seasonal" as const);
+  if (exact.length || coming.length || seasonal.length) {
+    const events = [...exact, ...coming, ...seasonal, ...sameMonth.filter(isOver)].slice(0, limit);
+    const mode = confirmed.length ? ("day" as const)
+      : broad.length ? ("broad" as const)
+      : coming.length ? ("nearest" as const) : ("seasonal" as const);
     return { events, mode };
   }
   const nearest = nearestEvents(source, selectedDate, categories, Math.min(limit, 12));
