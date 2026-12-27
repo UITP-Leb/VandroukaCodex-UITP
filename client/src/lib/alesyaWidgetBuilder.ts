@@ -8,6 +8,7 @@ import {
 } from "@/lib/alesyaCardAssets";
 import type { ApiRoutePlace } from "@/lib/catalogLocations";
 import { apiRoutePlaceToCatalog, catalogDisplayName } from "@/lib/catalogLocations";
+import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import i18n from "@/i18n/config";
 import { estimateAlesyaTripBudget } from "@/lib/alesyaBudgetGuard";
@@ -190,7 +191,7 @@ export async function buildFoodAlongRoute(
       id: `${stop}-${pick.id}`,
       title: `${stop} → ${foodName}`,
       image: resolveCatalogImageSrc(cat),
-      duration: pick.duration || t("notSpecified"),
+      duration: catalogLocalizedMeta(cat, "duration", locale) || t("notSpecified"),
       price: catalogPriceLabel(pick),
       tag: t("tripWorkspace.budget.categories.food"),
     });
@@ -383,7 +384,7 @@ export async function buildDynamicWidgetAttachment(
               id: p.id,
               title: catalogDisplayName(cat, locale),
               image: resolveCatalogImageSrc(cat),
-              duration: p.duration || t("notSpecified"),
+              duration: catalogLocalizedMeta(cat, "duration", locale) || t("notSpecified"),
               price: catalogPriceLabel(p),
               tag: p.category,
             };
