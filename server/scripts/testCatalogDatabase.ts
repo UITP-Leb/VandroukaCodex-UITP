@@ -240,7 +240,7 @@ async function editedNewsSurvive(): Promise<void> {
       assert.equal((await fetch(`${base}/${hidden}`)).status, 404, "a hidden article stays hidden");
       const list = await (await fetch(base)).json() as { id: string; title: string }[];
       assert.ok(!list.some((article) => article.id === hidden), "a hidden article is not in the list");
-      assert.equal(list.at(-1)?.title, "Заголовок редактора", "an edited article keeps its text and place");
+      assert.equal(list[0]?.title, "Заголовок редактора", "an edited article keeps its text and place, a smaller number is higher");
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -249,6 +249,29 @@ async function editedNewsSurvive(): Promise<void> {
       await query("INSERT INTO news_articles SELECT * FROM jsonb_populate_record(NULL::news_articles, $1::jsonb)", [JSON.stringify(row)]);
     }
   }
+}
+
+/** The order of the feed stays when its numbers change direction, and an editor's number is kept. */
+async function newsNumbersTurned(): Promise<void> {
+  const migration = readFileSync(new URL("../migrations/123_news_order.sql", import.meta.url), "utf8");
+  await rolledBack(async (run) => {
+    const order = async (direction: string) =>
+      (await run(`SELECT id, position FROM news_articles ORDER BY position ${direction}`)).rows;
+    await run("DELETE FROM news_articles");
+    for (const [id, position] of [
+      ["7-places", 70], ["top-10-sanatoriums", 60], ["with-kids", 50], ["glamping-a-frame", 40],
+      ["gastro-guide", 5], ["cycling-routes", 20], ["castle-ghosts", 10],
+    ]) {
+      await run("INSERT INTO news_articles(id,tag,title,summary,image,position) VALUES($1,'QA','QA','QA','/qa.webp',$2)", [id, position]);
+    }
+    const before = (await order("DESC")).map((row) => row.id).filter((id) => id !== "gastro-guide");
+    await run(migration);
+    const after = await order("ASC");
+    assert.deepEqual(after[0], { id: "gastro-guide", position: 5 });
+    assert.deepEqual(after.slice(1).map((row) => row.id), before);
+    await run(migration);
+    assert.deepEqual(await order("ASC"), after, "a second run changes nothing");
+  });
 }
 
 try {
@@ -371,6 +394,7 @@ try {
   await visibilityRules();
   await contentCorrections();
   await editedNewsSurvive();
+  await newsNumbersTurned();
 
   console.log("Catalog database contracts: seed idempotency, preservation, corrections, news, index status and category groups passed");
 } finally {

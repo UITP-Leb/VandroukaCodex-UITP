@@ -42,7 +42,7 @@ async function publishedNews(): Promise<NewsRow[]> {
     `SELECT id, tag, title, summary, body_json, image, published_at
      FROM news_articles
      WHERE is_published = true
-     ORDER BY position DESC, published_at DESC`
+     ORDER BY position ASC, published_at DESC`
   );
 }
 
