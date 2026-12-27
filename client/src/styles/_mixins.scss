@@ -154,6 +154,11 @@
   margin: 0;
 }
 
+// iPhone Safari zooms the page when a field with text below 16px gets the focus.
+@mixin phone-field-text {
+  @media (max-width: $bp-sm) { font-size: 16px; }
+}
+
 @mixin text-balance {
   text-wrap: balance;
 }
