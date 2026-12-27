@@ -120,7 +120,7 @@ Required context:
 - the budget the requesting user sees on the budget page: the personal limit when one is set, otherwise the trip's, in the trip currency. No limit is "no limit", never the amount the wizard suggests;
 - the answers of the creation wizard only when they were given: a group made with the button has none, and its default departure, goal and transport are not reported.
 
-Stops come only from the saved route (`route_stops`); an empty route is reported as empty. Up to 200 rows of a list are sent, from the 31st stop on in a short form, and a list that is cut says how many rows are missing. The city lookup runs beside the database reads and is given up after 1.5 seconds. A request that already carries this context asks retrieval for materials only (`includeTripContext: false`), so the trip is not described twice.
+Stops come only from the saved route (`route_stops`); an empty route is reported as empty. Up to 200 rows and 10,000 characters of a list are sent, from the 31st stop on in a short form, and a list that is cut says how many rows are missing: the model request refuses a message above 60,000 characters. The city lookup runs beside the database reads and is given up after 1.5 seconds. A request that already carries this context asks retrieval for materials only (`includeTripContext: false`), so the trip is not described twice.
 
 Participant arrival/return plans and the shared Belarus itinerary are different concepts and must never be merged. Locally calculated participant/route ETA is approximate and is not evidence of a real train/bus timetable. `currentCity` must not be inferred from departure, destination, or the first route point. If reverse geocoding cannot resolve it, it remains `null`/unknown.
 

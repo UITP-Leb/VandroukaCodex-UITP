@@ -305,7 +305,7 @@ ${surfaceScopeHint(surface)}`;
   if (trip?.memberCount) prompt += `\nУчастников: ${trip.memberCount}`;
   if (trip?.startDate) prompt += `\nДаты: ${trip.startDate}${trip.endDate ? ` — ${trip.endDate}` : ""}`;
   if (trip?.currentCity !== undefined) prompt += `\nТекущий город пользователя: ${trip.currentCity ?? "не определён"}`;
-  if (trip?.destination) prompt += `\nМаршрут: ${trip.destination}`;
+  if (trip?.destination) prompt += `\nНаправление поездки: ${trip.destination}`;
   if (trip?.departure) prompt += `\nОтправление: ${trip.departure}`;
   if (trip?.memberNames?.length) prompt += `\nУчастники: ${trip.memberNames.join(", ")}`;
   if (trip?.tripGoal) prompt += `\nЦель поездки: ${trip.tripGoal}`;

@@ -130,7 +130,28 @@ try {
 
     await query("DELETE FROM route_stops WHERE trip_id = $1", [tripId]);
     await addStops(tripId, 205);
-    assert.match(line((await snapshot(tripId)).context, "Остановки")!, /ещё остановок не показано: 5\. Список неполный/);
+    await query(
+      `INSERT INTO calendar_events (id, trip_id, date, start_time, title, type, position)
+       SELECT 'cal-stop-' || $1 || '-' || id, $1, '2027-05-10'::date + day, '10:00', name, 'activity', position
+       FROM route_stops WHERE trip_id = $1`,
+      [tripId]
+    );
+    const huge = (await snapshot(tripId)).context;
+    const cut = line(huge, "Остановки")!;
+    const missing = Number(cut.match(/ещё остановок не показано: (\d+)\. Список неполный/)![1]);
+    assert.equal(cut.match(/День \d+ 10:00/g)!.length + missing, 205);
+    for (const start of ["Расписание", "Переезды"]) assert.match(line(huge, start)!, /не показано: \d+\. Список неполный/);
+    assert.ok(huge.length < 32_000, `${huge.length} characters leave room for the rest of the question`);
+  });
+
+  await check("a stop that no page shows is not a stop", async () => {
+    const tripId = await newTrip(planned);
+    await addStops(tripId, 3);
+    await query("UPDATE route_stops SET stop_type = 'free-day', name = 'Свободный день' WHERE id = $1 || '-2'", [tripId]);
+    await query("UPDATE route_stops SET requires_user_choice = true, name = 'Выберите кафе' WHERE id = $1 || '-3'", [tripId]);
+    const { context, routeStops } = await snapshot(tripId);
+    assert.deepEqual(routeStops.map((stop: { name: string }) => stop.name), ["Место 1"]);
+    assert.doesNotMatch(line(context, "Остановки")!, /Свободный день|Выберите кафе/);
   });
 
   await check("the budget is the one on the budget page, in its currency", async () => {
@@ -155,8 +176,13 @@ try {
       const { context, budget } = await snapshot(await newTrip(state));
       assert.equal(budget, null);
       assert.equal(line(context, "Плановый бюджет"), "Плановый бюджет: лимит не задан");
-      assert.doesNotMatch(context, /3500/);
+      assert.doesNotMatch(context, /3500|\d\/0 BYN/);
     }
+    const spent = await newTrip();
+    await call(owner, "POST", `/trips/${spent}/budget/expenses`, {
+      title: "Обед", amount: 40, currency: "BYN", categoryId: "food", paidBy: owner, splitWith: [owner],
+    });
+    assert.equal(line((await snapshot(spent)).context, "Бюджет по категориям"), "Бюджет по категориям: Питание: 40 BYN, лимит не задан");
     const free = await snapshot(await newTrip({ ...planned, budgetAmount: 0 }));
     assert.deepEqual(free.budget, { amount: 0, currency: "BYN" }, "an entered zero is a budget");
   });
@@ -166,6 +192,8 @@ try {
     assert.equal(line(context, "Цель поездки"), "Цель поездки: castles, nature, gastro: Без спешки");
     const old = await snapshot(await newTrip({ ...planned, selectedTripGoals: undefined }));
     assert.equal(line(old.context, "Цель поездки"), "Цель поездки: castles");
+    const withoutRoute = await snapshot(await newTrip({ selectedTripGoal: "castles", selectedTripGoals: ["castles"] }));
+    assert.equal(line(withoutRoute.context, "Цель поездки"), "Цель поездки: castles");
     const quick = await snapshot(await newTrip());
     assert.doesNotMatch(quick.context, /Цель поездки|Minsk|Предпочитаемый транспорт/);
   });
