@@ -28,7 +28,7 @@ PM2 gets no settings from the runner. Both processes read them from the env file
 | `/var/lib/vandrouka-deploy/` | Runner, `status.json`, `last-good-sha`, `deploy.log` |
 | `/var/backups/vandrouka/postgres/` | Database dumps |
 
-PM2 runs `vandrouka-client` on port 3000 and `vandrouka-server` on port 4000. The server starts the background worker as a child process, so two `node` processes belong to it. `BACKGROUND_WORKER=external` together with `npm run start:worker` runs the worker under PM2 instead.
+PM2 runs `vandrouka-client` on `127.0.0.1:3000` and `vandrouka-server` on `127.0.0.1:4000`; visitors reach both through nginx only. The site is started with the name `localhost`, always read as IPv4: with the number in its place, Next.js would take the rewritten address of the admin sign-in page for another site. The server starts the background worker as a child process, so two `node` processes belong to it. `BACKGROUND_WORKER=external` together with `npm run start:worker` runs the worker under PM2 instead.
 
 ## Before a release
 
@@ -36,6 +36,7 @@ PM2 runs `vandrouka-client` on port 3000 and `vandrouka-server` on port 4000. Th
 - `client` and `server` are released together, as the runner does.
 - `SERVICE_TOKEN` has the same value for both. It signs the visitor address for the login limits. With different values all visitors share one limit.
 - nginx passes `X-Real-IP $remote_addr` to the site. Without it the login limits count all visitors as one.
+- The `proxy_pass` addresses of nginx are `127.0.0.1:3000` and `127.0.0.1:4000`, and the firewall admits only SSH, 80 and 443. When nginx runs on another machine or in a container, set `LISTEN_HOST` of the server and the `-H` value in the `start` script of the client.
 - `PUBLIC_APP_URL` of the server is the public HTTPS address. Links in e-mails are built from it.
 - `ADMIN_ALLOWED_IPS` of the client is set, otherwise the admin panel stays closed.
 - A recent dump and a copy of the uploads exist outside the server.

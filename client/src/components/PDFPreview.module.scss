@@ -45,12 +45,20 @@
   padding: $space-10 $space-12;
   border-bottom: 1px solid var(--c-border);
   flex-shrink: 0;
+
+  // On a phone the close button stays beside the title, the other buttons go to a second row.
+  @media (max-width: $bp-sm) {
+    flex-wrap: wrap;
+    gap: $space-6;
+  }
 }
 
 .headerTitle {
   display: flex;
   align-items: center;
   gap: $space-6;
+
+  @media (max-width: $bp-sm) { flex: 1 1 calc(100% - #{$space-24}); }
 
   h2 {
     font-size: $fs-15;
@@ -64,6 +72,12 @@
   display: flex;
   align-items: center;
   gap: $space-6;
+
+  @media (max-width: $bp-sm) {
+    display: contents;
+
+    > :not(.closeButton) { order: 1; }
+  }
 }
 
 .closeButton {

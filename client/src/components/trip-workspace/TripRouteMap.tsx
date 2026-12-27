@@ -2,7 +2,7 @@
 
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
 import { X } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -14,11 +14,12 @@ import {
   isLegSegmentGeometryResolved,
   type LegSegmentMode,
 } from "@/lib/mapApi";
-import { ORIGIN_STOP_ID } from "@/lib/routeLegRouting";
+import { ORIGIN_STOP_ID, routeStopNumbers } from "@/lib/routeLegRouting";
 import { catalogCleanName } from "@/lib/catalogLocations";
+import { cn } from "@/lib/utils";
 import { legMapColor, type RouteLeg, type RouteLegMode, type RouteStop } from "@/types/tripRoute";
 import styles from "./TripRouteMap.module.scss";
-import { MapPointCard } from "./MapPointCard";
+import { MAP_CARD_MARGIN, MapPointCard } from "./MapPointCard";
 import { RouteSuggestionCard } from "./RouteSuggestionCard";
 import type { RouteCorridorSegment, RouteNearbySuggestion } from "@/lib/routeNearbySuggestions";
 import type { ParticipantTravelPlan } from "@/types/participantTransport";
@@ -217,19 +218,29 @@ function FitBounds({ stopsKey, coordinates }: { stopsKey: string; coordinates: [
   return null;
 }
 
-function FlyToStop({ stop }: { stop: RouteStop | null }) {
+const STOP_ZOOM = 11;
+
+function FlyToStop({ stop, cardRef }: { stop: RouteStop | null; cardRef: RefObject<HTMLDivElement | null> }) {
   const map = useMap();
   const lastStopId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!stop || lastStopId.current === stop.id || !hasValidCoordinates(stop)) return;
+    if (!stop) {
+      lastStopId.current = null;
+      return;
+    }
+    if (lastStopId.current === stop.id || !hasValidCoordinates(stop)) return;
     lastStopId.current = stop.id;
     try {
-      map.flyTo(stop.coordinates, 11, { duration: 0.6 });
+      // The card opens above the marker. On a low map the marker goes below the middle to make room for it.
+      const cardSpace = cardRef.current ? cardRef.current.offsetHeight + MAP_CARD_MARGIN : 0;
+      const shift = Math.max(0, cardSpace - map.getSize().y / 2);
+      const center = map.unproject(map.project(stop.coordinates, STOP_ZOOM).subtract([0, shift]), STOP_ZOOM);
+      map.flyTo(center, STOP_ZOOM, { duration: 0.6 });
     } catch {
       // Ignore flyTo errors from invalid coordinates
     }
-  }, [map, stop]);
+  }, [cardRef, map, stop]);
 
   return null;
 }
@@ -306,17 +317,17 @@ function RouteStopMarker({
   const map = useMap();
   const isService = stop.type === "accommodation" || stop.type === "restaurant";
   const draggable = Boolean(onStopReorder && isMapReorderableStop(stop));
+  const isActive = stop.id === activeStopId;
+  // Leaflet builds the marker anew for every new icon, which also ends a drag that has just begun.
+  const icon = useMemo(
+    () => createLabelIcon(stop.name, isActive, markerLabel, stop.id === ORIGIN_STOP_ID, stop.type),
+    [isActive, markerLabel, stop.id, stop.name, stop.type],
+  );
 
   return (
     <Marker
       position={stop.coordinates}
-      icon={createLabelIcon(
-        stop.name,
-        stop.id === activeStopId,
-        markerLabel,
-        stop.id === ORIGIN_STOP_ID,
-        stop.type,
-      )}
+      icon={icon}
       zIndexOffset={isService ? -500 : 0}
       draggable={draggable}
       eventHandlers={{
@@ -324,10 +335,8 @@ function RouteStopMarker({
           L.DomEvent.stopPropagation(event.originalEvent);
           onStopSelect?.(stop.id);
         },
-        dragstart: () => {
-          onStopSelect?.(stop.id);
-        },
         dragend: (event) => {
+          onStopSelect?.(stop.id);
           if (!draggable || !onStopReorder) return;
           const marker = event.target as L.Marker;
           const droppedPoint = map.latLngToContainerPoint(marker.getLatLng());
@@ -411,34 +420,18 @@ export function TripRouteMap({
   const [routeError, setRouteError] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const [legendVisible, setLegendVisible] = useState(true);
-  const [visibleParticipants, setVisibleParticipants] = useState<Set<string>>(
-    () => new Set(participantPlans.map((plan) => plan.membershipId))
-  );
-  const participantIdsKey = useMemo(
-    () => participantPlans.map((plan) => plan.membershipId).sort().join("|"),
-    [participantPlans]
-  );
+  const [hiddenParticipants, setHiddenParticipants] = useState<Set<string>>(() => new Set());
+  const stopCardRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    setVisibleParticipants((current) => {
-      const validIds = new Set(participantIdsKey ? participantIdsKey.split("|") : []);
-      const next = new Set(Array.from(current).filter((id) => validIds.has(id)));
-      for (const id of validIds) {
-        if (!current.has(id) && !next.has(id)) next.add(id);
-      }
-      if (next.size === current.size && Array.from(next).every((id) => current.has(id))) {
-        return current;
-      }
-      return next;
-    });
-  }, [participantIdsKey]);
-
+  // A plan keeps the number it has in the panel, whoever else is hidden.
   const visiblePlans = useMemo(
-    () => participantPlans.filter((plan) => visibleParticipants.has(plan.membershipId)),
-    [participantPlans, visibleParticipants]
+    () => participantPlans
+      .map((plan, planIndex) => ({ plan, planIndex }))
+      .filter(({ plan }) => !hiddenParticipants.has(plan.membershipId)),
+    [hiddenParticipants, participantPlans]
   );
   const participantLines = useMemo(
-    () => visiblePlans.flatMap((plan, planIndex) => plan.legs.flatMap((leg) => {
+    () => visiblePlans.flatMap(({ plan, planIndex }) => plan.legs.flatMap((leg) => {
       const points = (leg.status === "ready" && leg.geometry?.length ? leg.geometry : [leg.from.coordinates, leg.to.coordinates])
         .filter(([lat, lng]) => isValidCoord(lat) && isValidCoord(lng)) as [number, number][];
       if (points.length < 2) return [];
@@ -455,26 +448,11 @@ export function TripRouteMap({
     () => suggestions.find((suggestion) => suggestion.id === activeSuggestionId) ?? null,
     [activeSuggestionId, suggestions]
   );
-  const markerLabelById = useMemo(() => {
-    const labels = new Map<string, number>();
-    let attractionIndex = 0;
-    for (const stop of stops) {
-      if (
-        stop.id === ORIGIN_STOP_ID ||
-        stop.type === "accommodation" ||
-        stop.type === "restaurant"
-      ) {
-        continue;
-      }
-      attractionIndex += 1;
-      labels.set(stop.id, attractionIndex);
-    }
-    return labels;
-  }, [stops]);
+  const markerLabelById = useMemo(() => routeStopNumbers(stops), [stops]);
 
   const mapCoordinates = useMemo<[number, number][]>(() => {
     const routeCoordinates = stops.filter(hasValidCoordinates).map((stop) => stop.coordinates);
-    const participantCoordinates = visiblePlans.flatMap((plan) =>
+    const participantCoordinates = visiblePlans.flatMap(({ plan }) =>
       plan.legs.flatMap((leg) => [leg.from.coordinates, leg.to.coordinates])
     ).filter(([lat, lng]) => isValidCoord(lat) && isValidCoord(lng));
     return [...routeCoordinates, ...participantCoordinates];
@@ -586,6 +564,8 @@ export function TripRouteMap({
       return;
     }
 
+    // The lines on the map are unfinished from here on: a return to the previous route has to restore its own.
+    lastResolvedKey.current = "";
     let cancelled = false;
 
     void (async () => {
@@ -634,7 +614,7 @@ export function TripRouteMap({
         />
         <MapResize />
         <FitBounds stopsKey={`${stopsKey}:${fitKey}`} coordinates={mapCoordinates} />
-        <FlyToStop stop={activeStop} />
+        <FlyToStop stop={activeStop} cardRef={stopCardRef} />
 
         {segments.flatMap((segment) => {
           if (!segment.points || (segment.status !== "ready" && segment.status !== "error")) return [];
@@ -703,11 +683,11 @@ export function TripRouteMap({
           ];
         })}
 
-        {visiblePlans.map((plan, index) => (
+        {visiblePlans.map(({ plan, planIndex }) => (
           <Marker
             key={`participant-origin-${plan.membershipId}`}
             position={plan.origin.coordinates}
-            icon={participantOriginIcon(plan, index)}
+            icon={participantOriginIcon(plan, planIndex)}
             keyboard={false}
             title={`${plan.userName}: ${plan.origin.label}`}
             zIndexOffset={500}
@@ -797,6 +777,7 @@ export function TripRouteMap({
         {activeStop && activeStop.id !== ORIGIN_STOP_ID ? (
           <MapPointCard
             key={activeStop.id}
+            cardRef={stopCardRef}
             stop={activeStop}
             onClose={() => onStopSelect?.("")}
             onMoreInfo={onStopDetails
@@ -831,7 +812,10 @@ export function TripRouteMap({
   )}
 
       {!isGeometryLoading && routeError && (
-        <div className={styles.routeStatus} role="alert">
+        <div
+          className={cn(styles.routeStatus, participantPlans.length > 0 && styles.routeStatusRaised)}
+          role="alert"
+        >
           <span>{t("tripWorkspace.route.mapError")}</span>
           <button type="button" className={styles.routeStatusRetry} onClick={handleRetryRouting}>
             {t("common.retry")}
@@ -859,18 +843,18 @@ export function TripRouteMap({
         </div>
       )}
 
-      {legendVisible && participantPlans.length > 0 && (
-        <div className={styles.participantLegend} aria-label={t("participantTransport.mapLegend")}>
-          <strong>{t("participantTransport.mapLayers")}</strong>
+      {participantPlans.length > 0 && (
+        <details open className={styles.participantLegend} aria-label={t("participantTransport.mapLegend")}>
+          <summary>{t("participantTransport.mapLayers")}</summary>
           {participantPlans.map((plan, index) => {
             const lineStyle = participantMapLineStyle(plan.colorKey, plan.status === "unavailable" || plan.status === "stale");
-            const checked = visibleParticipants.has(plan.membershipId);
+            const checked = !hiddenParticipants.has(plan.membershipId);
             return (
               <label key={plan.membershipId}>
                 <input
                   type="checkbox"
                   checked={checked}
-                  onChange={() => setVisibleParticipants((current) => {
+                  onChange={() => setHiddenParticipants((current) => {
                     const next = new Set(current);
                     if (next.has(plan.membershipId)) next.delete(plan.membershipId);
                     else next.add(plan.membershipId);
@@ -887,7 +871,7 @@ export function TripRouteMap({
               </label>
             );
           })}
-        </div>
+        </details>
       )}
 
       {participantPlans.length > 0 && (

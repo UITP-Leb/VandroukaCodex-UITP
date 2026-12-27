@@ -100,8 +100,12 @@ export async function runAdminChecks(report, organizer) {
       return Buffer.from(await response.arrayBuffer());
     };
     const before = await picture();
-    const replaced = await upload(photoUpload, "photo", noisePng(64, 64), "new.png", "image/png");
-    assert(replaced.status === 200, `photo upload ${replaced.status} ${replaced.body?.error}`);
+    const picked = noisePng(64, 64);
+    // Twice: the editor repeats the upload when the first answer was lost.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const replaced = await upload(photoUpload, "photo", picked, "new.png", "image/png");
+      assert(replaced.status === 200, `photo upload ${replaced.status} ${replaced.body?.error}`);
+    }
     assert(!before.equals(await picture()), "the new photo is not shown");
     const restored = await admin("POST", `/api/admin/content/catalog/${catalogId}/photo-rollback`);
     assert(restored.status === 200 && restored.body.auditRecorded, `rollback ${restored.status} ${restored.body?.error}`);

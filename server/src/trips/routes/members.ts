@@ -6,10 +6,12 @@ import type { AuthedRequest } from "../../auth/middleware.js";
 import { authorizeTrip } from "../access.js";
 import { onTripMembershipChanged } from "../../friends/sharedCount.js";
 import { hub } from "../../ws/hub.js";
+import { clientErrorStatus } from "../../lib/httpErrors.js";
 import { uuid } from "../../lib/ids.js";
 import { messageToApi } from "../mapper.js";
 import { sendMail } from "../../lib/email.js";
 import { actionEmailHtml, tripInviteEmailCopy, normalizePublicMessageLocale } from "../../lib/publicMessageCopy.js";
+import { noticeFailed } from "../../notifications/outgoingNotices.js";
 import { notificationEnabled } from "../../profile/defaults.js";
 import { releaseMemberPlacesInTx } from "../selectionChanges.js";
 import { revokeShareLinksOfMemberInTx } from "../shareService.js";
@@ -32,6 +34,7 @@ function groupError(res: Response, error: unknown) {
   if (error instanceof GroupServiceError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
+  if (clientErrorStatus(error)) throw error;
   console.error("[groups] operation failed", error);
   return res.status(500).json({ error: "Group operation failed", code: "GROUP_OPERATION_FAILED" });
 }
@@ -162,6 +165,7 @@ async function deliverInvites(
     } catch (error) {
       console.warn("[invite] delivery failed", error);
       await rememberDelivery(invite.id, token, false);
+      if (invite.noticeId) await noticeFailed(invite.noticeId);
       return { id: invite.id, email: invite.email, status: "delivery_failed", url, expiresAt: invite.expiresAt };
     }
   }));

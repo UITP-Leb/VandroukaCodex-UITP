@@ -28,7 +28,11 @@ export function ContactsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
-      if (!res.ok) throw new Error(t("contacts.error"));
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(payload.error || t("contacts.error"));
+        return;
+      }
       setSent(true);
     } catch {
       setError(t("contacts.error"));

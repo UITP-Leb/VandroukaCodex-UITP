@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Avatar, Badge, Button, Input, Loader, Modal, Select, Textarea } from "@/components/ui";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { needsBothDates, toDateInputValue } from "@/lib/dateUtils";
@@ -17,7 +18,8 @@ import { useTripsStore, type Trip, type TripMember } from "@/store/tripsStore";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import { TripInviteControls } from "./TripInviteControls";
 import { QRModal } from "@/components/QRModal";
-import { copyShareLink, exportTripRoutePlanToExcel, exportTripRoutePlanToPDF, type TripRoutePlanExport } from "@/lib/pdfExport";
+import { copyShareLink, exportTripRoutePlanToExcel, exportTripRoutePlanToPDF, type ExportBudget, type TripRoutePlanExport } from "@/lib/pdfExport";
+import { enrichRouteLegsWithRouting } from "@/lib/routeLegRouting";
 import type { TravelRoute } from "@/lib/ai";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 import styles from "./TripSettingsView.module.scss";
@@ -27,17 +29,6 @@ interface TripSettingsViewProps {
 }
 
 type SettingsSection = "general" | "participants";
-
-interface ExportBudget {
-  currency?: string;
-  total_spent?: number;
-  participant_totals?: Array<{
-    userId: string;
-    name: string;
-    amount: number;
-    categories?: Array<{ categoryId: string; amount: number }>;
-  }>;
-}
 
 interface TripSettingsForm {
   name: string;
@@ -107,7 +98,7 @@ function tripDateRange(trip: Trip): string | undefined {
   return start || end || undefined;
 }
 
-function buildTripRoutePlanExport(trip: Trip, stops: RouteStop[], legs: RouteLeg[], budget?: ExportBudget): TripRoutePlanExport {
+function buildTripRoutePlanExport(trip: Trip, stops: RouteStop[], legs: RouteLeg[], budget: ExportBudget, t: TFunction): TripRoutePlanExport {
   return {
     tripName: trip.name,
     dateRange: tripDateRange(trip),
@@ -116,7 +107,7 @@ function buildTripRoutePlanExport(trip: Trip, stops: RouteStop[], legs: RouteLeg
       time: stop.time,
       name: stop.name,
       description: stop.description,
-      tags: stop.tags?.map((tag) => tag.labelKey).filter(Boolean),
+      tags: stop.tags?.map((tag) => t(tag.labelKey)),
     })),
     legs: legs.map((leg) => ({
       mode: leg.mode,
@@ -124,9 +115,7 @@ function buildTripRoutePlanExport(trip: Trip, stops: RouteStop[], legs: RouteLeg
       distance: leg.distance,
       via: leg.via,
     })),
-    currency: budget?.currency ?? trip.currency ?? "BYN",
-    totalSpent: typeof budget?.total_spent === "number" ? budget.total_spent : undefined,
-    participantTotals: budget?.participant_totals,
+    budget,
   };
 }
 
@@ -301,7 +290,9 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
     ]);
     const stops = Array.isArray(route.stops) ? route.stops : [];
     if (stops.length === 0) return null;
-    return buildTripRoutePlanExport(trip, stops, Array.isArray(route.legs) ? route.legs : [], budget);
+    // The saved times and distances are in Russian: the file gets them in the language of the page.
+    const legs = await enrichRouteLegsWithRouting(stops, Array.isArray(route.legs) ? route.legs : [], locale);
+    return buildTripRoutePlanExport(trip, stops, legs, budget, t);
   };
 
   const handleExportPdf = async () => {

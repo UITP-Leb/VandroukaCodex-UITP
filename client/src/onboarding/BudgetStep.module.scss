@@ -128,6 +128,8 @@
   min-width: 0;
 
   span {
+    flex-shrink: 0;
+    white-space: nowrap;
     color: var(--c-text-subtle);
     font-size: $fs-13;
     font-weight: $fw-bold;
@@ -136,6 +138,7 @@
 
 .amountInput {
   width: min(220px, 48vw);
+  min-width: 0;
   min-height: 46px;
   padding: 0 $space-5;
   border: 1px solid var(--c-border);

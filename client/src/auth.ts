@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import type { DefaultSession } from "next-auth";
 import type { Provider } from "next-auth/providers";
 
+import { LANGUAGE_COOKIE_KEY, isSupportedLocale } from "@/i18n/locales";
 import { getBackendApiUrl } from "@/lib/backendUrl";
 
 function canonicalAuthUrl(): string {
@@ -57,11 +59,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Never retain a previous Vandrouka identity when OAuth account
         // changes or backend exchange fails.
         delete token.vandrouka;
+        const language = (await cookies()).get(LANGUAGE_COOKIE_KEY)?.value;
         const res = await fetch(`${BACKEND}/auth/oauth`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "x-service-token": process.env.SERVICE_TOKEN ?? "",
+            ...(isSupportedLocale(language) ? { "Accept-Language": language } : {}),
           },
           body: JSON.stringify({
             provider: account.provider,

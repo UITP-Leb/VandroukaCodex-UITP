@@ -1,9 +1,11 @@
 import { Router, type Response } from "express";
+import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { lockTrip, queryOne, runInTransaction } from "../../db.js";
 import type { TripRow } from "../../db/types.js";
 import { hub } from "../../ws/hub.js";
+import { clientErrorStatus } from "../../lib/httpErrors.js";
 import { authorizeTrip } from "../access.js";
 import {
   ParticipantTransportError,
@@ -16,6 +18,15 @@ import { exceedsBudgetCap } from "../budgetCurrency.js";
 import { resolveTripBudgetCurrency, syncParticipantTransportCostsToBudget } from "../budgetSync.js";
 
 export const participantTransportRouter = Router({ mergeParams: true });
+
+/** Both requests ask the address provider, whose queue everybody shares (see routes/geocode.ts). */
+const addressLookupLimit = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  legacyHeaders: false,
+  message: { error: "Too many attempts, try again later", code: "TOO_MANY_REQUESTS" },
+  keyGenerator: (req) => (req as AuthedRequest).user!.sub,
+});
 
 const saveSchema = z.object({
   revision: z.number().int().min(0),
@@ -41,6 +52,7 @@ function sendError(res: Response, error: unknown) {
   if (error instanceof ParticipantTransportError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
+  if (clientErrorStatus(error)) throw error;
   console.error("[participant-transport] operation failed", error);
   return res.status(500).json({
     error: "Participant transport operation failed",
@@ -59,7 +71,7 @@ participantTransportRouter.get("/", async (req: AuthedRequest, res) => {
   }
 });
 
-participantTransportRouter.get("/geocode", async (req: AuthedRequest, res) => {
+participantTransportRouter.get("/geocode", addressLookupLimit, async (req: AuthedRequest, res) => {
   const tripId = req.params.tripId!;
   const access = await authorizeTrip(tripId, req.user!.sub, "participant-transport:read");
   if (!access.ok) return res.status(access.status).json({ error: access.error, code: access.code });
@@ -72,7 +84,7 @@ participantTransportRouter.get("/geocode", async (req: AuthedRequest, res) => {
   }
 });
 
-participantTransportRouter.put("/:membershipId", async (req: AuthedRequest, res) => {
+participantTransportRouter.put("/:membershipId", addressLookupLimit, async (req: AuthedRequest, res) => {
   const tripId = req.params.tripId!;
   const access = await authorizeTrip(tripId, req.user!.sub, "participant-transport:write");
   if (!access.ok) return res.status(access.status).json({ error: access.error, code: access.code });

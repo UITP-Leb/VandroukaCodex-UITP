@@ -2,8 +2,9 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import bcrypt from "bcryptjs";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { query, queryOne, runInTransaction } from "../db.js";
+import { execute, query, queryOne, runInTransaction } from "../db.js";
 import type { UserRow } from "../db/types.js";
+import { clientErrorStatus } from "../lib/httpErrors.js";
 import { uuid } from "../lib/ids.js";
 import { buildRegistrationDefaults } from "../profile/defaults.js";
 import { isProfileSetupComplete } from "../profile/completion.js";
@@ -11,7 +12,7 @@ import type { ProfileRow } from "../profile/types.js";
 import { MAX_DISPLAY_NAME_LENGTH, shortDisplayName } from "./displayName.js";
 import { signAccess, signRefresh, verifyRefresh, refreshExpiryDate } from "./jwt.js";
 import { optionalAuth, requireAuth, type AuthedRequest } from "./middleware.js";
-import { authAttemptLimit } from "./rateLimit.js";
+import { authAttemptLimit, resetLetterLimit } from "./rateLimit.js";
 import { storedTokenHash } from "./tokenHash.js";
 import {
   EMAIL_VERIFICATION_CODE_TTL_MS,
@@ -34,7 +35,7 @@ import { revokeShareLinksOfMemberInTx } from "../trips/shareService.js";
 import { hub } from "../ws/hub.js";
 import { isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 import { removeUnusedAvatarFile } from "../routes/uploads.js";
-import { emailVerificationCopy, passwordResetEmailCopy, normalizePublicMessageLocale, userMessageLocale, escapeMessageHtml, type PublicMessageLocale } from "../lib/publicMessageCopy.js";
+import { emailVerificationCopy, passwordResetEmailCopy, normalizePublicMessageLocale, statedMessageLocale, userMessageLocale, escapeMessageHtml, type PublicMessageLocale } from "../lib/publicMessageCopy.js";
 
 export const authRouter = Router();
 
@@ -152,16 +153,16 @@ authRouter.post("/register", authAttemptLimit, async (req, res) => {
     const { email, password, name } = parsed.data;
     const normalizedEmail = email.trim().toLowerCase();
     const displayName = name?.trim() || normalizedEmail.split("@")[0] || "Traveler";
-    const existing = await queryOne<{ id: string; is_verified: boolean }>(
+    const findAccount = () => queryOne<{ id: string; is_verified: boolean }>(
       "SELECT id, is_verified FROM users WHERE lower(email) = $1",
       [normalizedEmail]
     );
-    if (existing?.is_verified) {
-      return res.status(409).json({
-        error: "Этот email уже зарегистрирован",
-        code: "EMAIL_ALREADY_REGISTERED",
-      });
-    }
+    const alreadyRegistered = () => res.status(409).json({
+      error: "Этот email уже зарегистрирован",
+      code: "EMAIL_ALREADY_REGISTERED",
+    });
+    const existing = await findAccount();
+    if (existing?.is_verified) return alreadyRegistered();
     if (shouldVerifyEmail() && !isEmailDeliveryConfigured() && !temporaryVerificationCode()) {
       return emailDeliveryError(res);
     }
@@ -172,10 +173,10 @@ authRouter.post("/register", authAttemptLimit, async (req, res) => {
       });
     }
     const pending = { passwordHash: await bcrypt.hash(password, 10), name: displayName };
-    if (existing) {
+    const sendAnotherCode = async (accountId: string) => {
       // Anyone can type someone else's address here, so the account keeps its
       // password and name until this mailbox is confirmed.
-      const verification = await storeVerificationCode(existing.id, normalizedEmail, { allowTemporaryCode: true, pending });
+      const verification = await storeVerificationCode(accountId, normalizedEmail, { allowTemporaryCode: true, pending });
       const delivered = await deliverRegistrationVerification(normalizedEmail, verification, normalizePublicMessageLocale(req.get("accept-language")));
       return res.status(202).json({
         ok: true,
@@ -187,18 +188,20 @@ authRouter.post("/register", authAttemptLimit, async (req, res) => {
           ? "Мы отправили новый код подтверждения на вашу почту."
           : "Используйте временный код подтверждения.",
       });
-    }
+    };
+    if (existing) return await sendAnotherCode(existing.id);
 
     const id = uuid();
     const avatar = defaultAvatar(id);
-    const defaults = buildRegistrationDefaults(displayName, normalizedEmail, avatar);
-    await query(
+    const defaults = buildRegistrationDefaults(displayName, normalizedEmail, avatar, statedMessageLocale(req.get("accept-language")));
+    const inserted = await execute(
       `INSERT INTO users (
          id, email, password_hash, name, avatar, is_verified,
          profile_json, notifications_json, privacy_json, billing_json, security_json,
          profile_complete, onboarding_step,
          created_at, updated_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,false,0,now(),now())`,
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,false,0,now(),now())
+       ON CONFLICT DO NOTHING`,
       [
         id,
         normalizedEmail,
@@ -213,6 +216,11 @@ authRouter.post("/register", authAttemptLimit, async (req, res) => {
         JSON.stringify(defaults.security_json),
       ]
     );
+    if (inserted === 0) {
+      // The form was sent twice at once: go on with the account of the other request.
+      const account = await findAccount();
+      if (account) return account.is_verified ? alreadyRegistered() : await sendAnotherCode(account.id);
+    }
     const user = await queryOne<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
     if (!user) return res.status(500).json({ error: "Failed to create user" });
 
@@ -235,6 +243,7 @@ authRouter.post("/register", authAttemptLimit, async (req, res) => {
     const tokens = await issueTokens(user);
     res.json({ user: publicUser(user), ...tokens });
   } catch (err) {
+    if (clientErrorStatus(err)) throw err;
     console.error("[auth] register error:", err);
     if (err instanceof EmailDeliveryUnavailableError) return emailDeliveryError(res);
     res.status(500).json({ error: "Не удалось создать аккаунт. Проверьте подключение к базе данных." });
@@ -403,7 +412,7 @@ authRouter.patch("/profile", requireAuth, async (req: AuthedRequest, res) => {
   res.json(publicUser(user));
 });
 
-authRouter.post("/forgot-password", async (req, res) => {
+authRouter.post("/forgot-password", authAttemptLimit, resetLetterLimit, async (req, res) => {
   if (!isEmailDeliveryConfigured()) return emailDeliveryError(res);
   const email = z.string().email().safeParse(req.body?.email);
   if (!email.success) return res.status(400).json({ error: "Invalid email" });
@@ -422,7 +431,8 @@ authRouter.post("/forgot-password", async (req, res) => {
     ]);
     const appUrl = publicFrontendUrl();
     const resetCopy = passwordResetEmailCopy(userMessageLocale((user as UserRow & { profile_json?: unknown }).profile_json, req.get("accept-language")), `${appUrl}/reset-password?token=${token}`);
-    await sendMail({ to: user.email, ...resetCopy }).catch((err) => console.warn("[auth] forgot-password email failed:", err));
+    // The answer does not depend on the letter, so it does not wait for the mail server.
+    void sendMail({ to: user.email, ...resetCopy }).catch((err) => console.warn("[auth] forgot-password email failed:", err));
     if (process.env.NODE_ENV !== "production") {
       console.log("[auth] reset token (dev):", token);
     }
@@ -875,7 +885,7 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
       } else {
         const id = uuid();
         const seedAvatar = avatar || defaultAvatar(id);
-        const defaults = buildRegistrationDefaults(name, email, seedAvatar);
+        const defaults = buildRegistrationDefaults(name, email, seedAvatar, statedMessageLocale(req.get("accept-language")));
         await query(
           `INSERT INTO users (
              id, email, password_hash, name, avatar, is_verified, oauth_provider, oauth_id,

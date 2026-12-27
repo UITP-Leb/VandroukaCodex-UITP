@@ -282,6 +282,8 @@ function AddFriendModal({
         setRequestStatus(t("personal.friends.userNotFound"));
       } else if (error instanceof ApiError && error.status === 409) {
         setRequestStatus(t("personal.friends.alreadyFriendsShort"));
+      } else if (error instanceof ApiError && error.status === 429) {
+        setRequestStatus(error.message);
       } else {
         setRequestStatus(t("personal.friends.requestFailed"));
       }
@@ -300,6 +302,7 @@ function AddFriendModal({
         setInviteLink(link);
       } catch {
         setIsCreatingLink(false);
+        setCopyStatus(t("onboarding.inviteLinkCopyFailed"));
         return;
       }
       setIsCreatingLink(false);
@@ -684,13 +687,18 @@ function PersonalSessionPageView({
 
     // Opening a friend link only previews the request. Friendship is created
     // strictly after the recipient presses Accept in the Friends tab.
-    void previewInvite(invite).then((request) => {
-      if (request) {
-        setLinkInviteRequest(request);
+    void previewInvite(invite).then((preview) => {
+      if (preview.ok === true) {
+        setLinkInviteRequest(preview.request);
         setInviteStatus("");
         return;
       }
       setLinkInviteRequest(null);
+      if (preview.code === "unavailable") {
+        // The address keeps the link, so that reloading the page repeats the check.
+        setInviteStatus(t("personal.friends.linkUnavailable"));
+        return;
+      }
       setInviteStatus(t("personal.friends.inviteInvalidOrExpired"));
       clearFriendInviteQuery();
     });
@@ -707,11 +715,11 @@ function PersonalSessionPageView({
   const acceptVisibleFriendRequest = useCallback(async (token: string) => {
     if (linkInviteRequest?.token !== token) return acceptFriendRequest(token);
     const result = await acceptInvite(token);
-    if (!result.ok) {
+    if (result.ok === false) {
       setInviteStatus(
-        result.code === "expired"
+        result.code === "invalid"
           ? t("personal.friends.inviteInvalidOrExpired")
-          : t("personal.friends.inviteInvalid"),
+          : t("personal.friends.linkUnavailable"),
       );
       return null;
     }
@@ -730,12 +738,7 @@ function PersonalSessionPageView({
   }, [clearFriendInviteQuery, declineFriendRequest, declineInvite, linkInviteRequest]);
 
   async function makeFriendInviteLink() {
-    const invite = await createInviteLink(window.location.origin, {
-      name: profile.name || user?.name || t("personal.profile.traveler"),
-      email: profile.email || user?.email || "traveler@vandrouka.local",
-      avatar: user?.avatar || profile.avatar,
-    });
-    return invite.url;
+    return (await createInviteLink()).url;
   }
 
   function openTrip(tripId: string) {

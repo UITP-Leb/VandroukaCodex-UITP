@@ -3,6 +3,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { google } from "googleapis";
 import nodemailer, { type Transporter } from "nodemailer";
 
+/** Google's client has no time limit of its own. After a silent SMTP server less of the time is left. */
+const GMAIL_TIMEOUT_MS = 10_000;
+const GMAIL_MIN_TIMEOUT_MS = 4_000;
+/** The browser waits 15 seconds for the answer to an invitation. */
+const LETTER_BUDGET_MS = 14_000;
+/** A second attempt helps after a broken connection. After a silent server it only doubles the wait of the person. */
+const RETRY_AFTER_FAILURE_WITHIN_MS = 3_000;
 const DEFAULT_GMAIL_SENDER_EMAIL = "spotifayfree999@gmail.com";
 
 export type SendEmailParams = {
@@ -96,9 +103,11 @@ function getSmtpTransporter(): Transporter {
     secure: settings.secure,
     requireTLS: !settings.secure && process.env.SMTP_REQUIRE_TLS !== "false",
     auth: settings.authRequired ? { user: settings.user, pass: settings.pass } : undefined,
+    dnsTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS ?? 10_000),
     connectionTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS ?? 10_000),
     greetingTimeout: Number(process.env.SMTP_GREETING_TIMEOUT_MS ?? 10_000),
-    socketTimeout: Number(process.env.SMTP_SOCKET_TIMEOUT_MS ?? 20_000),
+    // Also a server that falls silent in the middle of a letter must fit into LETTER_BUDGET_MS.
+    socketTimeout: Number(process.env.SMTP_SOCKET_TIMEOUT_MS ?? 10_000),
     tls: {
       servername: settings.host,
       minVersion: "TLSv1.2",
@@ -230,6 +239,15 @@ function getGmailClient(settings: GmailSettings) {
   return gmailClient;
 }
 
+/** Limits the whole call, token refresh included. An aborted letter is not sent later. */
+async function withinGmailTime<T>(call: (signal: AbortSignal) => Promise<T>, limitMs = GMAIL_TIMEOUT_MS): Promise<T> {
+  const signal = AbortSignal.timeout(limitMs);
+  const expired = new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("Gmail API did not answer in time")), { once: true });
+  });
+  return Promise.race([call(signal), expired]);
+}
+
 function safeEmailError(error: unknown): string {
   if (error instanceof EmailServiceError) return `${error.code}: ${error.message}`;
   if (error instanceof Error) {
@@ -253,6 +271,7 @@ async function sendWithSmtp(params: SendEmailParams): Promise<void> {
   };
 
   // Retry once after transporter reset to recover from stale connections
+  const startedAt = Date.now();
   try {
     await doSend();
   } catch (error) {
@@ -260,26 +279,28 @@ async function sendWithSmtp(params: SendEmailParams): Promise<void> {
     // Invalidate stale transporter so next call builds a fresh connection
     smtpTransporter = null;
     smtpTransporterSignature = "";
+    if (Date.now() - startedAt > RETRY_AFTER_FAILURE_WITHIN_MS) throw error;
     const RETRY_DELAY_MS = Number(process.env.SMTP_RETRY_DELAY_MS ?? 1_000);
     await sleep(RETRY_DELAY_MS);
     await doSend();
   }
 }
 
-async function sendWithGmail(params: SendEmailParams): Promise<void> {
+async function sendWithGmail(params: SendEmailParams, deadline: number): Promise<void> {
   const settings = gmailSettings();
   assertGmailConfigured(settings);
 
   const doSend = async () => {
     const raw = encodeBase64Url(buildMimeMessage(params, settings.senderEmail));
-    await getGmailClient(settings).users.messages.send({
+    await withinGmailTime((signal) => getGmailClient(settings).users.messages.send({
       userId: "me",
       requestBody: { raw },
-    });
+    }, { signal }), Math.min(GMAIL_TIMEOUT_MS, Math.max(GMAIL_MIN_TIMEOUT_MS, deadline - Date.now())));
   };
 
   // Retry once after invalidating the cached client to recover from
   // stale OAuth tokens or transient Google API errors.
+  const startedAt = Date.now();
   try {
     await doSend();
   } catch (error) {
@@ -293,6 +314,7 @@ async function sendWithGmail(params: SendEmailParams): Promise<void> {
     // Invalidate cached client so next attempt builds a fresh OAuth session
     gmailClient = null;
     gmailClientSignature = "";
+    if (Date.now() - startedAt > RETRY_AFTER_FAILURE_WITHIN_MS) throw error;
     await sleep(1_000);
     await doSend();
   }
@@ -355,13 +377,14 @@ export async function verifyEmailTransport(): Promise<boolean> {
     const settings = gmailSettings();
     const oauth2Client = new google.auth.OAuth2(settings.clientId, settings.clientSecret, settings.redirectUri);
     oauth2Client.setCredentials({ refresh_token: settings.refreshToken });
-    return Boolean((await oauth2Client.getAccessToken()).token);
+    return Boolean((await withinGmailTime(() => oauth2Client.getAccessToken())).token);
   } catch (error) {
     console.warn("[email] Gmail API verification failed:", safeEmailError(error));
     return false;
   }
 }
 
+/** Sends one letter: the next provider is asked only when the previous one failed. */
 export async function sendEmail(params: SendEmailParams): Promise<void> {
   assertEmailAddress(params.to);
   assertHeaderValue(params.subject, "subject");
@@ -369,11 +392,11 @@ export async function sendEmail(params: SendEmailParams): Promise<void> {
     throw new EmailServiceError("EMAIL_CONFIGURATION_ERROR", "Email transport is not configured");
   }
 
+  const deadline = Date.now() + LETTER_BUDGET_MS;
   const attempts: Array<[string, boolean, () => Promise<void>]> = [
     ["SMTP", smtpConfigured(), () => sendWithSmtp(params)],
-    ["Gmail API", gmailConfigured(), () => sendWithGmail(params)],
+    ["Gmail API", gmailConfigured(), () => sendWithGmail(params, deadline)],
   ];
-  let anySuccess = false;
   let lastError: unknown;
   for (const [provider, configured, send] of attempts) {
     if (!configured) continue;
@@ -381,17 +404,15 @@ export async function sendEmail(params: SendEmailParams): Promise<void> {
       await send();
       const recipientDomain = params.to.split("@")[1] ?? "unknown";
       console.log(`[email] sent via ${provider} to ${recipientDomain}`);
-      anySuccess = true;
+      return;
     } catch (error) {
       lastError = error;
       console.warn(`[email] ${provider} send failed:`, safeEmailError(error));
     }
   }
-  if (!anySuccess) {
-    const recipientDomain = params.to.split("@")[1] ?? "unknown";
-    console.error(`[email] ALL providers failed for ${recipientDomain}`, safeEmailError(lastError));
-    throw new EmailServiceError("EMAIL_SEND_FAILED", "All configured email transports failed", lastError);
-  }
+  const recipientDomain = params.to.split("@")[1] ?? "unknown";
+  console.error(`[email] ALL providers failed for ${recipientDomain}`, safeEmailError(lastError));
+  throw new EmailServiceError("EMAIL_SEND_FAILED", "All configured email transports failed", lastError);
 }
 
 export async function sendMail(opts: SendEmailParams): Promise<boolean> {

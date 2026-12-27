@@ -17,6 +17,7 @@ import { saveRouteEdit } from "@/lib/routeEdits";
 import { showToast } from "@/lib/toast";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { emitTripSync } from "@/lib/tripSyncBus";
+import { resolveTripEndDate, resolveTripStartDate } from "@/lib/tripTravelDates";
 import { useTripsStore } from "@/store/tripsStore";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 import { normalizeTripGoals, placeIdsInRoute, rebuildLegsForStops, suggestionInsertionPlacement } from "./routeEditing";
@@ -41,6 +42,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
     ]),
     [trip?.creationState?.selectedTripGoal, trip?.creationState?.selectedTripGoals]
   );
+  const preferredTransport = trip?.creationState?.transport?.preferredTransport;
   const customTripWish = trip?.creationState?.customTripGoal?.trim() ?? "";
   const cmsEvents = useCmsEvents(allEvents);
   const dismissedEventIds = useMemo(
@@ -115,8 +117,8 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
     stops.length,
   ]);
 
-  const tripStartForEvents = trip?.startDate ?? trip?.creationState?.travelDates?.departureDate ?? trip?.creationState?.travelDates?.startDate;
-  const tripEndForEvents = trip?.endDate ?? trip?.creationState?.travelDates?.returnDate ?? trip?.creationState?.travelDates?.endDate ?? tripStartForEvents;
+  const tripStartForEvents = resolveTripStartDate(trip);
+  const tripEndForEvents = resolveTripEndDate(trip) || tripStartForEvents;
 
   useEffect(() => {
     if (!routeCorridorKey || routeSegments.length === 0 || !tripStartForEvents) {
@@ -193,8 +195,8 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
         // stop; the existing route API will rebuild its calendar entry atomically.
         const eventStart = suggestion.eventStartDate?.slice(0, 10);
         const eventEnd = suggestion.eventEndDate?.slice(0, 10) || eventStart;
-        const tripStart = tripStartForEvents?.slice(0, 10);
-        const tripEnd = tripEndForEvents?.slice(0, 10) || tripStart;
+        const tripStart = tripStartForEvents;
+        const tripEnd = tripEndForEvents;
         if (!eventStart || !eventEnd || !tripStart || !tripEnd) throw new Error("EVENT_DATE_MISSING");
         const date = eventStart > tripStart ? eventStart : tripStart;
         if (date > eventEnd || date > tripEnd) throw new Error("EVENT_OUTSIDE_TRIP");
@@ -223,7 +225,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
             source: "user-choice",
           };
           const nextStops = [...current.stops.slice(0, slot.index), newStop, ...current.stops.slice(slot.index)];
-          return { stops: nextStops, legs: rebuildLegsForStops(nextStops, current.legs) };
+          return { stops: nextStops, legs: rebuildLegsForStops(nextStops, current.legs, preferredTransport) };
         };
         if (excludedSuggestionIds.includes(suggestion.id)) throw new Error("EVENT_ALREADY_ADDED");
         if (isGuest) {
@@ -253,7 +255,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
           source: "site-places",
         };
         const nextStops = [...stops.slice(0, placement.stopIndex), newStop, ...stops.slice(placement.stopIndex)];
-        const nextLegs = rebuildLegsForStops(nextStops, legs);
+        const nextLegs = rebuildLegsForStops(nextStops, legs, preferredTransport);
         setStops(nextStops);
         setLegs(nextLegs);
         setDisplayLegs(nextLegs);
@@ -300,6 +302,7 @@ export function useRouteSuggestions(route: TripRouteData, routeMapStops: RouteSt
     isGuest,
     legs,
     loadedRoute,
+    preferredTransport,
     refetch,
     refetchLocations,
     setDisplayLegs,

@@ -87,6 +87,7 @@ test("the wizard continues only an own draft and starts anew after the trip is l
     await page.getByRole("spinbutton").first().fill("400");
     await eventually(async () => (await me.newTrips())[0]?.total_budget).toBe(400);
     const mine = (await me.newTrips())[0];
+    expect(mine.name).toBe("Минск — Культура и история");
     const untouched = (await friend.call("GET", `/trips/${friendsTrip}/creation`)).body;
     expect([untouched.tripType, untouched.budgetAmount]).toEqual(["friends", 777]);
 
@@ -332,4 +333,161 @@ test("a slow e-mail invitation does not undo later answers", async ({ page, requ
   } finally {
     await me.cleanUp();
   }
+});
+
+test("the route follows the answers until the person changes it", async ({ page, request }) => {
+  const me = await person(request, "ORGANIZER_B");
+  try {
+    const tripId = await createDraft(me, {
+      step: "routePlanning",
+      selectedTripGoal: "culture",
+      selectedTripGoals: ["culture"],
+      travelDates: { departureDate: isoDay(20), returnDate: isoDay(23), flexibleDates: false },
+    });
+    const planning = async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.routePlanning;
+    const stops = async () => (await planning()).selectedRouteStops.map((stop) => stop.placeId);
+    const answer = async (answers) => {
+      await page.waitForTimeout(1_500); // the page saves the draft with a delay
+      expect((await me.call("PATCH", `/trips/${tripId}/creation`, answers)).status).toBe(200);
+      await page.evaluate((key) => localStorage.removeItem(key), DRAFT_KEY);
+      await page.reload({ waitUntil: "domcontentloaded" });
+    };
+
+    await openWizard(page, me);
+    await eventually(async () => (await stops()).length).toBe(5);
+    const ofCulture = await stops();
+    await expect(page.getByText("Минск, Беларусь", { exact: true })).toBeVisible();
+
+    await answer({ selectedTripGoal: "nature", selectedTripGoals: ["nature"], customTripGoal: "Хочу увидеть зоопарк" });
+    await eventually(async () => (await stops()).filter((id) => ofCulture.includes(id)).length).toBe(0);
+    await eventually(async () => (await stops()).length).toBe(5);
+    const { body: wished } = await me.call("GET", `/locations/catalog?limit=24&wish=${encodeURIComponent("Хочу увидеть зоопарк")}`);
+    const ofNature = await stops();
+    expect(ofNature.filter((id) => wished.items.some((place) => place.id === id)).length).toBeGreaterThan(0);
+
+    // Removing a place in its window also closes the window: both changes must stay.
+    const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: /^Редактировать остановку: / }).last().click();
+    await expect(dialog.getByText("Расстояние", { exact: true })).toBeVisible();
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press("Tab");
+    expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await dialog.getByRole("button", { name: "Убрать из маршрута", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await eventually(stops).toEqual(ofNature.slice(0, -1));
+
+    // The person's own route stays; a start that is not on the map gives no distances.
+    await answer({
+      selectedTripGoal: "culture", selectedTripGoals: ["culture"], customTripGoal: "",
+      departureLocation: { label: "Гомелль", city: "Гомелль", country: "", source: "manual" },
+    });
+    await eventually(async () => (await planning()).routeBasis).toContain("Гомелль");
+    expect(await stops()).toEqual(ofNature.slice(0, -1));
+    await page.getByRole("button", { name: /^Редактировать остановку: / }).last().click();
+    await expect(dialog.getByRole("heading")).toBeVisible();
+    await expect(dialog.getByText("Расстояние", { exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    // Adding a place in its window keeps it too. Only a place with a photo is recommended.
+    await answer({ routePlanning: { recommendedPlaceIds: ["qa-poi-grodno-culture"] } });
+    await page.getByRole("button", { name: /^Подробнее: / }).click();
+    await dialog.getByRole("button", { name: "Добавить в маршрут", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await eventually(stops).toEqual([...ofNature.slice(0, -1), "qa-poi-grodno-culture"]);
+  } finally {
+    await me.cleanUp();
+  }
+});
+
+test("the start of the trip is the newest choice, and a place that is not found is named", async ({ page, request }) => {
+  const me = await person(request, "ORGANIZER_B");
+  try {
+    const tripId = await createDraft(me, { step: "departure" });
+    const departure = async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.departureLocation;
+    await page.route("**/geocode?**", async (route) => {
+      const place = new URL(route.request().url()).searchParams.get("q");
+      if (place === "Брест") await new Promise((resolve) => setTimeout(resolve, 2_000));
+      const hit = { Брест: { lat: 52.0976, lon: 23.7341 }, Гродно: { lat: 53.6694, lon: 23.8131 } }[place];
+      await route.fulfill(hit ? { json: { ok: true, hit } } : { status: 404, json: { ok: false } });
+    });
+    await openWizard(page, me);
+    await step(page, "departure");
+    const field = page.getByRole("textbox");
+    const notFound = page.getByText("Не удалось найти это место на карте.", { exact: false });
+    await expect(field).toHaveValue("Минск, Беларусь");
+    await expect(notFound).toHaveCount(0);
+
+    await field.fill("Гомелль");
+    await field.press("Enter");
+    await expect(notFound).toBeVisible();
+    await eventually(async () => (await departure()).label).toBe("Гомелль");
+    expect(await departure()).not.toHaveProperty("lat");
+
+    await field.fill("Брест");
+    await field.press("Enter");
+    await field.fill("Гродно");
+    await field.press("Enter");
+    await expect(notFound).toHaveCount(0);
+    await page.waitForTimeout(2_500);
+    await expect(field).toHaveValue("Гродно");
+    await eventually(async () => (await departure()).lat).toBe(53.6694);
+  } finally {
+    await me.cleanUp();
+  }
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+
+  test("the calendar scrolls the page and a place is described in the chosen language", async ({ page, request }) => {
+    const me = await person(request, "ORGANIZER_B");
+    try {
+      const { body: catalog } = await me.call("GET", `/locations/catalog?limit=24&wish=${encodeURIComponent("Адам Мицкевич")}`);
+      const place = catalog.items.find((item) => item.descriptions?.en && item.descriptions.en !== item.description);
+      const tripId = await createDraft(me, {
+        step: "dates",
+        travelDates: { departureDate: null, returnDate: null, flexibleDates: false },
+        budgetMode: "use-budget",
+        budgetAmount: 400,
+        routePlanning: { routeInitialized: true, selectedRouteStops: [{ placeId: place.id, order: 0 }] },
+      });
+      const open = async (locale, answers) => {
+        await page.waitForTimeout(1_500); // the page saves the draft with a delay
+        expect((await me.call("PATCH", `/trips/${tripId}/creation`, answers)).status).toBe(200);
+        await page.evaluate((key) => localStorage.removeItem(key), DRAFT_KEY);
+        await page.goto(`/${locale}/onboarding`, { waitUntil: "domcontentloaded" });
+      };
+      await openWizard(page, me);
+      await step(page, "dates");
+      const week = (day) => page.getByText(day, { exact: true }).locator("..");
+      await expect(week("Пн")).toHaveText(/^Пн.*Вс$/);
+      const day = page.locator("button[data-date]").nth(16);
+      const before = await day.boundingBox();
+      const devtools = await page.context().newCDPSession(page);
+      const x = before.x + before.width / 2;
+      const y = before.y + before.height / 2;
+      const touch = (type, touchPoints) => devtools.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await touch("touchStart", [{ x, y }]);
+      for (let up = 20; up <= 160; up += 20) await touch("touchMove", [{ x, y: y - up }]);
+      await touch("touchEnd", []);
+      await eventually(async () => before.y - (await day.boundingBox()).y).toBeGreaterThan(50);
+
+      await open("en", { step: "dates" });
+      await expect(week("Su")).toHaveText(/^Su.*Sa$/, { timeout: 30_000 });
+
+      await open("en", { step: "budget" });
+      const currency = page.getByRole("spinbutton").first().locator("xpath=following-sibling::span");
+      await expect(currency).toHaveText("BYN", { timeout: 30_000 });
+      expect((await currency.boundingBox()).height).toBeLessThan(30);
+
+      const travelDates = { departureDate: isoDay(20), returnDate: isoDay(23), flexibleDates: false };
+      await open("en", { step: "routePlanning", travelDates });
+      const stop = page.getByRole("button", { name: /^Edit stop: / });
+      await expect(stop.getByRole("button", { name: "Remove from route", exact: true })).toBeVisible({ timeout: 30_000 });
+      await stop.click();
+      await expect(page.getByRole("dialog").getByText(place.descriptions.en, { exact: true })).toBeVisible();
+    } finally {
+      await me.cleanUp();
+    }
+  });
 });

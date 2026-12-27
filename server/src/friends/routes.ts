@@ -1,14 +1,19 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { execute, query, queryOne } from "../db.js";
+import { execute, query, queryOne, runInTransaction } from "../db.js";
 import { requireAuth, type AuthedRequest } from "../auth/middleware.js";
 import { uuid } from "../lib/ids.js";
 import { sendMail } from "../lib/email.js";
 import { actionEmailHtml, friendRequestEmailCopy, normalizePublicMessageLocale } from "../lib/publicMessageCopy.js";
 import { publicFrontendUrl } from "../lib/publicUrl.js";
+import { noticeFailed, reserveNotice } from "../notifications/outgoingNotices.js";
 import { DEFAULT_PRIVACY, mergeProfileSection, notificationEnabled } from "../profile/defaults.js";
-import { ensureFriendship } from "./service.js";
+import { closeFriendRequests, ensureFriendship } from "./service.js";
 import { recomputeSharedCountsForUser } from "./sharedCount.js";
+
+/** The request is saved before its letter, so a slow mail server must not hold the answer back. */
+const LETTER_WAIT_MS = 5_000;
 
 export const friendsRouter = Router();
 friendsRouter.use(requireAuth);
@@ -74,6 +79,7 @@ async function userIdentity(userId: string) {
   );
 }
 
+/** A notice that is sent again becomes unread again at most once a day. */
 async function insertNotification(input: {
   id: string;
   userId: string;
@@ -89,7 +95,8 @@ async function insertNotification(input: {
            message = EXCLUDED.message,
            action_url = EXCLUDED.action_url,
            read_at = NULL,
-           created_at = now()`,
+           created_at = now()
+       WHERE user_notifications.created_at <= now() - interval '1 day'`,
     [input.id, input.userId, input.title, input.message, input.actionUrl],
   );
 }
@@ -155,6 +162,47 @@ friendsRouter.get("/", async (req: AuthedRequest, res) => {
   res.json(rows.map(friendToApi));
 });
 
+async function findWaitingRequest(inviterId: string, inviteeEmail: string) {
+  return queryOne<FriendRequestRow>(
+    `SELECT fi.token, fi.inviter_id::text, u.name AS inviter_name, u.email AS inviter_email,
+            u.avatar AS inviter_avatar, fi.invitee_email, fi.invitee_id::text,
+            fi.status, fi.expires_at, fi.created_at
+     FROM friend_invites fi
+     JOIN users u ON u.id = fi.inviter_id
+     WHERE fi.inviter_id = $1 AND lower(fi.invitee_email) = lower($2)
+       AND fi.status = 'pending' AND fi.expires_at > now()
+     ORDER BY fi.created_at DESC
+     LIMIT 1`,
+    [inviterId, inviteeEmail],
+  );
+}
+
+type Person = NonNullable<Awaited<ReturnType<typeof userIdentity>>>;
+
+/** Makes the two people friends and tells the one who asked. */
+async function acceptRequest(request: FriendRequestRow, me: Person) {
+  await ensureFriendship(me.id, request.inviter_id, "Travel buddy");
+  await closeFriendRequests(me, { id: request.inviter_id, email: request.inviter_email });
+
+  const row = await queryOne<FriendRow>(
+    `${FRIENDS_SELECT}
+     WHERE f.user_id = $1 AND f.friend_id = $2`,
+    [me.id, request.inviter_id],
+  );
+  const inviter = await userIdentity(request.inviter_id);
+  if (inviter && notificationEnabled(inviter.notifications_json, "friendInvites")) {
+    const copy = friendAcceptedCopy(inviter.language, me.name);
+    await insertNotification({
+      id: `friend-request-accepted:${request.token}`,
+      userId: inviter.id,
+      title: copy.title,
+      message: copy.message,
+      actionUrl: "/dashboard/friends",
+    });
+  }
+  return row ? friendToApi(row) : null;
+}
+
 const addFriendSchema = z.object({
   email: z.string().trim().email(),
 });
@@ -190,6 +238,18 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
     return res.status(409).json({ error: "Already friends", code: "ALREADY_FRIENDS" });
   }
 
+  // Both want it: a second request would wait for an answer that is already given.
+  const counterRequest = invitee ? await findWaitingRequest(invitee.id, inviter.email) : undefined;
+  if (invitee && counterRequest) {
+    const friend = await acceptRequest(counterRequest, inviter);
+    return res.status(202).json({
+      ...requestToApi(counterRequest),
+      recipient: { id: invitee.id, email, name: invitee.name, avatar: invitee.avatar || null },
+      emailDelivered: false,
+      friend,
+    });
+  }
+
   // Someone who does not want to be found gets the same answer as an unknown address.
   const privacy = mergeProfileSection<Record<string, unknown>>(DEFAULT_PRIVACY, invitee?.privacy_json);
   if (!invitee || privacy.friendDiscovery === false) {
@@ -199,31 +259,29 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
     });
   }
 
-  await query(
-    `UPDATE friend_invites
-     SET status = 'expired', responded_at = COALESCE(responded_at, now())
-     WHERE inviter_id = $1 AND invitee_email IS NOT NULL
-       AND lower(invitee_email) = lower($2)
-       AND status = 'pending' AND expires_at <= now()`,
-    [req.user!.sub, email],
-  );
+  const { notice, request } = await runInTransaction(async (client) => {
+    const notice = await reserveNotice(client, { kind: "friend-request", senderId: inviter.id, email });
+    await query(
+      `UPDATE friend_invites
+       SET status = 'expired', responded_at = COALESCE(responded_at, now())
+       WHERE inviter_id = $1 AND invitee_email IS NOT NULL
+         AND lower(invitee_email) = lower($2)
+         AND status = 'pending' AND expires_at <= now()`,
+      [inviter.id, email],
+    );
+    const waiting = await findWaitingRequest(inviter.id, email);
+    if (waiting) return { notice, request: waiting };
 
-  let request = await queryOne<FriendRequestRow>(
-    `SELECT fi.token, fi.inviter_id::text, u.name AS inviter_name, u.email AS inviter_email,
-            u.avatar AS inviter_avatar, fi.invitee_email, fi.invitee_id::text,
-            fi.status, fi.expires_at, fi.created_at
-     FROM friend_invites fi
-     JOIN users u ON u.id = fi.inviter_id
-     WHERE fi.inviter_id = $1 AND lower(fi.invitee_email) = lower($2)
-       AND fi.status = 'pending' AND fi.expires_at > now()
-     ORDER BY fi.created_at DESC
-     LIMIT 1`,
-    [req.user!.sub, email],
-  );
+    const declined = await queryOne<{ ok: number }>(
+      `SELECT 1 AS ok FROM friend_invites
+       WHERE inviter_id = $1 AND lower(invitee_email) = lower($2)
+         AND status = 'declined' AND responded_at > now() - interval '7 days'
+       LIMIT 1`,
+      [inviter.id, email],
+    );
+    if (declined || notice.state === "limited") return { notice, request: undefined };
 
-  if (!request) {
-    const token = uuid();
-    request = await queryOne<FriendRequestRow>(
+    const created = await queryOne<FriendRequestRow>(
       `WITH inserted AS (
          INSERT INTO friend_invites (
            token, inviter_id, inviter_email, inviter_name, inviter_avatar,
@@ -235,15 +293,19 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
               $5::text AS inviter_avatar, i.invitee_email, i.invitee_id::text,
               i.status, i.expires_at, i.created_at
        FROM inserted i`,
-      [token, req.user!.sub, inviter.email, inviter.name, inviter.avatar, email, invitee.id],
+      [uuid(), inviter.id, inviter.email, inviter.name, inviter.avatar, email, invitee.id],
     );
-  }
+    return { notice, request: created };
+  });
 
-  if (!request) return res.status(500).json({ error: "Could not create friend request" });
+  if (!request) {
+    return res.status(429).json({ error: "Too many friend requests, try again later", code: "FRIEND_REQUEST_LIMIT" });
+  }
 
   const requestUrl = `${publicFrontendUrl()}/dashboard/friends?request=${encodeURIComponent(request.token)}`;
   // The request itself always waits on the Friends page; these choices cover the notices about it.
-  const wantsNotice = notificationEnabled(invitee.notifications_json, "friendInvites");
+  // A request that is sent again within a day waits without a second notice.
+  const wantsNotice = notice.state === "granted" && notificationEnabled(invitee.notifications_json, "friendInvites");
   if (wantsNotice) {
     const copy = friendRequestCopy(invitee.language, inviter.name);
     await insertNotification({
@@ -257,16 +319,19 @@ async function createAddressedFriendRequest(req: AuthedRequest, res: Response) {
 
   let emailDelivered = false;
   if (wantsNotice && notificationEnabled(invitee.notifications_json, "email")) {
-    try {
-      emailDelivered = await sendFriendRequestEmail({
-        to: email,
-        inviterName: inviter.name,
-        requestUrl,
-        language: invitee.language,
-      });
-    } catch (error) {
+    const letter = sendFriendRequestEmail({
+      to: email,
+      inviterName: inviter.name,
+      requestUrl,
+      language: invitee.language,
+    }).catch((error: unknown) => {
       console.warn("[friends] request email delivery failed", error);
-    }
+      return false;
+    }).then(async (delivered) => {
+      if (!delivered) await noticeFailed(notice.id);
+      return delivered;
+    });
+    emailDelivered = await Promise.race([letter, sleep(LETTER_WAIT_MS, false, { ref: false })]);
   }
 
   // Not a friend yet: only a public profile shows its name and picture here.
@@ -306,6 +371,7 @@ friendsRouter.get("/requests", async (req: AuthedRequest, res) => {
      WHERE fi.status = 'pending' AND fi.expires_at > now()
        AND fi.invitee_email IS NOT NULL
        AND (fi.invitee_id = $1 OR lower(fi.invitee_email) = lower($2))
+       AND NOT EXISTS (SELECT 1 FROM friendships f WHERE f.user_id = $1 AND f.friend_id = fi.inviter_id)
      ORDER BY fi.created_at DESC`,
     [req.user!.sub, me.email],
   );
@@ -327,7 +393,7 @@ async function loadAddressedRequest(token: string) {
 
 type AddressedRecipientCheck =
   | { error: string; status: 403 | 404 | 409 }
-  | { request: FriendRequestRow; me: NonNullable<Awaited<ReturnType<typeof userIdentity>>> };
+  | { request: FriendRequestRow; me: Person };
 
 async function assertAddressedRecipient(
   req: AuthedRequest,
@@ -350,38 +416,7 @@ friendsRouter.post("/requests/:token/accept", async (req: AuthedRequest, res) =>
   const { request, me } = checked;
   if (request.inviter_id === req.user!.sub) return res.status(400).json({ error: "Cannot accept your own request" });
 
-  await ensureFriendship(req.user!.sub, request.inviter_id, "Travel buddy");
-  await query(
-    `UPDATE friend_invites
-     SET status = 'accepted', accepted_by = $1, accepted_at = now(), responded_at = now()
-     WHERE token = $2 AND status = 'pending'`,
-    [req.user!.sub, request.token],
-  );
-
-  await query(
-    `UPDATE user_notifications SET read_at = COALESCE(read_at, now())
-     WHERE id = $1 AND user_id = $2`,
-    [`friend-request:${request.token}`, req.user!.sub],
-  );
-
-  const row = await queryOne<FriendRow>(
-    `${FRIENDS_SELECT}
-     WHERE f.user_id = $1 AND f.friend_id = $2`,
-    [req.user!.sub, request.inviter_id],
-  );
-  const inviter = await userIdentity(request.inviter_id);
-  if (inviter && notificationEnabled(inviter.notifications_json, "friendInvites")) {
-    const copy = friendAcceptedCopy(inviter.language, me.name);
-    await insertNotification({
-      id: `friend-request-accepted:${request.token}`,
-      userId: inviter.id,
-      title: copy.title,
-      message: copy.message,
-      actionUrl: "/dashboard/friends",
-    });
-  }
-
-  return res.json({ friend: row ? friendToApi(row) : null });
+  return res.json({ friend: await acceptRequest(request, me) });
 });
 
 friendsRouter.post("/requests/:token/decline", async (req: AuthedRequest, res) => {
@@ -596,6 +631,8 @@ friendsRouter.post("/invites/:token/accept", async (req: AuthedRequest, res) => 
     "UPDATE friend_invites SET status = 'accepted', accepted_by = $1, accepted_at = now(), responded_at = now() WHERE token = $2",
     [req.user!.sub, invite.token]
   );
+  const me = await userIdentity(req.user!.sub);
+  if (me) await closeFriendRequests(me, { id: invite.inviter_id, email: invite.inviter_email });
 
   const row = await queryOne<FriendRow>(
     `${FRIENDS_SELECT}

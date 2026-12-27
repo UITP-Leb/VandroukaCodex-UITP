@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import net from "node:net";
+import { google } from "googleapis";
 import "../src/env.js";
 
 const transportEnvNames = [
@@ -11,6 +12,9 @@ const transportEnvNames = [
   "SMTP_USER",
   "SMTP_PASS",
   "SMTP_FROM",
+  "SMTP_GREETING_TIMEOUT_MS",
+  "SMTP_SOCKET_TIMEOUT_MS",
+  "SMTP_RETRY_DELAY_MS",
   "EMAIL_FROM",
   "RESEND_API_KEY",
   "GOOGLE_CLIENT_ID",
@@ -48,6 +52,7 @@ await assert.rejects(
 );
 
 let message = "";
+let smtpDeliveries = 0;
 const smtpServer = net.createServer((socket) => {
   socket.setEncoding("utf8");
   socket.write("220 localhost SMTP QA\r\n");
@@ -63,6 +68,7 @@ const smtpServer = net.createServer((socket) => {
       if (dataMode) {
         if (line === ".") {
           dataMode = false;
+          smtpDeliveries += 1;
           socket.write("250 queued\r\n");
         } else {
           message += `${line}\n`;
@@ -104,7 +110,64 @@ try {
   }), true);
   assert.match(message, /Subject: SMTP transport QA/i);
   assert.match(message, /verification message/i);
-  console.log("Email transport QA passed (SMTP priority and validation)");
+  assert.equal(smtpDeliveries, 1);
+
+  // Both providers configured: a letter leaves once, the second provider only replaces a failed first one.
+  let gmailDeliveries = 0;
+  const gmailFactory = google.gmail;
+  google.gmail = (() => ({
+    users: { messages: { send: async () => { gmailDeliveries += 1; } } },
+  })) as unknown as typeof google.gmail;
+  Object.assign(process.env, {
+    GOOGLE_CLIENT_ID: "qa", GOOGLE_CLIENT_SECRET: "qa", GOOGLE_REFRESH_TOKEN: "qa",
+    GOOGLE_REDIRECT_URI: "http://localhost/qa", GMAIL_SENDER_EMAIL: "qa@example.test",
+    SMTP_RETRY_DELAY_MS: "0",
+  });
+  const letter = { to: "recipient@example.test", subject: "One letter", text: "verification message" };
+  assert.equal(await sendMail(letter), true);
+  assert.deepEqual([smtpDeliveries, gmailDeliveries], [2, 0]);
+
+  const closed = net.createServer();
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+  process.env.SMTP_PORT = String((closed.address() as net.AddressInfo).port);
+  await new Promise((resolve) => closed.close(resolve));
+  assert.equal(await sendMail(letter), true);
+  assert.deepEqual([smtpDeliveries, gmailDeliveries], [2, 1]);
+
+  // A server that accepts the connection and stays silent is waited for once.
+  let silentConnections = 0;
+  const silentSockets: net.Socket[] = [];
+  const silent = net.createServer((socket) => { silentConnections += 1; silentSockets.push(socket); });
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  process.env.SMTP_PORT = String((silent.address() as net.AddressInfo).port);
+  process.env.SMTP_GREETING_TIMEOUT_MS = "3100";
+  delete process.env.GOOGLE_REFRESH_TOKEN;
+  assert.equal(await sendMail(letter), false);
+  assert.equal(silentConnections, 1);
+  silentSockets.forEach((socket) => socket.destroy());
+  await new Promise((resolve) => silent.close(resolve));
+
+  // With the usual settings the second provider still answers in time when the first one stops in the middle of a letter.
+  const stalled = net.createServer((socket) => {
+    silentSockets.push(socket);
+    socket.write("220 localhost SMTP QA\r\n");
+    socket.on("data", (chunk) => {
+      if (/^(EHLO|MAIL|RCPT)/i.test(String(chunk))) socket.write("250 OK\r\n");
+      else if (/^DATA/i.test(String(chunk))) socket.write("354 end with <CRLF>.<CRLF>\r\n");
+    });
+  });
+  await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
+  process.env.SMTP_PORT = String((stalled.address() as net.AddressInfo).port);
+  process.env.GOOGLE_REFRESH_TOKEN = "qa";
+  const startedAt = Date.now();
+  assert.equal(await sendMail(letter), true);
+  assert.equal(gmailDeliveries, 2);
+  assert.ok(Date.now() - startedAt < 12_000, `waited ${Date.now() - startedAt} ms`);
+  silentSockets.forEach((socket) => socket.destroy());
+  await new Promise((resolve) => stalled.close(resolve));
+  google.gmail = gmailFactory;
+
+  console.log("Email transport QA passed (SMTP priority, one letter per message, silent server and validation)");
 } finally {
   restoreTransportEnv();
   await new Promise<void>((resolve, reject) => smtpServer.close((error) => error ? reject(error) : resolve()));

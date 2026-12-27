@@ -51,7 +51,7 @@ Payment state is separate from trip budget/estimates. A trip budget row is never
 
 `pending -> processing -> paid | failed | cancelled`, with `refunded` reserved for the real-provider refund flow.
 
-A user/trip has at most one active subscription row. Successful payment activation is serialized per subject and a repeated successful provider event must not extend the subscription twice.
+A user/trip has at most one active subscription row per tier. `ESCORT` is used first and `PAID` waits for it, so a change of tier loses no paid time and converts none; the exact rules are in [contracts/billing.md](contracts/billing.md). Successful payment activation is serialized per subject and a repeated successful provider event must not extend the subscription twice.
 
 ## Provider modes
 
@@ -126,12 +126,12 @@ The public `/payment-info` page intentionally describes these missing items as p
 
 After applying migration `048`:
 
-1. FREE user: Alesya and group chat are blocked; a 6th counted route point is rejected.
+1. FREE user: Alesya and group chat are blocked; a 6th counted route point is rejected. A route that is already longer can be edited and shortened.
 2. Individual mode: invited member accepts invite -> FREE workspace opens immediately; optional card/ERIP payment upgrades that participant -> paid chat/Alesya and other paid features become available.
 3. Organizer mode: before payment all accepted members can use the FREE workspace; organizer pays once -> trip subscription -> all accepted members receive paid access without individual checkout.
 4. Failed/cancelled mock payment does not grant entitlement.
 5. Resolving the same already-paid mock payment again does not extend the subscription twice.
-6. Changing a paid/pending organizer-paid trip back to individual is rejected.
+6. Changing a paid organizer-paid trip, or one with a payment opened in the last 24 hours, back to individual is rejected.
 7. Tester account can grant/revoke itself or its own organizer-paid trip; it cannot grant arbitrary other trips.
 8. Client cannot influence stored amount: changing/adding an `amount` field does not affect the server-selected plan amount.
 

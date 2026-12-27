@@ -1,12 +1,14 @@
-/** Recipient-facing transactional copy. User-authored names and trip titles stay verbatim. */
+/** Recipient-facing transactional copy. User-authored names and trip titles are never translated. */
 export type PublicMessageLocale = "ru" | "be" | "en" | "zh";
 
-export function normalizePublicMessageLocale(value: unknown): PublicMessageLocale {
+/** Null when the request names none of the languages of the site. */
+export function statedMessageLocale(value: unknown): PublicMessageLocale | null {
   const first = typeof value === "string" ? value.split(",")[0]?.trim().toLowerCase() ?? "" : "";
-  if (/^be(?:-|$)/.test(first)) return "be";
-  if (/^zh(?:-|$)/.test(first)) return "zh";
-  if (/^en(?:-|$)/.test(first)) return "en";
-  return "ru";
+  return /^(ru|be|en|zh)(?:-|$)/.exec(first)?.[1] as PublicMessageLocale | undefined ?? null;
+}
+
+export function normalizePublicMessageLocale(value: unknown): PublicMessageLocale {
+  return statedMessageLocale(value) ?? "ru";
 }
 
 export function userMessageLocale(profile: unknown, requestLanguage?: unknown): PublicMessageLocale {
@@ -19,6 +21,20 @@ export function escapeMessageHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]!);
+}
+
+/**
+ * A name or a title typed by a person, inside a letter to somebody else: one short line. The only
+ * working link of such a letter is ours, so an address in the text loses the parts that mail
+ * programs turn into a link.
+ */
+export function letterText(value: string, maxLength = 80): string {
+  const line = Array.from(value
+    .replace(/[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ")
+    .replace(/[a-z][a-z0-9+.-]*:\/\/|\bwww\./giu, "")
+    .replace(/\.(?=\p{L}{2})/gu, ". ")
+    .trim());
+  return line.length > maxLength ? `${line.slice(0, maxLength - 1).join("").trimEnd()}…` : line.join("");
 }
 
 type MailCopy = { subject: string; title: string; intro: string; action: string; footer: string };
@@ -57,7 +73,8 @@ export function passwordResetEmailCopy(locale: PublicMessageLocale, url: string)
   return copies[locale];
 }
 
-export function friendRequestEmailCopy(locale: PublicMessageLocale, inviter: string, url: string) {
+export function friendRequestEmailCopy(locale: PublicMessageLocale, inviterName: string, url: string) {
+  const inviter = letterText(inviterName);
   const copies: Record<PublicMessageLocale, { subject: string; intro: string; action: string }> = {
     ru: { subject: `BELTRIP — заявка в друзья от ${inviter}`, intro: `${inviter} хочет добавить вас в друзья в BELTRIP.`, action: "Открыть заявку" },
     be: { subject: `BELTRIP — заяўка ў сябры ад ${inviter}`, intro: `${inviter} хоча дадаць вас у сябры ў BELTRIP.`, action: "Адкрыць заяўку" },
@@ -68,7 +85,9 @@ export function friendRequestEmailCopy(locale: PublicMessageLocale, inviter: str
   return { ...copy, text: `${copy.intro}\n\n${copy.action}: ${url}` };
 }
 
-export function tripInviteEmailCopy(locale: PublicMessageLocale, inviter: string, trip: string, url: string) {
+export function tripInviteEmailCopy(locale: PublicMessageLocale, inviterName: string, tripName: string, url: string) {
+  const inviter = letterText(inviterName);
+  const trip = letterText(tripName);
   const copies: Record<PublicMessageLocale, { subject: string; intro: string; action: string }> = {
     ru: { subject: `Приглашение в поездку «${trip}» на BELTRIP`, intro: `${inviter} приглашает вас в поездку «${trip}» на BELTRIP.`, action: "Посмотреть приглашение" },
     be: { subject: `Запрашэнне ў паездку «${trip}» у BELTRIP`, intro: `${inviter} запрашае вас у паездку «${trip}» у BELTRIP.`, action: "Прагледзець запрашэнне" },
@@ -77,6 +96,23 @@ export function tripInviteEmailCopy(locale: PublicMessageLocale, inviter: string
   };
   const copy = copies[locale];
   return { ...copy, text: `${copy.intro}\n\n${copy.action}: ${url}` };
+}
+
+/** Saved instead of a missing name, in the language of the person who saves the route. */
+export function unnamedStopCopy(
+  locale: PublicMessageLocale,
+  type: string | undefined,
+  day: number,
+  number: number,
+): string {
+  const copies: Record<PublicMessageLocale, { stay: string; meal: string; stop: string }> = {
+    ru: { stay: `Проживание, день ${day}`, meal: `Питание, день ${day}`, stop: `Точка маршрута ${number}` },
+    be: { stay: `Начлег, дзень ${day}`, meal: `Харчаванне, дзень ${day}`, stop: `Пункт маршруту ${number}` },
+    en: { stay: `Accommodation, day ${day}`, meal: `Meal stop, day ${day}`, stop: `Route stop ${number}` },
+    zh: { stay: `住宿，第 ${day} 天`, meal: `用餐，第 ${day} 天`, stop: `路线点 ${number}` },
+  };
+  const copy = copies[locale];
+  return type === "accommodation" ? copy.stay : type === "restaurant" ? copy.meal : copy.stop;
 }
 
 /** Minimal email HTML: escape external/user-authored strings, only link to a generated application URL. */
