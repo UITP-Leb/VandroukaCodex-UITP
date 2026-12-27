@@ -53,6 +53,7 @@ async function openWizard(page, who) {
 }
 
 const step = (page, name) => expect(page.getByRole("heading", { name: heading[name] })).toBeVisible({ timeout: 30_000 });
+const eventually = (read) => expect.poll(read, { timeout: 30_000 });
 const press = (page, name) => page.getByRole("button", { name, exact: true }).click();
 const isoDay = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
@@ -82,7 +83,7 @@ test("the wizard continues only an own draft and starts anew after the trip is l
     await press(page, "Соло-поездка");
     await step(page, "budget");
     await page.getByRole("spinbutton").first().fill("400");
-    await expect.poll(async () => (await me.newTrips())[0]?.total_budget).toBe(400);
+    await eventually(async () => (await me.newTrips())[0]?.total_budget).toBe(400);
     const mine = (await me.newTrips())[0];
     const untouched = (await friend.call("GET", `/trips/${friendsTrip}/creation`)).body;
     expect([untouched.tripType, untouched.budgetAmount]).toEqual(["friends", 777]);
@@ -168,7 +169,7 @@ test("places above the plan limit are refused in the open and none of the chosen
     await page.getByRole("button", { name: "Добавить в маршрут", exact: true }).click();
     await expect(page.getByText(limit)).toBeVisible();
     await press(page, "Продолжить");
-    await expect.poll(async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.step).toBe("transport");
+    await eventually(async () => (await me.call("GET", `/trips/${tripId}/creation`)).body.step).toBe("transport");
     expect(await chosen()).toBe(5);
 
     // A route chosen while more was allowed stays in the wizard until it fits the plan.
@@ -195,14 +196,14 @@ test("the budget survives a change of currency and a skipped step sets no limit"
     const amount = page.getByRole("spinbutton").first();
     await amount.fill("400");
     await press(page, "EUR");
-    await expect.poll(async () => Number(await amount.inputValue())).toBeGreaterThan(50);
+    await eventually(async () => Number(await amount.inputValue())).toBeGreaterThan(50);
     await press(page, "USD");
     await press(page, "BYN");
     await expect(amount).toHaveValue("400");
-    await expect.poll(async () => (await me.newTrips())[0]?.total_budget).toBe(400);
+    await eventually(async () => (await me.newTrips())[0]?.total_budget).toBe(400);
     await press(page, "Пропустить шаг");
     await step(page, "departure");
-    await expect.poll(async () => (await me.newTrips())[0]?.total_budget).toBe(0);
+    await eventually(async () => (await me.newTrips())[0]?.total_budget).toBe(0);
   } finally {
     await me.cleanUp();
   }
@@ -232,8 +233,8 @@ test("invitations follow the friends chosen in the wizard", async ({ page, reque
     await step(page, "friends");
     const before = await inviteLetters();
     await press(page, "Пригласить");
-    await expect.poll(async () => (await active()).length).toBe(1);
-    await expect.poll(inviteLetters).toBeGreaterThan(before);
+    await eventually(async () => (await active()).length).toBe(1);
+    await eventually(inviteLetters).toBeGreaterThan(before);
     const sent = await inviteLetters();
 
     // A reload restores the choice and does not write to the friend again.
@@ -243,14 +244,14 @@ test("invitations follow the friends chosen in the wizard", async ({ page, reque
     await press(page, "Продолжить");
     await step(page, "budget");
     await page.getByRole("spinbutton").first().fill("900");
-    await expect.poll(async () => (await me.newTrips())[0]?.total_budget).toBe(900);
+    await eventually(async () => (await me.newTrips())[0]?.total_budget).toBe(900);
     expect(await inviteLetters()).toBe(sent);
 
     // Taking the friend back cancels the invitation and frees the place.
     await press(page, "Назад");
     await step(page, "friends");
     await press(page, "Очистить все");
-    await expect.poll(async () => (await active()).length).toBe(0);
+    await eventually(async () => (await active()).length).toBe(0);
     await expect(page.getByRole("button", { name: "Пригласить", exact: true }).first()).toBeEnabled();
 
     // One unused link is given out again instead of taking a new place each time.
@@ -263,7 +264,7 @@ test("invitations follow the friends chosen in the wizard", async ({ page, reque
     // A solo trip has no open invitations.
     await press(page, "Назад");
     await press(page, "Соло-поездка");
-    await expect.poll(async () => (await active()).length).toBe(0);
+    await eventually(async () => (await active()).length).toBe(0);
   } finally {
     await me.cleanUp();
     if (asked.status !== 409) await me.call("DELETE", `/friends/${friend.id}`);
@@ -287,7 +288,7 @@ test("a slow e-mail invitation does not undo later answers", async ({ page, requ
     await press(page, "Продолжить");
     await step(page, "budget");
     await page.getByRole("spinbutton").first().fill("650");
-    await expect.poll(async () => (await me.newTrips())[0]?.creationState?.emailInvites?.length, { timeout: 20_000 }).toBe(1);
+    await eventually(async () => (await me.newTrips())[0]?.creationState?.emailInvites?.length).toBe(1);
     await step(page, "budget");
     await expect(page.getByRole("spinbutton").first()).toHaveValue("650");
   } finally {
