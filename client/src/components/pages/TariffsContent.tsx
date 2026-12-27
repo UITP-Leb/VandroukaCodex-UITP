@@ -7,7 +7,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   Check, Zap, Crown, Shield, ArrowRight,
-  Infinity, Users, MapPin, FileText, MessageSquare, Bell,
+  Infinity, Users, MapPin, FileText, MessageSquare,
   Headphones, Star,
 } from "lucide-react";
 import { TIER_FEATURES, SubscriptionTier } from "@/types/subscription";
@@ -81,7 +81,7 @@ const COMPARISON_FEATURES: FeatureRow[] = [
   {
     labelKey: "pricing.comparison.organizer",
     icon: <Users size={14} />,
-    free: false,
+    free: true,
     paid: true,
     escort: true,
   },
@@ -95,21 +95,14 @@ const COMPARISON_FEATURES: FeatureRow[] = [
   {
     labelKey: "pricing.comparison.invites",
     icon: <Users size={14} />,
-    free: false,
-    paid: true,
-    escort: true,
-  },
-  {
-    labelKey: "pricing.comparison.push",
-    icon: <Bell size={14} />,
-    free: false,
+    free: true,
     paid: true,
     escort: true,
   },
   {
     labelKey: "pricing.comparison.history",
     icon: <Star size={14} />,
-    free: false,
+    free: true,
     paid: true,
     escort: true,
   },

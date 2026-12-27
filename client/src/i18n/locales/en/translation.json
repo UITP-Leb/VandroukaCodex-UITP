@@ -238,15 +238,13 @@
         "Up to 5 route points",
         "Budget calculation",
         "PDF export",
-        "Basic map"
+        "Basic map",
+        "Participant invites",
+        "Trip history"
       ],
       "paid": [
         "Unlimited route points",
-        "Organizer dashboard",
         "Group chat with AI Guide",
-        "Push notifications",
-        "Participant invites",
-        "Trip history",
         "Everything in Free"
       ],
       "escort": [
@@ -714,7 +712,6 @@
       "organizer": "Organizer dashboard",
       "groupChat": "Group chat",
       "invites": "Participant invites",
-      "push": "Push notifications",
       "history": "Trip history",
       "support": "24/7 support"
     },
