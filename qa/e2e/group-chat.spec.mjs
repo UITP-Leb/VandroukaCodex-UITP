@@ -504,6 +504,28 @@ test("a trip without the paid plan opens on its route also when the first redire
   await expect(page).toHaveURL(new RegExp(`/ru/dashboard/trip/${talkTrip}$`));
 });
 
+test("a section chosen while a free trip opens is not replaced by its route on a slow connection", async ({ page }) => {
+  await page.route("**/billing/access/**", (route) =>
+    route.fulfill({ json: { tier: "FREE", billingMode: "individual", isOrganizer: true } }));
+  await enter(page, people.organizer, "/ru/dashboard/trips");
+  const card = page.getByText("QA chat: talk", { exact: true }).first();
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  // Prefetched pages stay fast, the pages themselves take longer than the pause before the repeat.
+  let slow = false;
+  await page.route(/_rsc=/, async (route) => {
+    if (slow && !route.request().headers()["next-router-prefetch"]) await new Promise((done) => setTimeout(done, 2_500));
+    await route.continue().catch(() => undefined);
+  });
+  await card.click();
+  await page.waitForURL(new RegExp(`/ru/dashboard/trip/${talkTrip}`));
+  slow = true;
+  await page.waitForTimeout(600);
+  await page.locator(`nav a[href$="/dashboard/trip/${talkTrip}/calendar"]`).first().click();
+  await expect(page).toHaveURL(new RegExp(`/ru/dashboard/trip/${talkTrip}/calendar$`), { timeout: 15_000 });
+  await page.waitForTimeout(4_000);
+  await expect(page).toHaveURL(new RegExp(`/ru/dashboard/trip/${talkTrip}/calendar$`));
+});
+
 test("a refusal from before the payment is not shown again while the access is checked", async ({ page }) => {
   let answer = "refused";
   await page.route("**/billing/access/**", (route) => {
