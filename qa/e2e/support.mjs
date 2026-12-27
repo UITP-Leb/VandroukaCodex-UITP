@@ -52,7 +52,7 @@ export async function openLoaded(page, path, content = CONTENT) {
 /** Blocks that scroll sideways on purpose, maps, and the menu of the admin panel, which waits beside the screen. */
 const SIDEWAYS = [
   ".beltrip-landing-places", '[class*="comparisonTableWrapper"]', '[class*="mobileTabs"]', '[class*="statsStrip"]',
-  '[class*="tableWrapper"]', '[class*="weekGrid"]', ".vandrouka-table-wrap", "aside.nav", ".leaflet-container", "svg",
+  '[class*="tableWrapper"]', '[class*="weekGrid"]', ".vandrouka-table-wrap", ".collection-list .table-wrap", "aside.nav", ".leaflet-container", "svg",
 ].join();
 
 /**

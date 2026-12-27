@@ -39,6 +39,8 @@ export type GuestPlannerPlace = {
   isFree: boolean;
   image: string | null;
   sourceUrl: string | null;
+  /** Author and license, when the license of the photo demands them. */
+  photoCredit?: { attribution: string; license: string; sourceUrl: string | null } | null;
 };
 
 export type GuestRoutePreview = {

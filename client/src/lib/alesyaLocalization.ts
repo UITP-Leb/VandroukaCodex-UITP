@@ -61,8 +61,11 @@ export function detectAlesyaLanguage(message: string, locale?: string): AlesyaLa
     if (englishSentence) return "en";
     const language = cyrillicLanguage(text);
     if (!normalizedLocale.startsWith("be")) return language ?? "ru";
-    // Letters alone may belong to a name («Мирский замок»): a Belarusian interface needs a Russian word.
-    return language === "ru" && cyrillicWords.some((word) => RUSSIAN_WORD_RE.test(word.toLowerCase())) ? "ru" : "be";
+    // Letters alone may belong to a name («Мирский замок»), and one Russian word slips into Belarusian speech:
+    // a Belarusian interface needs more Russian words than Belarusian ones. «О» is an exclamation there.
+    const russian = cyrillicWords.filter((word) => word.toLowerCase() !== "о" && RUSSIAN_WORD_RE.test(word.toLowerCase()));
+    const belarusian = cyrillicWords.filter((word) => BELARUSIAN_WORD_RE.test(word.toLowerCase()) || /^[^А-ЯЁЎІ]*[ўі]/u.test(word));
+    return language === "ru" && russian.length > belarusian.length ? "ru" : "be";
   }
 
   if ((message.match(LATIN_WORD_RE) ?? []).length >= 3 || ENGLISH_SIGNAL_RE.test(text)) return "en";

@@ -305,8 +305,15 @@ function prepareEditingRow(resource: string, row: Row): Row {
     for (const key of dateKeys) prepared[key] = toDateTimeInput(row[key]);
     return prepared;
   }
-  if (resource !== "users" || !looksLikeCorruptedText(row.name)) return { ...row };
-  return { ...row, name: "", _corruptedName: true };
+  if (resource === "trips") return {
+    ...row,
+    start_date: adminTripDate(row.start_date) ?? "",
+    end_date: adminTripDate(row.end_date) ?? "",
+    _opened: row,
+  };
+  if (resource !== "users") return { ...row };
+  if (!looksLikeCorruptedText(row.name)) return { ...row, _opened: row };
+  return { ...row, name: "", _corruptedName: true, _opened: row };
 }
 
 function render(value: unknown) {
@@ -533,6 +540,12 @@ function patchBody(resource: string, row: Row, isNew = false) {
   return {};
 }
 
+/** The owner can change the same trip or account while the form is open: the fields left alone are not sent. */
+function changesBody(resource: string, row: Row) {
+  const opened = patchBody(resource, row._opened as Row) as Row;
+  return Object.fromEntries(Object.entries(patchBody(resource, row)).filter(([key, value]) => value !== opened[key]));
+}
+
 function DetailsPanel({ title, data, onClose }: { title: string; data: unknown; onClose: () => void }) {
   const drawerRef = useRef<HTMLElement>(null);
   useAccessibleOverlay({ open: true, containerRef: drawerRef, onClose });
@@ -727,7 +740,9 @@ export default function ResourceBrowser() {
   // Counts the closed editors: the answer to a save must not reach a record that was opened after it.
   const closedEditors = useRef(0);
   useEffect(() => {
-    if (!editorOpen) closedEditors.current += 1;
+    if (editorOpen) return;
+    closedEditors.current += 1;
+    setCatalogPhotoFile(null);
   }, [editorOpen]);
 
   useEffect(() => {
@@ -825,7 +840,9 @@ export default function ResourceBrowser() {
       if (!response.ok) throw new Error(payload.error ?? "Не удалось сохранить");
       setNotice(payload.rag === "pending" ? `${success} Обновление RAG ожидает повторного запуска.` : success);
       setPendingRagId(payload.rag === "pending" ? String(payload.row?.id ?? "") : "");
-      setEditing(null); setReload((value) => value + 1);
+      // A form opened meanwhile stays; only a form of the changed record itself is out of date.
+      setEditing((current) => current?.id && current.id === payload.row?.id ? null : current);
+      setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Не удалось сохранить");
     } finally { setBusy(""); }
@@ -875,6 +892,13 @@ export default function ResourceBrowser() {
       return response.ok ? "" : `Фото не загрузилось: ${payload.error ?? uploadFailureText(response.status)}`;
     };
 
+    const body = editing._opened ? changesBody(resource, editing) : patchBody(resource, editing, isNewRecord);
+    if (editing._opened && Object.keys(body).length === 0) {
+      setNotice(success);
+      closeEditor();
+      return;
+    }
+
     const savedEditor = closedEditors.current;
     const sameEditor = () => closedEditors.current === savedEditor;
 
@@ -898,7 +922,7 @@ export default function ResourceBrowser() {
       const response = await fetch(path, {
         method: isNewRecord ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patchBody(resource, editing, isNewRecord)),
+        body: JSON.stringify(body),
       });
       const payload = await response.json();
       if (!response.ok) {
@@ -983,11 +1007,7 @@ export default function ResourceBrowser() {
 
   function actions(row: Row) {
     const id = String(row.id ?? "");
-    if (resource === "trips") return <div className="vandrouka-action-group"><button className="vandrouka-button is-secondary is-small" type="button" aria-disabled={busy === id} onClick={() => { if (busy !== id) void openTrip(id); }}>JSON</button><button className="vandrouka-button is-primary is-small" type="button" onClick={() => setEditing({
-      ...row,
-      start_date: adminTripDate(row.start_date) ?? "",
-      end_date: adminTripDate(row.end_date) ?? "",
-    })}>Изменить</button></div>;
+    if (resource === "trips") return <div className="vandrouka-action-group"><button className="vandrouka-button is-secondary is-small" type="button" aria-disabled={busy === id} onClick={() => { if (busy !== id) void openTrip(id); }}>JSON</button><button className="vandrouka-button is-primary is-small" type="button" onClick={() => setEditing(prepareEditingRow(resource, row))}>Изменить</button></div>;
     if (resource === "messages") return <button className={`vandrouka-button ${row.is_deleted ? "is-secondary" : "is-danger-ghost"} is-small`} type="button" disabled={Boolean(busy)} onClick={() => mutate(`/api/admin/moderation/messages/${encodeURIComponent(id)}`, { isDeleted: !row.is_deleted }, row.is_deleted ? "Сообщение восстановлено." : "Сообщение скрыто.")}>{row.is_deleted ? "Восстановить" : "Скрыть"}</button>;
     if (resource === "escort-requests") return <select className="vandrouka-inline-select" value={String(row.status)} disabled={Boolean(busy)} onChange={(event) => mutate(`/api/admin/operations/escort-requests/${encodeURIComponent(id)}`, { status: event.target.value }, "Статус заявки обновлён.")}><option value="new">Новая</option><option value="processing">В работе</option><option value="done">Выполнена</option><option value="closed">Закрыта</option></select>;
     if (resource === "partner-requests") return <div className="vandrouka-action-group"><button className="vandrouka-button is-secondary is-small" type="button" onClick={() => showRowDetails(row)}>JSON</button><select className="vandrouka-inline-select" value={String(row.status)} disabled={Boolean(busy)} onChange={(event) => mutate(`/api/admin/operations/partner-requests/${encodeURIComponent(id)}`, { status: event.target.value }, "Статус партнёрской заявки обновлён.")}><option value="new">Новая</option><option value="processing">В работе</option><option value="approved">Одобрена</option><option value="rejected">Отклонена</option><option value="closed">Закрыта</option></select></div>;

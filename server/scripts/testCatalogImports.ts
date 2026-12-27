@@ -340,6 +340,13 @@ async function sameNamesStayApart(): Promise<void> {
     ]);
   }
   assert.equal((await place("qa-manor-merged"))?.content_status, "archived");
+  // The page of the merged record itself does not publish it again.
+  await edit("qa-manor-merged", "source_url='https://ru.belarus.travel/landmarks/qa-manor-old'");
+  const old = await script("importBelarusTravelSnapshot.ts", await writeSnapshot([snapshotItem({ ...places[2]!, slug: "qa-manor-old" })]));
+  assert.match(old.output, /"preserved-moderated":1/, old.output);
+  const merged = await place("qa-manor-merged");
+  assert.deepEqual([merged?.content_status, merged?.is_active, merged?.source_reference], ["archived", false, "MERGED_INTO:qa-manor-near"]);
+  await edit("qa-manor-merged", "source_url=NULL");
 
   // The photo of a place that is not in the catalog does not go to its namesake.
   const photo = await sharp({ create: { width: 1300, height: 800, channels: 3, background: "#446688" } }).webp().toBuffer();

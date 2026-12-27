@@ -43,6 +43,12 @@ for(const width of widths){
    expect.soft(response?.status()??200,path+" HTTP").toBeLessThan(400);
    await checkOverflow(page,path,width);
   }
+  // The path of a record is long and stands beside the account button.
+  const {user}=await (await page.request.get("/api/admin-users/me",{headers:{Origin:new URL(page.url()).origin}})).json();
+  await openLoaded(page,`/admin/collections/admin-users/${user.id}`);
+  await expect(page.locator(".step-nav__last")).toBeVisible();
+  const account=await page.locator(".app-header__account").boundingBox();
+  expect(account.x+account.width,"the account button beside the path of a record").toBeLessThanOrEqual(width);
  });
 }
 for(const width of [320,390,820,1024]){

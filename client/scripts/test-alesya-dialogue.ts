@@ -63,6 +63,13 @@ for (const [message, locale, expected] of [
   ["Что посмотреть рядом с Мірскім замкам?", "be", "ru"],
   ["Покажи замки рядом", "be", "ru"],
   ["Спасибо!", "be", "ru"],
+  ["О, дзякуй!", "be", "be"],
+  ["О, класна!", "be", "be"],
+  ["И што далей?", "be", "be"],
+  ["А колькі часу от Мінска да Міра?", "be", "be"],
+  ["О якіх замках ты ведаеш?", "be", "be"],
+  ["Привет! Где поесть рядом?", "be", "ru"],
+  ["хотим на озера", "be", "ru"],
   ["OK", "zh", "zh"],
 ] as const) {
   assert.equal(detectAlesyaLanguage(message, locale), expected, `${message} (${locale})`);
