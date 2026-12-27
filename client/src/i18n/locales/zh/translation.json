@@ -3887,6 +3887,13 @@
     "name-asc": "名称 A-Z",
     "votes-desc": "投票 ↓"
   },
+  "dragAndDrop": {
+    "instructions": "按空格键拿起项目，用方向键移动，再次按空格键放下，按 Escape 键取消。",
+    "started": "{{name}}：已拿起",
+    "over": "{{name}}：新位置 — {{target}}",
+    "dropped": "{{name}}：已放下",
+    "cancelled": "{{name}}：已取消移动"
+  },
   "theme": {
     "label": "主题",
     "light": "浅色",
@@ -4486,6 +4493,8 @@
     "chooseMonth": "选择月份",
     "previousDate": "上一天",
     "nextDate": "下一天",
+    "previousPlace": "上一个地点",
+    "nextPlace": "下一个地点",
     "general": "通用"
   }
 }

@@ -13,6 +13,7 @@ import { formatLocaleDate } from "@/i18n/formatDate";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { useLandingCalendar } from "../lib/useLandingCalendar";
 import { useLandingDateSwipe } from "../lib/useLandingDateSwipe";
+import { onDateWheelKeyDown } from "../lib/dateWheelKeys";
 
 const ITEM_HEIGHT = 100;
 const WHEEL_STEP_DELAY_MS = 300;
@@ -183,7 +184,8 @@ function EventsSection() {
                         role="button"
                         tabIndex={isActive ? 0 : -1}
                         aria-label={formatLocaleDate(day.value, localeTag, { day: "numeric", month: "long" })}
-                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setScrollIndex(day.index); } }}
+                        onKeyDown={(e) => onDateWheelKeyDown(e, day.index, setScrollIndex)}
+                        aria-pressed={isActive}
                         onClick={() => setScrollIndex(day.index)}
                         aria-current={day.index === todayIndex ? "date" : undefined}
                         title={day.index === todayIndex ? t("events.today") : undefined}

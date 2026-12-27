@@ -831,6 +831,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
               className={cn(styles.card, isInGroupRoute && styles.cardAdded)}
               onClick={() => setDetailPlace(place)}
               onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   setDetailPlace(place);

@@ -3887,6 +3887,13 @@
     "name-asc": "Name A-Z",
     "votes-desc": "Votes ↓"
   },
+  "dragAndDrop": {
+    "instructions": "Press Space to pick up the item, move it with the arrow keys, press Space again to drop it or Escape to cancel.",
+    "started": "{{name}}: picked up",
+    "over": "{{name}}: new place — {{target}}",
+    "dropped": "{{name}}: dropped",
+    "cancelled": "{{name}}: move cancelled"
+  },
   "theme": {
     "label": "Theme",
     "light": "Light",
@@ -4486,6 +4493,8 @@
     "chooseMonth": "Choose month",
     "previousDate": "Previous day",
     "nextDate": "Next day",
+    "previousPlace": "Previous place",
+    "nextPlace": "Next place",
     "general": "General"
   }
 }

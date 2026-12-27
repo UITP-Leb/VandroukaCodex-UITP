@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  KeyboardSensor,
   PointerSensor,
   TouchSensor,
   pointerWithin,
@@ -12,6 +13,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { saveTripCalendarEvents, syncTripRouteFromCalendar } from "@/hooks/useTripWorkspaceSections";
@@ -67,6 +69,7 @@ export function useCalendarDrag({
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const handleDragStart = ({ active }: DragStartEvent) => {
     const activeEventId = String(active.id);

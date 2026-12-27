@@ -182,7 +182,7 @@ function SavedPostsView() {
                   tabIndex={0}
                   aria-label={post.title}
                   onClick={() => setOpenPost(post)}
-                  onKeyDown={(e) => e.key === "Enter" && setOpenPost(post)}
+                  onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && setOpenPost(post)}
                 >
                   <div className={styles.cardImage}>
                     <img

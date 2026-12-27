@@ -109,7 +109,7 @@ function Section2() {
       <div className="flex items-center justify-center gap-6 mt-10 md:mt-16 px-6 z-10">
         <button
           onClick={prev}
-          aria-label={t("publicUi.previousDate")}
+          aria-label={t("publicUi.previousPlace")}
           disabled={currentIndex === 0}
           className="w-16 h-16 rounded-full border border-black/10 flex items-center justify-center text-black hover:bg-black hover:text-white transition-all duration-300 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-black shrink-0 cursor-pointer"
         >
@@ -117,7 +117,7 @@ function Section2() {
         </button>
         <button
           onClick={next}
-          aria-label={t("publicUi.nextDate")}
+          aria-label={t("publicUi.nextPlace")}
           disabled={currentIndex >= maxIndex}
           className="w-16 h-16 rounded-full border border-black/10 flex items-center justify-center text-black hover:bg-black hover:text-white transition-all duration-300 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-black shrink-0 cursor-pointer"
         >

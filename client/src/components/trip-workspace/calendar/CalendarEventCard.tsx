@@ -17,8 +17,10 @@ export function eventTypeClassName(type: CalendarEvent["type"]): string {
   return styles.eventActivity;
 }
 
-export function EventCardContent({ event }: { event: CalendarEvent }) {
+/** With `onOpen` the title is a button, so that the keyboard reaches what a click on the card does. */
+export function EventCardContent({ event, onOpen }: { event: CalendarEvent; onOpen?: () => void }) {
   const { t } = useTranslation();
+  const title = t(event.titleKey, event.titleFallback);
   const isRestaurant =
     event.tagKey.includes("restaurant") ||
     event.tagKey.includes("lunch") ||
@@ -33,7 +35,7 @@ export function EventCardContent({ event }: { event: CalendarEvent }) {
         <div className={styles.eventImageWrap}>
           <SafeImage
             src={resolveCalendarImageSrc(event.image)}
-            alt={t(event.titleKey, event.titleFallback)}
+            alt={title}
             fill
             className={styles.eventImage}
           />
@@ -45,7 +47,22 @@ export function EventCardContent({ event }: { event: CalendarEvent }) {
           <span className={styles.eventTag}>{t(event.tagKey, event.tagFallback)}</span>
           {TypeIcon && <TypeIcon size={14} aria-hidden className={styles.eventTypeIcon} />}
         </div>
-        <h3 className={styles.eventTitle}>{t(event.titleKey, event.titleFallback)}</h3>
+        <h3 className={styles.eventTitle}>
+          {onOpen ? (
+            <button
+              type="button"
+              className={styles.eventTitleButton}
+              onClick={(clickEvent) => {
+                clickEvent.stopPropagation();
+                onOpen();
+              }}
+            >
+              {title}
+            </button>
+          ) : (
+            title
+          )}
+        </h3>
         {event.lines.map((line) => (
           <p key={line.key} className={styles.eventLine}>
             {t(line.key, line.fallback)}
@@ -139,7 +156,7 @@ export function SortableEventCard({
             <GripVertical size={17} aria-hidden />
           </button>
         )}
-        <EventCardContent event={event} />
+        <EventCardContent event={event} onOpen={handleClick} />
       </article>
     </div>
   );
