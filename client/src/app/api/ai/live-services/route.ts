@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireSession } from "@/lib/alesyaTripAccess";
 
 function backendOrigin(): string {
   return (process.env.BACKEND_URL ?? "http://localhost:4000").replace(/\/$/, "");
 }
 
 export async function POST(req: NextRequest) {
+  const unauthorized = await requireSession(req);
+  if (unauthorized) return unauthorized;
+
   const token = process.env.SERVICE_TOKEN;
   if (!token) {
     return NextResponse.json({ items: [], error: "SERVICE_TOKEN missing" }, { status: 200 });

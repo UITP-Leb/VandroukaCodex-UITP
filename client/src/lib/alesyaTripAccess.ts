@@ -11,6 +11,25 @@ export function browserAccessToken(req: NextRequest): string | undefined {
     ?? req.cookies.get(ACCESS_COOKIE)?.value;
 }
 
+/** Every AI route that spends provider quota belongs to signed-in people. */
+export async function requireSession(req: NextRequest): Promise<Response | null> {
+  const accessToken = browserAccessToken(req);
+  if (!accessToken) return Response.json({ code: "AUTH_REQUIRED" }, { status: 401 });
+  try {
+    const check = await fetch(`${backendOrigin()}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (check.ok) return null;
+    if (check.status === 401 || check.status === 403 || check.status === 404)
+      return Response.json({ code: "AUTH_REQUIRED" }, { status: 401 });
+  } catch {
+    // Answered below: without the account service nobody is known.
+  }
+  return Response.json({ code: "SESSION_CHECK_UNAVAILABLE" }, { status: 503 });
+}
+
 export async function requireTripReadAccess(req: NextRequest, tripId: string): Promise<Response | null> {
   const accessToken = browserAccessToken(req);
   if (!accessToken) return Response.json({ code: "AUTH_REQUIRED" }, { status: 401 });
