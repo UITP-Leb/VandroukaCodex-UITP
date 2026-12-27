@@ -84,7 +84,7 @@ export async function loadReadonlyTripShare(rawToken: string) {
     end_date: string | null;
     updated_at: string;
   }>(
-    `SELECT id, name, description, start_date, end_date, updated_at
+    `SELECT id, name, description, start_date::text AS start_date, end_date::text AS end_date, updated_at
      FROM trips WHERE id = $1`,
     [link.trip_id]
   );

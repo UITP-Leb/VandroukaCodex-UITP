@@ -26,6 +26,10 @@ const { resolveGuestDeparture } = await import("../src/guestPlanner/service.js")
 const { geocodeRouter } = await import("../src/routes/geocode.js");
 const { resolveParticipantTravelPlace } = await import("../src/trips/participantTransport.js");
 
+// The first request of a process is slow and would shorten the distance to the second one.
+await (await fetch(process.env.NOMINATIM_BASE)).text();
+asked.length = 0;
+
 // The guest planner asks through the same queue, and equal questions are asked once.
 const departure = async (label: string) =>
   (await resolveGuestDeparture({ departure: { label } } as Parameters<typeof resolveGuestDeparture>[0])).departure;

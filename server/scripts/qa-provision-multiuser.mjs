@@ -155,8 +155,8 @@ try {
       // Chat, polls and tasks of the load scenario belong to the paid plan.
       await client.query(
         `INSERT INTO billing_subscriptions (id, subject_kind, user_id, tier, status, current_period_start, current_period_end)
-         VALUES ('qa-load-' || $1::text, 'user', $1, 'PAID', 'active', now(), now() + interval '30 days')`,
-        [userId]
+         VALUES ($1, 'user', $2, 'PAID', 'active', now(), now() + interval '30 days')`,
+        [`qa-load-${userId}`, userId]
       );
 
       groupMembers.push({ userId, email, name, memberIndex, ordinal });

@@ -17,6 +17,7 @@ import {
   type ActivitySelectionSource,
 } from "../activitySelections.js";
 import { sendCachedJson } from "../../lib/httpCache.js";
+import { clientErrorStatus } from "../../lib/httpErrors.js";
 import { cached, cacheTtlMs } from "../../lib/asyncTtlCache.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import {
@@ -806,7 +807,9 @@ function sendSelectionError(res: Response, error: unknown) {
   if (error instanceof ActivitySelectionError) {
     return res.status(error.status).json({ error: error.message, code: error.code, current: error.current });
   }
-  throw error;
+  if (clientErrorStatus(error)) throw error;
+  console.error("[locations] selection mutation failed:", error);
+  return res.status(500).json({ error: "Failed to save location selections", code: "ACTIVITY_SAVE_FAILED" });
 }
 
 async function routeSelectionLimitForUser(userId: string, tripId: string): Promise<number | null> {

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api } from "@/lib/apiClient";
+import { ApiError, api } from "@/lib/apiClient";
 import { accountEpoch, onAccountChange } from "./accountState";
 
 export interface FriendModel {
@@ -36,17 +36,10 @@ export interface FriendRequest {
   expiresAt: string;
 }
 
-interface InvitePayload {
-  token: string;
-  inviterName: string;
-  inviterEmail: string;
-  inviterAvatar?: string | null;
-  createdAt: string;
-}
-
-export type AcceptInviteResult =
-  | { ok: true; code: "remote" | "already" | "added"; friend: FriendModel; message?: string }
-  | { ok: false; code: "invalid" | "expired"; message?: string };
+/** `invalid` is the answer of the server about the link; `unavailable` means there was no answer. */
+export type FriendLinkProblem = "invalid" | "unavailable";
+export type PreviewInviteResult = { ok: true; request: FriendRequest } | { ok: false; code: FriendLinkProblem };
+export type AcceptInviteResult = { ok: true; friend: FriendModel } | { ok: false; code: FriendLinkProblem };
 
 interface FriendsStoreState {
   friends: FriendModel[];
@@ -57,25 +50,14 @@ interface FriendsStoreState {
   sendFriendRequest: (email: string) => Promise<void>;
   acceptFriendRequest: (token: string) => Promise<FriendModel | null>;
   declineFriendRequest: (token: string) => Promise<void>;
-  createInviteLink: (origin: string, inviter: { name: string; email: string; avatar?: string }) => Promise<FriendInvite>;
-  previewInvite: (encodedInvite: string) => Promise<FriendRequest | null>;
-  acceptInvite: (encodedInvite: string) => Promise<AcceptInviteResult>;
-  declineInvite: (encodedInvite: string) => Promise<void>;
+  createInviteLink: () => Promise<FriendInvite>;
+  previewInvite: (token: string) => Promise<PreviewInviteResult>;
+  acceptInvite: (token: string) => Promise<AcceptInviteResult>;
+  declineInvite: (token: string) => Promise<void>;
 }
 
-function makeId(prefix: string) {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return `${prefix}-${crypto.randomUUID()}`;
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function encodeInvite(payload: InvitePayload) {
-  return btoa(encodeURIComponent(JSON.stringify(payload))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function decodeInvite(value: string): InvitePayload {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
-  return JSON.parse(decodeURIComponent(atob(padded))) as InvitePayload;
+function linkProblem(error: unknown): FriendLinkProblem {
+  return error instanceof ApiError && [400, 404, 409].includes(error.status) ? "invalid" : "unavailable";
 }
 
 function addLocalFriend(friends: FriendModel[], friend: FriendModel): FriendModel[] {
@@ -85,7 +67,7 @@ function addLocalFriend(friends: FriendModel[], friend: FriendModel): FriendMode
 
 export const useFriendsStore = create<FriendsStoreState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       friends: [],
       outgoingInvites: [],
       incomingRequests: [],
@@ -135,92 +117,35 @@ export const useFriendsStore = create<FriendsStoreState>()(
         await api.post(`/friends/requests/${encodeURIComponent(token)}/decline`, {});
         set((state) => ({ incomingRequests: state.incomingRequests.filter((request) => request.token !== token) }));
       },
-      createInviteLink: async (origin, inviter) => {
-        try {
-          const remote = await api.post<FriendInvite>("/friends/invites", {});
-          set((state) => ({ outgoingInvites: [remote, ...state.outgoingInvites].slice(0, 10) }));
-          return remote;
-        } catch {
-          // Offline-only fallback. The server path always uses the authenticated
-          // profile and cannot be spoofed by client-provided names/avatars.
-        }
-        const payload: InvitePayload = {
-          token: makeId("friend-invite"),
-          inviterName: inviter.name.trim() || "BELTRIP traveler",
-          inviterEmail: inviter.email.trim() || "traveler@vandrouka.local",
-          inviterAvatar: inviter.avatar,
-          createdAt: new Date().toISOString(),
-        };
-        const encoded = encodeInvite(payload);
-        const url = `${origin.replace(/\/$/, "")}/dashboard/friends?invite=${encoded}`;
-        const invite: FriendInvite = { ...payload, url };
+      createInviteLink: async () => {
+        const invite = await api.post<FriendInvite>("/friends/invites", {});
         set((state) => ({ outgoingInvites: [invite, ...state.outgoingInvites].slice(0, 10) }));
         return invite;
       },
-      previewInvite: async (encodedInvite) => {
+      previewInvite: async (token) => {
         try {
-          return await api.get<FriendRequest>(`/friends/invites/${encodeURIComponent(encodedInvite)}`);
-        } catch {
-          try {
-            const payload = decodeInvite(encodedInvite);
-            if (!payload.token || !payload.inviterName) return null;
-            return {
-              token: encodedInvite,
-              inviterId: `legacy-${payload.token}`,
-              inviterName: payload.inviterName,
-              inviterEmail: payload.inviterEmail,
-              inviterAvatar: payload.inviterAvatar,
-              inviteeEmail: "",
-              createdAt: payload.createdAt,
-              expiresAt: new Date(Date.parse(payload.createdAt) + 30 * 24 * 60 * 60 * 1000).toISOString(),
-            };
-          } catch {
-            return null;
-          }
+          return { ok: true, request: await api.get<FriendRequest>(`/friends/invites/${encodeURIComponent(token)}`) };
+        } catch (error) {
+          return { ok: false, code: linkProblem(error) };
         }
       },
-      acceptInvite: async (encodedInvite) => {
+      acceptInvite: async (token) => {
         try {
-          const remote = await api.post<{ message: string; friend: FriendModel }>(
-            `/friends/invites/${encodeURIComponent(encodedInvite)}/accept`,
+          const { friend } = await api.post<{ friend: FriendModel }>(
+            `/friends/invites/${encodeURIComponent(token)}/accept`,
             {},
           );
-          set((state) => ({ friends: addLocalFriend(state.friends, remote.friend) }));
-          return { ok: true, code: "remote", friend: remote.friend, message: remote.message };
-        } catch {
-          // Fall through to the legacy local invite parser only for old offline links.
-        }
-        try {
-          const payload = decodeInvite(encodedInvite);
-          if (!payload.token || !payload.inviterName) return { ok: false, code: "invalid" };
-
-          const existing = get().friends.find(
-            (friend) => friend.inviteToken === payload.token || (payload.inviterEmail && friend.email === payload.inviterEmail),
-          );
-          if (existing) return { ok: true, code: "already", friend: existing };
-
-          const friend: FriendModel = {
-            id: `invite-${payload.token}`,
-            name: payload.inviterName,
-            email: payload.inviterEmail,
-            note: "Travel buddy",
-            shared: 0,
-            avatar: payload.inviterAvatar,
-            online: true,
-            inviteToken: payload.token,
-          };
           set((state) => ({ friends: addLocalFriend(state.friends, friend) }));
-          return { ok: true, code: "added", friend };
-        } catch {
-          return { ok: false, code: "expired" };
+          return { ok: true, friend };
+        } catch (error) {
+          return { ok: false, code: linkProblem(error) };
         }
       },
-      declineInvite: async (encodedInvite) => {
+      declineInvite: async (token) => {
         try {
-          await api.post(`/friends/invites/${encodeURIComponent(encodedInvite)}/decline`, {});
+          await api.post(`/friends/invites/${encodeURIComponent(token)}/decline`, {});
         } catch {
-          // Legacy/offline invite links have no server record to decline. Closing
-          // the link is sufficient and does not create a local friendship.
+          // Closing the link is enough: without an acceptance there is no friendship.
         }
       },
     }),

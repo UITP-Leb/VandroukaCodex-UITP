@@ -16,6 +16,18 @@ const MESSAGES: Readonly<Record<string, Record<PublicMessageLocale, string>>> = 
     "en": "Invalid query",
     "zh": "查询参数无效"
   },
+  "The data has changed in the meantime": {
+    "ru": "Данные тем временем изменились. Обновите страницу и повторите",
+    "be": "Даныя тым часам змяніліся. Абнавіце старонку і паўтарыце",
+    "en": "The data has changed in the meantime. Refresh the page and try again",
+    "zh": "数据已发生变化，请刷新页面后重试"
+  },
+  "Internal server error": {
+    "ru": "Ошибка сервера. Попробуйте позже",
+    "be": "Памылка сервера. Паспрабуйце пазней",
+    "en": "Server error. Please try again later",
+    "zh": "服务器错误，请稍后重试"
+  },
   "Trip not found": {
     "ru": "Поездка не найдена",
     "be": "Паездка не знойдзена",

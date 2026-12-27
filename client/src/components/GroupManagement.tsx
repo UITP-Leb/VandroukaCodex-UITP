@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Button, Avatar } from "./ui";
 import { cn } from "../lib/utils";
-import { ApiError } from "../lib/apiClient";
+import { inviteErrorText, isInviteEmail } from "../lib/inviteEmails";
 import { showToast } from "../lib/toast";
 import { useTripsStore, type TripMember, type PendingInvite, type MemberPreferences } from "../store/tripsStore";
 import { useShallow } from "zustand/react/shallow";
@@ -223,7 +223,11 @@ export function GroupManagement({
 
   const handleAddEmail = () => {
     const email = currentEmail.trim().toLowerCase();
-    if (!email || !email.includes("@")) return;
+    if (!email) return;
+    if (!isInviteEmail(email)) {
+      showToast.error(t("tripWorkspace.group.invalidEmail"));
+      return;
+    }
     if (inviteEmails.includes(email)) return;
     if (allMembers.some((m) => m.email.toLowerCase() === email)) {
       showToast.error(t("groupsExtra.alreadyMember"));
@@ -258,7 +262,7 @@ export function GroupManagement({
         // The others are invited: a repeat must not send them a second letter with a new link.
         setInviteEmails(error.failures.map((failure) => failure.email));
       }
-      showToast.error(error instanceof ApiError && error.status === 429 ? error.message : t("groupsExtra.inviteError"));
+      showToast.error(inviteErrorText(error, t));
     }
   };
 
@@ -704,7 +708,9 @@ export function GroupManagement({
             ? t("groupsExtra.acceptedTitle")
             : status === "declined"
             ? t("groupsExtra.declinedTitle")
-            : status;
+            : status === "revoked"
+            ? t("groupsExtra.revokedTitle")
+            : t("groupsExtra.expiredTitle");
         return (
           <div key={status} className={styles.pendingSection}>
             <div className={styles.sectionHeader}>
@@ -724,12 +730,14 @@ export function GroupManagement({
                   </div>
                   <div className={styles.pendingInfo}>
                     <h4>{invite.email ?? t("tripWorkspace.group.inviteLink")}</h4>
-                    <p>{t("groupsExtra.inviteSent")} {invite.createdAt}</p>
+                    <p>{t("groupsExtra.inviteSent")} {formatDate(toDateInputValue(new Date(invite.createdAt)))}</p>
                   </div>
                   <div className={styles.pendingStatus}>
                     {status === "pending" && <><Clock size={16} /><span>{t("groupsExtra.pending")}</span></>}
                     {status === "accepted" && <><Check size={16} /><span>{t("groupsExtra.accepted")}</span></>}
                     {status === "declined" && <><X size={16} /><span>{t("groupsExtra.declined")}</span></>}
+                    {status === "revoked" && <><X size={16} /><span>{t("groupsExtra.revoked")}</span></>}
+                    {status === "expired" && <><Clock size={16} /><span>{t("groupsExtra.expired")}</span></>}
                   </div>
                   {isOrganizer && status === "pending" && (
                     <button

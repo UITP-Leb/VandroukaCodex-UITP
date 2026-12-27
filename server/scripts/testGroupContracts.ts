@@ -10,7 +10,9 @@ const {
   hashInviteToken,
   normalizeInviteEmail,
 } = await import("../src/trips/groupService.js");
-const { hasTripCapability, roleCapabilities } = await import("../src/trips/access.js");
+const { hasTripCapability, roleCapabilities, tripPermissions } = await import("../src/trips/access.js");
+const { defaultTripCreationState } = await import("../src/trips/creationState.js");
+const { tripToApi } = await import("../src/trips/mapper.js");
 
 const tokenA = generateInviteToken();
 const tokenB = generateInviteToken();
@@ -67,5 +69,20 @@ assert.equal(hasTripCapability({ trip, role: "curator" }, "chat:write"), true);
 assert.equal(hasTripCapability({ trip: { ...trip, group_status: "closed" }, role: "curator" }, "chat:write"), false);
 assert.equal(hasTripCapability({ trip: { ...trip, group_status: "closed" }, role: "curator" }, "chat:read"), true);
 assert.equal(hasTripCapability({ trip: { ...trip, group_status: "archived" }, role: "member" }, "group:leave"), true);
+
+// The people invited in the wizard are visible to the organizer only; the others get their number.
+const wizardAnswers = defaultTripCreationState({
+  customTripGoal: "QA",
+  selectedFriends: [{ id: "friend", name: "QA friend", email: "qa-friend@example.test" }],
+  emailInvites: [{ id: "one", email: "qa-one@example.test" }, { id: "two", email: "qa-two@example.test" }],
+});
+const answersFor = (role: "organizer" | "member" | "curator") => {
+  const row = { ...trip, creation_state_json: wizardAnswers };
+  return tripToApi(row, tripPermissions(row, role === "organizer" ? "owner" : "somebody", role)).creationState;
+};
+assert.deepEqual(answersFor("organizer"), wizardAnswers);
+for (const role of ["member", "curator"] as const) {
+  assert.deepEqual(answersFor(role), { ...wizardAnswers, selectedFriends: [{}], emailInvites: [{}, {}] });
+}
 
 console.log("group contracts: all assertions passed");

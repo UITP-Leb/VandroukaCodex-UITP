@@ -157,6 +157,27 @@ try {
     assert.equal((await call(owner, "DELETE", `/bookings/${kept}`)).status, 204);
   });
 
+  await check("a failure of the server keeps the message of the section in the language of the page", async () => {
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT id FROM trips WHERE id = $1 FOR UPDATE", [tripId]);
+      const saving = call(owner, "POST", "/budget/expenses", { title: "Lunch", amount: 5, currency: "BYN", category_id: "food" });
+      let waiting: { pid: number }[] = [];
+      for (let attempt = 0; attempt < 100 && waiting.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        waiting = await query<{ pid: number }>("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+      }
+      assert.equal(waiting.length, 1);
+      await query("SELECT pg_terminate_backend($1)", [waiting[0]!.pid]);
+      const failed = await saving;
+      assert.deepEqual([failed.status, failed.body], [500, { error: "Не удалось обновить бюджет", code: "BUDGET_UPDATE_FAILED" }]);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+  });
+
   await check("a booking is mirrored through its whole life", async () => {
     const created = await call(owner, "POST", "/bookings", booking("Hotel", 100, "pending"));
     assert.equal(created.status, 201, JSON.stringify(created.body));

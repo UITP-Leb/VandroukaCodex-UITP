@@ -36,6 +36,7 @@ import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
 import { budgetCurrencySchema, changeBudgetCurrencyInTx, exceedsBudgetCap } from "../budgetCurrency.js";
 import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
 import {
+  creationStateForRole,
   defaultTripCreationState,
   ensureTripCreationState,
 } from "../creationState.js";
@@ -277,7 +278,7 @@ tripsRouter.get("/:tripId", async (req: AuthedRequest, res) => {
   const creationState = await ensureTripCreationState(trip.id);
   res.json({
     ...tripToApi(trip, tripPermissions(trip, req.user!.sub, role)),
-    creationState,
+    creationState: creationStateForRole(creationState, role),
     members: membersForRole(await tripMembers(trip.id), role),
     pending_invites: role === "organizer" ? await tripInvites(trip.id) : [],
   });
