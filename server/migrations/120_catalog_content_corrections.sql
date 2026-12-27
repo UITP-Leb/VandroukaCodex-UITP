@@ -40,6 +40,11 @@ BEGIN
     [' Listed as a regional natural attraction; suggested season: May–September.', ' Suggested season: May–September.'],
     [' У каталогу адзначана як рэгіянальны прыродны аб''ект; рэкамендаваны сезон — май–верасень.', ' Рэкамендаваны сезон — май–верасень.'],
     ['，被列为区域自然景点；建议5月至9月前往。', '，建议5月至9月前往。'],
+    [' Найлепшы сезон паводле каталога — красавік–кастрычнік.', ' Найлепшы сезон — красавік–кастрычнік.'],
+    ['，目录建议4月至10月游览。', '，建议4月至10月游览。'],
+    [' У зыходным каталогу рэкамендаваны сезон наведвання — май–кастрычнік.', ' Рэкамендаваны сезон наведвання — май–кастрычнік.'],
+    ['原始目录建议5月至10月前往。', '建议5月至10月前往。'],
+    [' У каталогу рэкамендаваны месяцы наведвання — май–верасень.', ' Рэкамендаваныя месяцы наведвання — май–верасень.'],
     [' Координата ведёт к основной мемориальной зоне.', ''],
     [' The coordinates point to the main memorial area.', ''],
     [' The map point indicates the principal memorial area.', ''],
@@ -261,6 +266,20 @@ SET name = 'Агроэкоусадьба, ' || btrim(city),
 WHERE btrim(COALESCE(NULLIF(name_ru, ''), name)) = 'Агроэкоусадьба'
   AND btrim(COALESCE(city, '')) <> '';
 
+-- The other languages get the settlements whose names the interface dictionary knows.
+UPDATE location_catalog lc
+SET name_be = CASE WHEN lc.name_be = 'Аграэкасядзіба' THEN lc.name_be || ', ' || town.be ELSE lc.name_be END,
+    name_en = CASE WHEN lc.name_en IN ('Agritourism estate', 'Rural Guest Estate') THEN lc.name_en || ', ' || town.en ELSE lc.name_en END,
+    name_zh = CASE WHEN lc.name_zh IN ('乡村生态民宿', '生态乡村民宿') THEN lc.name_zh || '（' || town.zh || '）' ELSE lc.name_zh END
+FROM (VALUES
+  ('Нарочь', 'Нарач', 'Narach', '纳罗奇'),
+  ('Заславль', 'Заслаўе', 'Zaslavl', '扎斯拉夫尔'),
+  ('Ждановичи', 'Ждановічы', 'Zhdanovichi', '日达诺维奇'),
+  ('Сеница', 'Сеніца', 'Senitsa', '谢尼察'),
+  ('Лошаны', 'Лашаны', 'Loshany', '洛沙内')
+) AS town(ru, be, en, zh)
+WHERE lc.name_ru = 'Агроэкоусадьба, ' || town.ru;
+
 -- Places of the first route planner. Their region did not match their settlement
 -- or point, and the region is also part of every description.
 UPDATE legacy_attractions place
@@ -339,7 +358,8 @@ FROM (VALUES
   ('Минская область', 'Гомельская область', ARRAY[
     'turau-castle-turov-minskaya-oblast',
     'svyata-pakrouskaya-tsarkva-petrikov-minskaya-oblast',
-    'metallurg-ne-ukazano-minskaya-oblast'
+    'metallurg-ne-ukazano-minskaya-oblast',
+    'european-route-e95-ne-ukazano-minskaya-oblast'
   ]),
   ('Минская область', 'Гродненская область', ARRAY[
     'town-hall-novogrudok-minskaya-oblast',
@@ -369,6 +389,12 @@ JOIN (VALUES
 ) AS label(region, be, en, zh) ON label.region = fix.region
 WHERE place.id = ANY(fix.ids)
   AND place.region = fix.old_region;
+
+-- One Belarusian text named another region than the row and the other languages.
+UPDATE legacy_attractions
+SET descriptions = jsonb_set(descriptions, '{be}', to_jsonb(replace(descriptions->>'be', 'Гродзенская вобласць', 'Брэсцкая вобласць')))
+WHERE id = 'tsarkva-uspennya-prasvyatoy-bagarodzitsy-kotra-brestskaya-oblast'
+  AND strpos(descriptions->>'be', 'Гродзенская вобласць') > 0;
 
 -- A record code, a historical county and a city abroad stood in place of the district.
 UPDATE legacy_attractions place

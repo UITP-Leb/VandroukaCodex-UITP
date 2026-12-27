@@ -644,7 +644,8 @@ function PersonalSessionPageView({
   useEffect(() => {
     if (view !== "news") return;
     let current = true;
-    api.get<NewsRow[]>("/news", { skipAuth: true })
+    // The page waits for this answer, so a silent server must not keep it empty for long.
+    api.get<NewsRow[]>("/news", { skipAuth: true, retry: false, timeoutMs: 6000 })
       .then((rows) => { if (current) setNewsRows(rows); })
       .catch(() => { if (current) setNewsRows((known) => Array.isArray(known) ? known : "unavailable"); });
     return () => { current = false; };

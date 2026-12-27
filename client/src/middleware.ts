@@ -33,7 +33,7 @@ function checkAiRateLimit(ip: string): boolean {
   return true;
 }
 
-function clientIp(request: NextRequest): string {
+function clientIp(request: { headers: Headers }): string {
   return (
     request.headers.get("x-real-ip")
     ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
@@ -66,7 +66,8 @@ function ipMatches(client: string, rule: string): boolean {
   return (clientInt & mask) === (networkInt & mask);
 }
 
-function adminIpAllowed(request: NextRequest): boolean {
+/** Also called by requireAdmin: admin route handlers do not rely on the matcher alone. */
+export function adminIpAllowed(request: { headers: Headers }): boolean {
   const allowedIps = (process.env.ADMIN_ALLOWED_IPS ?? "")
     .split(",")
     .map((value) => value.trim())
@@ -178,6 +179,9 @@ export function middleware(request: NextRequest) {
   return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
+// A request that passes through middleware is buffered in memory and cut at
+// 10 MB, whoever sent it. The two upload routes take larger files, so they skip
+// it; requireAdmin applies the IP allowlist to them.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/admin/content/media-upload$|api/admin/content/catalog/[^/]+/photo$).*)"],
 };

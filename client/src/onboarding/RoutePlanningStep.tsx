@@ -149,7 +149,7 @@ function SortableStop({
 
   const name = place ? catalogDisplayName(place, locale) : catalogCleanName(stop.placeId);
 
-  const durationLabel = place?.duration || "";
+  const durationLabel = place ? catalogLocalizedMeta(place, "duration", locale) : "";
   const subtitle = durationLabel || "";
 
   return (
