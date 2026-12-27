@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { query, queryOne, withTransaction } from "../db.js";
+import { toDateKey } from "../lib/dates.js";
 import { MAX_TRIP_DAYS, inclusiveTripDays, strictIsoDate } from "../lib/strictTripDates.js";
 import { exceedsBudgetCap } from "./budgetCurrency.js";
 
@@ -65,6 +66,14 @@ export const tripCreationStateSchema = z.object({
 
 export type TripCreationState = z.infer<typeof tripCreationStateSchema>;
 
+/** Real dates, not "in a week": a new trip must not move to the next day every day. */
+function dateInDays(days: number): string {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + days);
+  return toDateKey(date);
+}
+
 export function defaultTripCreationState(
   overrides: Partial<TripCreationState> = {}
 ): TripCreationState {
@@ -95,8 +104,8 @@ export function defaultTripCreationState(
     selectedTripGoals: ["culture"],
     customTripGoal: "",
     travelDates: {
-      departureDate: "auto +7 days",
-      returnDate: "auto +14 days",
+      departureDate: dateInDays(7),
+      returnDate: dateInDays(14),
       flexibleDates: false,
     },
     routePlanning: {

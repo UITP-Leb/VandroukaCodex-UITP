@@ -13,6 +13,7 @@ const transportEnvNames = [
   "SMTP_PASS",
   "SMTP_FROM",
   "SMTP_GREETING_TIMEOUT_MS",
+  "SMTP_SOCKET_TIMEOUT_MS",
   "SMTP_RETRY_DELAY_MS",
   "EMAIL_FROM",
   "RESEND_API_KEY",
@@ -145,6 +146,25 @@ try {
   assert.equal(silentConnections, 1);
   silentSockets.forEach((socket) => socket.destroy());
   await new Promise((resolve) => silent.close(resolve));
+
+  // With the usual settings the second provider still answers in time when the first one stops in the middle of a letter.
+  const stalled = net.createServer((socket) => {
+    silentSockets.push(socket);
+    socket.write("220 localhost SMTP QA\r\n");
+    socket.on("data", (chunk) => {
+      if (/^(EHLO|MAIL|RCPT)/i.test(String(chunk))) socket.write("250 OK\r\n");
+      else if (/^DATA/i.test(String(chunk))) socket.write("354 end with <CRLF>.<CRLF>\r\n");
+    });
+  });
+  await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
+  process.env.SMTP_PORT = String((stalled.address() as net.AddressInfo).port);
+  process.env.GOOGLE_REFRESH_TOKEN = "qa";
+  const startedAt = Date.now();
+  assert.equal(await sendMail(letter), true);
+  assert.equal(gmailDeliveries, 2);
+  assert.ok(Date.now() - startedAt < 12_000, `waited ${Date.now() - startedAt} ms`);
+  silentSockets.forEach((socket) => socket.destroy());
+  await new Promise((resolve) => stalled.close(resolve));
   google.gmail = gmailFactory;
 
   console.log("Email transport QA passed (SMTP priority, one letter per message, silent server and validation)");

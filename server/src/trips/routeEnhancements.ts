@@ -124,7 +124,7 @@ const WALKABLE_LEG_KM = 2;
 
 function clampDays(value: number | undefined): number {
   if (!value || !Number.isFinite(value)) return 3;
-  return Math.max(1, Math.min(14, Math.round(value)));
+  return Math.max(1, Math.round(value));
 }
 
 function normalizeCount(value: number | undefined): number {
@@ -241,7 +241,7 @@ function scheduleAttractions(
   tripDays: number,
   defaultMode: PlannedRouteLegMode
 ): Array<{ day: number; time: string; visitMinutes: number }> {
-  const days = Math.max(1, Math.min(14, Math.round(tripDays || 3)));
+  const days = Math.max(1, Math.round(tripDays || 3));
   const startMinutes = 9 * 60 + 30;
   const latestStart = 17 * 60 + 30;
   const dayEnd = 19 * 60;

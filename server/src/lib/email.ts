@@ -106,7 +106,8 @@ function getSmtpTransporter(): Transporter {
     dnsTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS ?? 10_000),
     connectionTimeout: Number(process.env.SMTP_CONNECTION_TIMEOUT_MS ?? 10_000),
     greetingTimeout: Number(process.env.SMTP_GREETING_TIMEOUT_MS ?? 10_000),
-    socketTimeout: Number(process.env.SMTP_SOCKET_TIMEOUT_MS ?? 20_000),
+    // Also a server that falls silent in the middle of a letter must fit into LETTER_BUDGET_MS.
+    socketTimeout: Number(process.env.SMTP_SOCKET_TIMEOUT_MS ?? 10_000),
     tls: {
       servername: settings.host,
       minVersion: "TLSv1.2",
