@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "motion/react";
 import { Bookmark, BookmarkX } from "lucide-react";
 import { useBookmarksStore } from "../store/bookmarksStore";
+import { showStockCover } from "../lib/blogCover";
 import type { BlogPost } from "../data/blogPosts";
 import { useArticleScroll } from "../hooks/useArticleScroll";
 import { renderContent } from "./Blog";
@@ -110,10 +111,7 @@ export function SavedPosts() {
             <img
               src={openPost.coverImage}
               alt={openPost.title}
-              onError={(e) => {
-                (e.target as HTMLImageElement).src =
-                  "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-              }}
+              onError={(e) => showStockCover(e.currentTarget)}
             />
             <div className={styles.articleHeroOverlay} aria-hidden="true" />
             <div className={styles.articleHeroContent}>
@@ -192,10 +190,7 @@ export function SavedPosts() {
                       src={post.coverImage}
                       alt={post.title}
                       loading="lazy"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src =
-                          "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-                      }}
+                      onError={(e) => showStockCover(e.currentTarget)}
                     />
                     <div className={styles.cardImageOverlay} aria-hidden="true" />
                     <Badge tone={categoryTone(post.category)} size="sm" className={styles.cardCategory}>

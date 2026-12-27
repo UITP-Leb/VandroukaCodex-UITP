@@ -200,6 +200,19 @@ test("guest planner takes a signed-in visitor straight to the import", async ({ 
   await page.getByTestId("guest-save").click();
   await expect(page).toHaveURL(/\/ru\/planner\/import$/);
   await expect(page.getByRole("button", { name: "Подтвердить импорт", exact: true })).toBeVisible();
+
+  // The session outlives what the page remembers about it, so the sign-in page lets such a visitor through.
+  await page.evaluate(() => localStorage.removeItem("auth-storage"));
+  await page.goto("/ru/auth?redirect=%2Fru%2Fplanner%2Fimport", { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveURL(/\/ru\/planner\/import$/);
+  await expect(page.getByRole("button", { name: "Подтвердить импорт", exact: true })).toBeVisible();
+
+  // A letter about a new address may belong to another account: its sign-in form stays.
+  const letter = "/ru/auth?redirect=%2Fru%2Fverify-email%3Ftoken%3Dqa";
+  await page.goto(letter, { waitUntil: "domcontentloaded" });
+  await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(page.url()).toContain(letter);
 });
 
 test("guest planner direct locale routes render translated UI", async ({ page }, testInfo) => {

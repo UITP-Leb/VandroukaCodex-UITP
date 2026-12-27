@@ -332,6 +332,8 @@ test("a month counts only when it is a word of its own", () => {
   const september = { startDate: "2027-09-10", endDate: "2027-09-14", events: fairs, limit: 1 };
   assert.deepEqual([...months("Какая самая интересная ярмарка?", september)], [9], "the dates of the trip decide");
   assert.deepEqual([...months("Какая ярмарка бывает в мае?", september)], [5], "a named month decides");
+  const spring = ["2024-04-11", "2024-07-14"].map((eventDate) => ({ ...base, id: eventDate, title: "Кірмаш майстроў", eventDate, eventEndDate: undefined }));
+  assert.deepEqual([...months("Які кірмаш у ліпені для красавіцы?", { events: spring })], [7], "«красавіца» is not April");
   for (const question of ["Какие мероприятия в июле?", "Абсолютно любые мероприятия в июле", "Мероприятия в июле для самых красивых снежинок", "Which events may be interesting in July?", "Які конкурс будзе ў ліпені, што ён мае?"]) {
     assert.ok(months(question).has(7), question);
     assert.ok(![2, 4, 5, 12].some((month) => months(question).has(month)), question);
@@ -339,7 +341,7 @@ test("a month counts only when it is a word of its own", () => {
   for (const [question, month] of [
     ["Мероприятия в мае", 5], ["праздники мая", 5], ["Events in May", 5], ["Які конкурс ідзе ў траўні?", 5],
     ["Фестивали в феврале", 2], ["Які конкурс будзе ў лютым?", 2], ["Мероприятия в декабре", 12], ["Конкурс у снежні", 12],
-    ["Концерты в апреле", 4], ["Концерты в августе", 8], ["Конкурс у жніўні", 8], ["Концерты в сентябре", 9], ["Конкурс у верасні", 9],
+    ["Концерты в апреле", 4], ["Конкурс у красавіку", 4], ["Концерты в августе", 8], ["Конкурс у жніўні", 8], ["Концерты в сентябре", 9], ["Конкурс у верасні", 9],
   ] as const) {
     assert.ok(months(question).has(month), question);
   }

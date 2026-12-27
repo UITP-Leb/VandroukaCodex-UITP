@@ -18,6 +18,9 @@ import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import styles from "./GroupsScreen.module.scss";
 import sheetStyles from "@/components/groups/GroupContextPanel.module.scss";
 
+/** From this width on the plan of the trip stands beside the chat, below it opens as a sheet (see GroupContextPanel). */
+const PANEL_MIN_WIDTH = 1280;
+
 export function GroupsScreenClient() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -65,7 +68,7 @@ export function GroupsScreenClient() {
 
   const handleOpenContext = useCallback((tab: ContextTab = "plan") => {
     setContextTab(tab);
-    if (typeof window !== "undefined" && window.innerWidth <= 1024) {
+    if (typeof window !== "undefined" && window.innerWidth < PANEL_MIN_WIDTH) {
       setContextSheetOpen(true);
     }
   }, []);
@@ -73,7 +76,7 @@ export function GroupsScreenClient() {
   const handleInvite = useCallback(() => {
     setContextTab("group");
     setInviteOpen(true);
-    if (typeof window !== "undefined" && window.innerWidth <= 1024) {
+    if (typeof window !== "undefined" && window.innerWidth < PANEL_MIN_WIDTH) {
       setContextSheetOpen(true);
     }
   }, []);
@@ -86,7 +89,7 @@ export function GroupsScreenClient() {
       return;
     }
     alisaPromptRef.current?.(`@AI Гид, ${prompt}`);
-    if (typeof window !== "undefined" && window.innerWidth <= 1024) {
+    if (typeof window !== "undefined" && window.innerWidth < PANEL_MIN_WIDTH) {
       setContextSheetOpen(false);
     }
   }, [activeTripId, t]);

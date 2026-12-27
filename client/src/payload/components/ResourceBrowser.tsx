@@ -550,9 +550,14 @@ function DetailsPanel({ title, data, onClose }: { title: string; data: unknown; 
   </aside></div>, document.body);
 }
 
-function CatalogCurrentPhoto({ row, file, preview, onSelect, onRemove }: { row: Row; file: File | null; preview: string; onSelect: (file: File | null) => void; onRemove: () => void }) {
+/** Every save of a card changes the address, so that a new photo is shown at once. */
+function storedPhotoUrl(row: Row): string {
   const id = String(row.id ?? "").trim();
-  const image = !row._new && Boolean(row.has_photo) && id ? catalogPhotoApiUrl(id) : "";
+  return row.has_photo && id ? `${catalogPhotoApiUrl(id)}?v=${encodeURIComponent(String(row.moderated_at ?? ""))}` : "";
+}
+
+function CatalogCurrentPhoto({ row, file, preview, onSelect, onRemove }: { row: Row; file: File | null; preview: string; onSelect: (file: File | null) => void; onRemove: () => void }) {
+  const image = row._new ? "" : storedPhotoUrl(row);
   return <section className="vandrouka-current-photo" aria-label="Фотография карточки">
     <div className="vandrouka-editor-section-heading"><h3>Фотография</h3><p>Текущее изображение и загрузка нового фото с компьютера. JPG, PNG или WebP, до 15 МБ.</p></div>
     <div className="vandrouka-photo-editor-preview">
@@ -976,7 +981,7 @@ export default function ResourceBrowser() {
     const storedUnesco = String(row.unesco_status ?? "").trim();
     const tags = csvValues(row.theme_tags);
     const unesco = tags.includes(`unesco-${storedUnesco}`) ? storedUnesco : "";
-    const image = Boolean(row.has_photo) && id ? catalogPhotoApiUrl(id) : "";
+    const image = storedPhotoUrl(row);
 
     const openEditor = () => {
       setCatalogPhotoFile(null);
