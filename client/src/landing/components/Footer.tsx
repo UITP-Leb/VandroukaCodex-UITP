@@ -28,6 +28,8 @@ export default function Footer() {
     { id: "privacy", label: t("footer.privacy"), href: "/privacy", external: false, position: 0, zone: "landing-legal" as const },
     { id: "terms", label: t("footer.terms"), href: "/terms", external: false, position: 1, zone: "landing-legal" as const },
     { id: "cooperation", label: t("footer.cooperation"), href: "/cooperation", external: false, position: 2, zone: "landing-legal" as const },
+    { id: "faq", label: t("publicLayout.faq"), href: "/faq", external: false, position: 3, zone: "landing-legal" as const },
+    { id: "contacts", label: t("appShell.footerContacts"), href: "/contacts", external: false, position: 4, zone: "landing-legal" as const },
   ];
   const companyName = legalNameAsIp(settings.companyLegalName);
   const profile = webpayLogoProfile();

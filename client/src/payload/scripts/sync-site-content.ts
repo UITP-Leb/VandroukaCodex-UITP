@@ -163,6 +163,8 @@ const defaultLinks = [
   ["landing-legal", "/privacy", "footer.privacy"],
   ["landing-legal", "/terms", "footer.terms"],
   ["landing-legal", "/cooperation", "footer.cooperation"],
+  ["landing-legal", "/faq", "publicLayout.faq"],
+  ["landing-legal", "/contacts", "appShell.footerContacts"],
   ["app-footer", "/about", "appShell.footerAbout"],
   ["app-footer", "/privacy", "appShell.footerPrivacy"],
   ["app-footer", "/terms", "appShell.footerTerms"],
