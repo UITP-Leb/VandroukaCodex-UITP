@@ -151,6 +151,9 @@ export function GuestPlannerClient() {
   const [preview, setPreview] = useState<GuestPlannerPreview | null>(null);
   const previewRef = useRef(preview);
   previewRef.current = preview;
+  const formRef = useRef(form);
+  formRef.current = form;
+  const previewFormRef = useRef<typeof form | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
 
@@ -176,8 +179,9 @@ export function GuestPlannerClient() {
     const onPopState = (event: PopStateEvent) => {
       const requested = Number(event.state?.guestPlannerStep);
       if (requested === 1 || requested === 2 || requested === 3 || requested === 4) {
-        if (requested > 2 && !previewRef.current) {
-          // The route lives only in the open page: after leaving it the visitor builds it again.
+        if (requested > 2 && (!previewRef.current || previewFormRef.current !== formRef.current)) {
+          // The route lives only in the open page and belongs to the choice it was built for:
+          // after leaving the page or changing the choice the visitor builds it again.
           history.replaceState({ ...(history.state ?? {}), guestPlannerStep: 2 }, "", "#places");
           setStep(2);
           return;
@@ -326,6 +330,7 @@ export function GuestPlannerClient() {
     try {
       const result = await createGuestPlannerPreview({ ...form, locale });
       setPreview(result);
+      previewFormRef.current = form;
       saveGuestImportDraft(result);
       goToStep(3);
     } catch (error) {

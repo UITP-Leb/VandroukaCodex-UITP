@@ -168,7 +168,7 @@ notificationsRouter.get("/", async (req: AuthedRequest, res) => {
       AND ce.trip_id::text = n.trip_id::text
       AND n.type = 'reminder'
      LEFT JOIN trips tr ON tr.id::text = n.trip_id::text AND n.type = 'reminder'
-     WHERE n.user_id = $1
+     WHERE n.user_id = $1 AND n.deleted_at IS NULL
      ORDER BY n.created_at DESC
      LIMIT $2`,
     [req.user!.sub, parsed.data.limit],
@@ -255,9 +255,16 @@ notificationsRouter.post("/read-all", async (req: AuthedRequest, res) => {
 });
 
 notificationsRouter.delete("/:id", async (req: AuthedRequest, res) => {
+  // Until its event the row of a reminder is what keeps the scheduler from writing it again.
   const row = await queryOne<{ id: string }>(
+    `UPDATE user_notifications
+     SET deleted_at = now(), read_at = COALESCE(read_at, now()), email_next_attempt_at = NULL
+     WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL AND type = 'reminder' AND event_at > now()
+     RETURNING id`,
+    [req.params.id, req.user!.sub],
+  ) ?? await queryOne<{ id: string }>(
     `DELETE FROM user_notifications
-     WHERE id = $1 AND user_id = $2
+     WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
      RETURNING id`,
     [req.params.id, req.user!.sub],
   );

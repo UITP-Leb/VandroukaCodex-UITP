@@ -54,15 +54,18 @@ const invites = [{ id: "i" }] as Trip["pendingInvites"];
 assert.equal(isTripListedInDashboard(trip("group", emptyShell, { members: people })), true);
 assert.equal(isTripListedInDashboard(trip("invited", emptyShell, { members: people.slice(1), pendingInvites: invites })), true);
 assert.equal(isTripListedInDashboard(trip("alone", emptyShell, { members: people.slice(1), pendingInvites: [] })), false);
-// An unfinished draft stays out of the list also when friends are already invited.
+// An unfinished draft stays out of the list of its organizer also when friends are already invited.
+// The friends who joined see it: they have no wizard to continue.
+const sharedDraft = (role: string) =>
+  trip("shared-draft", draft, { members: people, permissions: { role } as Trip["permissions"] });
 assert.equal(isTripListedInDashboard(trip("shared-draft", draft, { members: people })), false);
+assert.equal(isTripListedInDashboard(sharedDraft("organizer")), false);
+assert.equal(isTripListedInDashboard(sharedDraft("member")), true);
 
-// The groups page: a note of the service is not the last message, and nobody invites themselves.
+// The groups page: nobody invites themselves.
 const chat = (...messages: Partial<GroupMessage>[]) =>
   messages.map((message, index) => ({ id: `m${index}`, userId: "friend", text: "", timestamp: "", type: "user", ...message }) as GroupMessage);
 const summary = { type: "system", text: TRIP_SUMMARY_MARKER, userName: "System" } as const;
-assert.equal(getLastChatPreview(trip("new", completed, { groupMessages: chat(summary) })), null);
-assert.equal(getLastChatPreview(trip("said", completed, { groupMessages: chat({ text: "Hello" }, summary, { text: "", deleted: true }) })), "Hello");
 const member = (id: string) => ({ id, name: id }) as Trip["members"][number];
 assert.equal(getTripProgress(trip("solo", completed, { members: [member("me")] })).percent, 0);
 assert.equal(getTripProgress(trip("pair", completed, { members: [member("me"), member("friend")] })).steps.invite, true);
@@ -90,6 +93,12 @@ const oneNight = trip("one-night", completed, { startDate: "2027-01-06", endDate
 assert.equal(tripDurationText(oneNight, i18n.t), "2 days");
 const card = buildTripSummaryCardModel(oneNight, i18n.getFixedT(null, null, "tripWorkspace.chat.tripSummary"), i18n.t, "en");
 assert.equal(card.rows.find((row) => row.id === "dates")?.hint, "2 days · 1 night");
+
+// The last line of a chat under the name of a group, a notice of the service in the language of the page.
+assert.equal(getLastChatPreview(trip("new", completed, { groupMessages: chat(summary) }), i18n.t), null);
+assert.equal(getLastChatPreview(trip("said", completed, { groupMessages: chat({ text: "Hello" }, summary, { text: "", deleted: true }) }), i18n.t), "Hello");
+const left = { type: "system", text: "Анна вышел(а) из поездки.", attachments: [{ type: "system-event", event: "member-left", actorName: "Анна" }] } as const;
+assert.equal(getLastChatPreview(trip("left", completed, { groupMessages: chat({ ...left, attachments: [...left.attachments] }) }), i18n.t), "Анна left the trip.");
 
 // Every transport of the wizard has a name in the summary, in every language.
 const transports: Record<PreferredTransport, true> = { car: true, train: true, bus: true, flight: true, mixed: true };

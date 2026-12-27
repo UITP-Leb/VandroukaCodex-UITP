@@ -49,10 +49,12 @@ const payment: TripBooking = {
 const saved = { ...payment, id: "saved", created_at: payment.createdAt, updated_at: payment.createdAt };
 
 const requests: string[] = [];
+const sentIds: string[] = [];
 let answer: { status: number; body?: unknown } = { status: 500 };
 let network: Promise<unknown> = Promise.resolve();
 globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
   requests.push(`${init?.method ?? "GET"} ${new URL(String(url), "http://localhost").pathname.replace(/^.*\/trips\//, "/trips/")}`);
+  if (init?.method === "POST" && String(url).endsWith("/bookings")) sentIds.push(JSON.parse(String(init.body)).id);
   await network;
   return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
     status: answer.status,
@@ -67,6 +69,10 @@ assert.deepEqual(shown(), []);
 answer = { status: 201, body: saved };
 await store.getState().addBooking("trip", payment);
 assert.deepEqual(shown(), ["saved Lunch confirmed"]);
+// The repeat after a lost answer names the same payment, which is shown once.
+await store.getState().addBooking("trip", payment);
+assert.deepEqual(shown(), ["saved Lunch confirmed"]);
+assert.deepEqual(sentIds, ["local", "local"]);
 
 answer = { status: 403, body: { error: "forbidden" } };
 await assert.rejects(store.getState().updateBooking("trip", "saved", { status: "cancelled" }));
