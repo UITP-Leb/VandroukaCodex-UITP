@@ -796,7 +796,13 @@ $chat-bubble-tail-radius: 14px;
   flex-shrink: 0;
 }
 
+// The rows stand one under another without the gap of the list, so they bring it themselves.
+.virtualRow:not([data-index="0"]) {
+  padding-top: var(--message-gap);
+}
+
 .messages {
+  --message-gap: 14px;
   container-type: inline-size;
   container-name: chat-messages;
   flex: 1;
@@ -804,7 +810,7 @@ $chat-bubble-tail-radius: 14px;
   padding: 16px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--message-gap);
   background: var(--c-bg);
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
@@ -873,6 +879,7 @@ $chat-bubble-tail-radius: 14px;
   display: flex;
   gap: 12px;
   align-items: flex-start;
+  max-width: 100%;
   animation: message-pop 220ms $ease-out both;
 
   &.own {
@@ -953,9 +960,9 @@ $chat-bubble-tail-radius: 14px;
   line-height: $lh-relaxed;
   white-space: pre-wrap;
   word-break: normal;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   max-width: 100%;
-  min-width: min-content;
+  min-width: 0;
   flex: 1 1 auto;
   box-shadow: var(--shadow-xs);
 }
@@ -984,6 +991,16 @@ $chat-bubble-tail-radius: 14px;
   .ownBubble & {
     background: color-mix(in srgb, var(--c-chat-user-text) 16%, transparent);
     color: var(--c-chat-user-text);
+  }
+}
+
+.messageLink {
+  color: var(--c-brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  .ownBubble & {
+    color: inherit;
   }
 }
 
@@ -1056,7 +1073,7 @@ $chat-bubble-tail-radius: 14px;
   color: var(--c-brand);
 
   .ownBubble & {
-    color: rgba(255, 255, 255, 0.9);
+    color: color-mix(in srgb, var(--c-chat-user-text) 90%, transparent);
   }
 }
 
@@ -1070,7 +1087,7 @@ $chat-bubble-tail-radius: 14px;
   text-overflow: ellipsis;
 
   .ownBubble & {
-    color: rgba(255, 255, 255, 0.72);
+    color: color-mix(in srgb, var(--c-chat-user-text) 72%, transparent);
   }
 }
 
@@ -1752,8 +1769,8 @@ $chat-bubble-tail-radius: 14px;
   }
 
   .messages {
+    --message-gap: 12px;
     padding: 14px 12px 16px;
-    gap: 12px;
   }
 
   .bubble {

@@ -35,6 +35,28 @@ export function formatReplyPreview(text: string, maxLength = 100): string {
   return `${plain.slice(0, maxLength).trim()}…`;
 }
 
+/** Splits a message into plain text, web addresses and "@name"; an address may hold an "@" of its own. */
+export function splitMessageText(text: string): { type: "text" | "link" | "mention"; text: string }[] {
+  const parts: { type: "text" | "link" | "mention"; text: string }[] = [];
+  const add = (type: "text" | "link" | "mention", value: string) => {
+    if (value) parts.push({ type, text: value });
+  };
+  for (const [index, piece] of text.split(/(https?:\/\/[^\s<>"«»]+)/giu).entries()) {
+    if (index % 2 === 0) {
+      for (const word of piece.split(/(@[\p{L}\p{N}_-]+)/gu)) add(word.startsWith("@") ? "mention" : "text", word);
+      continue;
+    }
+    // The sentence around the address keeps its own marks: "(https://a.by/x)." links "https://a.by/x".
+    let address = piece.replace(/[.,;:!?…'*]+$/u, "");
+    while (address.endsWith(")") && address.split(")").length > address.split("(").length) {
+      address = address.slice(0, -1).replace(/[.,;:!?…'*]+$/u, "");
+    }
+    add(/^https?:\/\/./i.test(address) ? "link" : "text", address);
+    add("text", piece.slice(address.length));
+  }
+  return parts;
+}
+
 /** Alesya's answer without the list of sources; null means there is nothing to show. */
 export function alesyaAnswerText(text: string): string | null {
   const withoutSources = text.replace(/\n*(?:---\s*)?\n*\*\*(?:Источники|Sources):\*\*[\s\S]*$/i, "").trim();
