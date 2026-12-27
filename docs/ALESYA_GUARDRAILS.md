@@ -63,7 +63,8 @@ The analyzer returns internal JSON containing at least:
 - semantic `retrievalQuery`;
 - whether RAG is needed;
 - whether a clarification is genuinely necessary;
-- whether the user requested a mutation (informational flag only).
+- whether the user requested a mutation (informational flag only);
+- whether the user wants fewer stops in the saved route (`routeReduction`). Only then the answer is the list of stops to reconsider.
 
 Rules:
 
