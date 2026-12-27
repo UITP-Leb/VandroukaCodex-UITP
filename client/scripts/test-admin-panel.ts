@@ -127,6 +127,31 @@ async function main() {
     });
   });
 
+  await test("a link to a record becomes an address, the record itself is not sent", () => {
+    const secret = { submitted_by_email: "author@example.test", updated_by: "editor@example.test" };
+    const link = (relationTo: string, value: unknown, more: object = {}) => ({
+      type: "link", children: [{ type: "text", text: "ссылка" }], fields: { linkType: "internal", newTab: true, doc: { relationTo, value }, ...more },
+    });
+    const body = { root: { type: "root", children: [{ type: "paragraph", children: [
+      link("pages", { id: 1, slug: "terms", status: "published", ...secret }),
+      link("pages", { id: 2, slug: "new-page", status: "draft", ...secret }),
+      link("blog-posts", { id: 3, slug: "свята-ў-мінску", status: "approved", ...secret }),
+      link("events", { id: 4, slug: "", status: "published", ...secret }),
+      link("admin-users", { id: 5, email: "admin@example.test" }),
+      link("pages", 6),
+      link("pages", { id: 7, slug: "terms", status: "published", ...secret }, { linkType: "custom", url: "https://example.test/" }),
+      { type: "relationship", relationTo: "admin-users", value: { id: 5, email: "admin@example.test" } },
+    ] }] } };
+    const page = publicCmsPage({ id: 1, slug: "help", title: "Помощь", body }, [{ id: 2, kind: "section", body }]);
+    assert.ok(!JSON.stringify(page).includes("@example.test"));
+    for (const { root } of [page.body!, page.blocks![0]!.body!]) {
+      assert.deepEqual(root!.children![0]!.children!.map((node) => node.fields?.url), [
+        "/terms", undefined, `/article/${encodeURIComponent("свята-ў-мінску")}`, "/event/4", undefined, undefined, "https://example.test/",
+      ]);
+      assert.equal(root!.children![0]!.children![0]!.children![0]!.text, "ссылка");
+    }
+  });
+
   console.log(`admin panel tests: ${passed} passed`);
 }
 

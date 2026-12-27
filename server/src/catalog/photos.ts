@@ -207,6 +207,8 @@ export async function probeCatalogPhotoFromUrl(sourceUrl: string): Promise<Catal
 export type CatalogPhotoImportOptions = {
   archiveReason?: string;
   replacedByCandidateId?: number | null;
+  /** What an editor stored or withdrew while this photo was being downloaded stays as it is. */
+  onlyMissing?: boolean;
 };
 
 type CatalogPhotoParentSnapshot = {
@@ -247,6 +249,7 @@ async function upsertCatalogPhotoWebp(
       [catalogId],
     );
     const current = existing.rows[0];
+    if (options.onlyMissing && (current || !parentRow.photo_approved)) return true;
     const same = current &&
       current.content_hash === contentHash &&
       current.attribution === rights.attribution.trim() &&
@@ -409,7 +412,7 @@ export async function syncMissingCatalogPhotos(options?: {
         licenseUrl: row.photo_license_url,
         sourcePageUrl: row.photo_source_url,
         verifiedAt: row.photo_verified_at,
-      });
+      }, { onlyMissing: true });
       if (ok) imported += 1;
       else failed += 1;
     }

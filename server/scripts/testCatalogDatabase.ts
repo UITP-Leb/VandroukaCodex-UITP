@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import express from "express";
+import sharp from "sharp";
 
 import { syncCatalogPhotos } from "../src/background/tasks.js";
 import { LEGACY_CATEGORY_GROUPS, normalizeCatalogCategory } from "../src/catalog/contracts.js";
+import { importCatalogPhotoFromWebp } from "../src/catalog/photos.js";
 import { PUBLIC_TOURIST_CANONICAL_SQL } from "../src/catalog/publicPolicy.js";
 import { pool, query, queryOne } from "../src/db.js";
 import { newsRouter } from "../src/news/routes.js";
@@ -242,7 +244,7 @@ async function editedNewsSurvive(): Promise<void> {
       assert.equal((await fetch(`${base}/${hidden}`)).status, 404, "a hidden article stays hidden");
       const list = await (await fetch(base)).json() as { id: string; title: string }[];
       assert.ok(!list.some((article) => article.id === hidden), "a hidden article is not in the list");
-      assert.equal(list.at(-1)?.title, "Заголовок редактора", "an edited article keeps its text and place");
+      assert.equal(list[0]?.title, "Заголовок редактора", "an edited article keeps its text and place, a smaller number is higher");
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -251,6 +253,29 @@ async function editedNewsSurvive(): Promise<void> {
       await query("INSERT INTO news_articles SELECT * FROM jsonb_populate_record(NULL::news_articles, $1::jsonb)", [JSON.stringify(row)]);
     }
   }
+}
+
+/** The order of the feed stays when its numbers change direction, and an editor's number is kept. */
+async function newsNumbersTurned(): Promise<void> {
+  const migration = readFileSync(new URL("../migrations/123_news_order.sql", import.meta.url), "utf8");
+  await rolledBack(async (run) => {
+    const order = async (direction: string) =>
+      (await run(`SELECT id, position FROM news_articles ORDER BY position ${direction}`)).rows;
+    await run("DELETE FROM news_articles");
+    for (const [id, position] of [
+      ["7-places", 70], ["top-10-sanatoriums", 60], ["with-kids", 50], ["glamping-a-frame", 40],
+      ["gastro-guide", 5], ["cycling-routes", 20], ["castle-ghosts", 10],
+    ]) {
+      await run("INSERT INTO news_articles(id,tag,title,summary,image,position) VALUES($1,'QA','QA','QA','/qa.webp',$2)", [id, position]);
+    }
+    const before = (await order("DESC")).map((row) => row.id).filter((id) => id !== "gastro-guide");
+    await run(migration);
+    const after = await order("ASC");
+    assert.deepEqual(after[0], { id: "gastro-guide", position: 5 });
+    assert.deepEqual(after.slice(1).map((row) => row.id), before);
+    await run(migration);
+    assert.deepEqual(await order("ASC"), after, "a second run changes nothing");
+  });
 }
 
 /** A stored photo is kept by browsers for good, a replaced one reaches them under another address. */
@@ -291,6 +316,12 @@ async function replacedPhotoIsShown(): Promise<void> {
       const checked = await fetch(origin + path, { headers: { "if-none-match": current.headers.get("etag")! } });
       assert.deepEqual([checked.status, checked.headers.get("cache-control")], [304, current.headers.get("cache-control")]);
     }
+
+    // The worker has been downloading a photo for this place while an editor stored one.
+    const downloaded = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } }).webp().toBuffer();
+    const rights = { attribution: "QA", licenseCode: "cc-by-4.0", sourcePageUrl: "https://example.com/photo", verifiedAt: new Date() };
+    assert.equal(await importCatalogPhotoFromWebp(id, downloaded, "https://example.com/late.webp", rights, { onlyMissing: true }), true);
+    assert.equal(await (await fetch(origin + second)).text(), "two", "the photo of the editor stays");
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await query("DELETE FROM location_catalog WHERE id=$1", [id]);
@@ -439,6 +470,7 @@ try {
   await visibilityRules();
   await contentCorrections();
   await editedNewsSurvive();
+  await newsNumbersTurned();
   await replacedPhotoIsShown();
   await deadPhotoAddresses();
 

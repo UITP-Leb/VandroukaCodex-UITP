@@ -172,6 +172,25 @@
   }
 }
 
+.cmsNestedItem,
+.cmsCheckItem {
+  list-style: none;
+}
+
+.cmsCheckItem > input {
+  width: 14px;
+  height: 14px;
+  margin: 0 $space-3 0 (-$space-10);
+  vertical-align: -1px;
+}
+
+.cmsDivider {
+  width: 100%;
+  margin: $space-4 0;
+  border: 0;
+  border-top: 1px solid var(--c-border);
+}
+
 .cmsQuote {
   margin: $space-4 0;
   padding: $space-12 $space-16;
