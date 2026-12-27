@@ -136,7 +136,8 @@ for (const language of LANGUAGES) {
   }
 
   for (const [key, value] of flatten(parsed.get(language))) {
-    if (typeof value === "string" && (!value.trim() || /\?{2,}/.test(value))) {
+    // A question mark that stands alone is a dash or a letter that an editor could not save.
+    if (typeof value === "string" && (!value.trim() || /\?{2,}|(^|\s)[?？](\s|$)/.test(value))) {
       failed = true;
       console.error(`[i18n] ${language}.${key}: empty or corrupted value`);
     }
@@ -150,6 +151,9 @@ function placeholders(value) {
     .sort();
 }
 
+/** Tags in a text are the links and line breaks of <Trans>: a language without them loses the link. */
+const tags = (value) => typeof value === "string" ? [...value.matchAll(/<\/?(\w+)\s*\/?>/g)].map((match) => match[0]).sort() : [];
+
 const baseFlat = new Map(flatten(parsed.get(BASE_LANGUAGE)));
 for (const language of LANGUAGES) {
   const localized = new Map(flatten(parsed.get(language)));
@@ -159,6 +163,11 @@ for (const language of LANGUAGES) {
     if (JSON.stringify(expected) !== JSON.stringify(actual)) {
       failed = true;
       console.error(`[i18n] ${language}.${key}: placeholders ${actual.join(",")} != ${expected.join(",")}`);
+    }
+    const [expectedTags, actualTags] = [baseValue, localized.get(key)].map((value) => tags(value).join(""));
+    if (expectedTags !== actualTags) {
+      failed = true;
+      console.error(`[i18n] ${language}.${key}: tags ${actualTags || "none"} != ${expectedTags || "none"}`);
     }
   }
 }
@@ -198,8 +207,18 @@ function checkUsedKeys(file) {
   visit(source);
 }
 
+// "Â·" and "Ð²": UTF-8 that an editor has opened in a one-byte encoding and saved again.
+const WRONG_ENCODING = /[ÂÃÐÑâ][\u0080-\u00bf\u02c6\u02dc\u2013-\u2122]/;
+
 for (const entry of fs.readdirSync(path.join(process.cwd(), "src"), { recursive: true, withFileTypes: true })) {
-  if (entry.isFile() && /\.tsx?$/.test(entry.name)) checkUsedKeys(path.join(entry.parentPath, entry.name));
+  if (!entry.isFile() || !/\.(tsx?|json)$/.test(entry.name)) continue;
+  const file = path.join(entry.parentPath, entry.name);
+  fs.readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+    if (!WRONG_ENCODING.test(line)) return;
+    failed = true;
+    console.error(`[i18n] ${path.relative(process.cwd(), file)}:${index + 1}: characters in a wrong encoding`);
+  });
+  if (/\.tsx?$/.test(entry.name)) checkUsedKeys(file);
 }
 
 for (const language of ["ru", "be", "zh"]) {
@@ -237,7 +256,7 @@ if (traditionalChineseValues.length > 0) {
 
 // Articles and events are separate files, loaded only by the pages that show them.
 const CONTENT_COUNTS = {
-  articles: { articles: 7, places: 8, blog: 8 },
+  articles: { articles: 7, places: 8 },
   events: { calendar: 179 },
 };
 for (const language of LANGUAGES) {

@@ -79,6 +79,7 @@ export const createTripsSlice: TripsSlice<
         const listedTrips = getListedTrips(cleanedTrips);
         return {
           isLoading: false,
+          loadFailed: false,
           trips: cleanedTrips,
           activeTrip:
             keepTripId && cleanedTrips.some((t) => t.id === keepTripId)
@@ -97,6 +98,7 @@ export const createTripsSlice: TripsSlice<
     } catch (err) {
       set((state) => ({
         isLoading: false,
+        loadFailed: !(err instanceof ApiError && err.status === 401),
         trips: state.trips.filter((t) => Boolean(t.ownerId)),
         activeTrip:
           state.activeTrip && state.trips.some((t) => t.id === state.activeTrip && t.ownerId)
@@ -325,6 +327,6 @@ export const createTripsSlice: TripsSlice<
 
   clearAuthTrips: () => {
     if (getIsGuest()) return;
-    set({ trips: [], activeTrip: null });
+    set({ trips: [], activeTrip: null, loadFailed: false });
   },
 });

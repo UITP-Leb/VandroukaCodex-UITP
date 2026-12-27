@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "../../lib/utils";
 import styles from "./Drawer.module.scss";
 import { useTranslation } from "react-i18next";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 
 export interface DrawerProps {
   open: boolean;
@@ -43,10 +43,12 @@ export function Drawer({
   const titleId = useId();
   useAccessibleOverlay({ open, onClose, closeOnEscape, containerRef: drawerRef });
 
+  const overlayClick = useOverlayClick(onClose);
+
   if (!open) return null;
 
   return createPortal(
-    <div className={styles.overlay} role="presentation" onClick={closeOnOverlay ? onClose : undefined}>
+    <div className={styles.overlay} role="presentation" {...(closeOnOverlay ? overlayClick : undefined)}>
       <div
         ref={drawerRef}
         tabIndex={-1}

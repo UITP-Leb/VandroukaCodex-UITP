@@ -1,4 +1,4 @@
-import { curateCalendarEvents, type AppEvent } from "@/landing/data/eventsData";
+import { allEvents, curateCalendarEvents, type AppEvent } from "@/landing/data/eventsData";
 import { researchedEvents } from "@/landing/data/researchedEvents";
 
 /**
@@ -75,6 +75,14 @@ export function publicEventsFromRows(rows: unknown[]) {
     ? event.verificationStatus === "verified"
     : event.status === "archived"
       && (event.verificationStatus === "verified" || event.verificationStatus === "historical"));
+}
+
+/**
+ * Id under which the calendar shows this row, undefined when visitors do not see it.
+ * A row that describes an event of the bundled calendar appears there under the bundled id.
+ */
+export function calendarEventId(row: unknown): string | undefined {
+  return curateCalendarEvents(publicEventsFromRows([row]) as AppEvent[]).find((event) => !allEvents.includes(event))?.id;
 }
 
 function toAlesyaEvent(value: unknown): AppEvent | null {

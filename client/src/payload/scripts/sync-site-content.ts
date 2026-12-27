@@ -11,6 +11,7 @@ import {
   isCmsEditableSiteTextKey,
   isOutdatedBundledCopy,
   isRetiredBundledCopy,
+  renamedLinkLabels,
 } from "../lib/siteTextPolicy";
 import { openContentSeedLog } from "../lib/contentSeedLog";
 
@@ -168,6 +169,8 @@ const defaultLinks = [
   ["landing-legal", "/privacy", "footer.privacy"],
   ["landing-legal", "/terms", "footer.terms"],
   ["landing-legal", "/cooperation", "footer.cooperation"],
+  ["landing-legal", "/faq", "publicLayout.faq"],
+  ["landing-legal", "/contacts", "appShell.footerContacts"],
   ["app-footer", "/about", "appShell.footerAbout"],
   ["app-footer", "/privacy", "appShell.footerPrivacy"],
   ["app-footer", "/terms", "appShell.footerTerms"],
@@ -376,7 +379,14 @@ async function run() {
   });
   const linkKeys = new Set(existingLinks.docs.map((doc) => `${(doc as any).zone}:${(doc as any).href}`));
   let createdLinks = 0;
+  let renamedLinks = 0;
   for (const [zone, href, labelKey] of defaultLinks) {
+    const labels = {
+      label_ru: getNestedString(ru as TranslationTree, labelKey) || href,
+      label_be: getNestedString(be as TranslationTree, labelKey),
+      label_en: getNestedString(en as TranslationTree, labelKey),
+      label_zh: getNestedString(zh as TranslationTree, labelKey),
+    };
     const position = defaultLinks.filter(([candidateZone]) => candidateZone === zone).findIndex(([, candidateHref]) => candidateHref === href);
     const created = await seedLog.offer(`link:${zone}:${href}`, linkKeys.has(`${zone}:${href}`), () => payload.create({
       collection: "site-links",
@@ -387,17 +397,21 @@ async function run() {
         href,
         external: false,
         position,
-        label_ru: getNestedString(ru as TranslationTree, labelKey) || href,
-        label_be: getNestedString(be as TranslationTree, labelKey),
-        label_en: getNestedString(en as TranslationTree, labelKey),
-        label_zh: getNestedString(zh as TranslationTree, labelKey),
+        ...labels,
       },
     }));
     if (created) createdLinks += 1;
+    for (const doc of existingLinks.docs as any[]) {
+      if (doc.zone !== zone || doc.href !== href) continue;
+      const renamed = renamedLinkLabels(doc, labels);
+      if (Object.keys(renamed).length === 0) continue;
+      await payload.update({ collection: "site-links", id: doc.id, overrideAccess: true, data: renamed });
+      renamedLinks += 1;
+    }
   }
 
   console.log(
-    `[cms] done: texts created=${createdTexts}, texts updated=${updatedTexts}, texts removed=${removedTexts}, links created=${createdLinks}, settings=${settings.docs.length ? "kept" : "created"}, media created=${createdMedia}, media updated=${updatedMedia}, page drafts created=${createdPages}`,
+    `[cms] done: texts created=${createdTexts}, texts updated=${updatedTexts}, texts removed=${removedTexts}, links created=${createdLinks}, links renamed=${renamedLinks}, settings=${settings.docs.length ? "kept" : "created"}, media created=${createdMedia}, media updated=${updatedMedia}, page drafts created=${createdPages}`,
   );
   console.log(
     legacyBlog.available

@@ -189,7 +189,7 @@ export function SimpleLoginScreen() {
         body: JSON.stringify({ email: normalizedEmail, registrationId: registrationIdFor(normalizedEmail) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? t("auth.errorSending"));
+      if (!res.ok) throw new ApiError(res.status, data.error ?? "", data);
 
       if (data.accessToken && data.user) {
         loginWithOAuth({
@@ -208,7 +208,7 @@ export function SimpleLoginScreen() {
       setMessage(t("auth.emailLinkSent"));
     } catch (err) {
       setStatus("error");
-      setMessage(err instanceof Error ? err.message : t("auth.errorSending"));
+      setMessage(authErrorMessage(err, t, "auth.errorSending"));
     }
   }
 
@@ -247,7 +247,7 @@ export function SimpleLoginScreen() {
       afterAuth();
     } catch (err) {
       setStatus("error");
-      setMessage(err instanceof Error ? err.message : t("auth.verifyError"));
+      setMessage(authErrorMessage(err, t, "auth.verifyError"));
     }
   }
 
@@ -271,7 +271,7 @@ export function SimpleLoginScreen() {
       setStatus("idle");
     } catch (err) {
       setStatus("error");
-      setMessage(err instanceof Error ? err.message : t("auth.errorSending"));
+      setMessage(authErrorMessage(err, t, "auth.errorSending"));
     }
   }
 

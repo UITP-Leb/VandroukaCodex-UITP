@@ -6,6 +6,7 @@ import { getLastChatPreview, getTripProgress, getTripTiming } from "../src/lib/g
 import { findIncompleteOnboardingDraft, isOnboardingCreationState, isTripListedInDashboard, isUnfinishedTripShell } from "../src/lib/tripList";
 import { buildTripSummaryCardModel, TRIP_SUMMARY_MARKER } from "../src/lib/tripSummarySystemMessage";
 import { tripDurationText } from "../src/lib/tripTravelDates";
+import type { PreferredTransport } from "../src/onboarding/onboardingTypes";
 import type { GroupMessage, Trip } from "../src/types/trip";
 
 const trip = (id: string, creationState: unknown, extra: Partial<Trip> = {}) =>
@@ -89,4 +90,15 @@ const oneNight = trip("one-night", completed, { startDate: "2027-01-06", endDate
 assert.equal(tripDurationText(oneNight, i18n.t), "2 days");
 const card = buildTripSummaryCardModel(oneNight, i18n.getFixedT(null, null, "tripWorkspace.chat.tripSummary"), i18n.t, "en");
 assert.equal(card.rows.find((row) => row.id === "dates")?.hint, "2 days · 1 night");
+
+// Every transport of the wizard has a name in the summary, in every language.
+const transports: Record<PreferredTransport, true> = { car: true, train: true, bus: true, flight: true, mixed: true };
+for (const language of ["ru", "be", "en", "zh"] as const) {
+  await changeAppLanguage(language);
+  for (const mode of Object.keys(transports)) {
+    const byMode = trip(mode, { ...completed, transport: { preferredTransport: mode } });
+    const { rows } = buildTripSummaryCardModel(byMode, i18n.getFixedT(null, null, "tripWorkspace.chat.tripSummary"), i18n.t, language);
+    assert.notEqual(rows.find((row) => row.id === "transport")?.value, mode, `${language}: ${mode}`);
+  }
+}
 console.log("trip list checks passed");

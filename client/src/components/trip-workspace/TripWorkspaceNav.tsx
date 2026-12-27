@@ -78,11 +78,8 @@ export function TripWorkspaceNav({ tripId, onNavigate, className }: TripWorkspac
                 prefetch
                 className={cn(styles.link, isActive && styles.active)}
                 aria-current={isActive ? "page" : undefined}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (!isActive) router.push(href);
-                  onNavigate?.();
-                }}
+                onClick={() => onNavigate?.()}
+                onNavigate={(event) => { if (isActive) event.preventDefault(); }}
               >
                 <span className={styles.linkIcon}>
                   <Icon size={18} strokeWidth={2} />

@@ -275,7 +275,8 @@
 
   > .sectionNav {
     position: sticky;
-    top: 24px;
+    // Below .desktopTop, which sticks too.
+    top: calc(72px + 24px);
     align-self: start;
     padding: 12px;
     border: 1px solid var(--c-plum-border);

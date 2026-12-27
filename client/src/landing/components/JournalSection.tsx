@@ -25,7 +25,7 @@ function JournalSection() {
           {displayArticles.map((article) => (
             <Link 
               key={article.id} 
-              href={withLocale(`/article/${article.id}`, locale)}
+              href={withLocale(`/article/${encodeURIComponent(article.id)}`, locale)}
               className="group relative aspect-square w-full overflow-hidden rounded-xl md:rounded-2xl transition-all duration-300 transform md:hover:-translate-y-2 block"
             >
               <img 

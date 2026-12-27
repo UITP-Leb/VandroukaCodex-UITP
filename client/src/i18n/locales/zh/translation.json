@@ -123,11 +123,11 @@
     "resetError": "保存密码失败",
     "passwordMismatch": "两次密码不一致",
     "guestTitle": "登录以保存路线",
-    "guestHint": "创建帐户并访问路线历史记录、组、估算并导出至 PDF。"
+    "guestHint": "创建账户，即可使用路线历史、群组、预算和 PDF 导出。"
   },
   "registration": {
     "stepAccount": "账户",
-    "stepIdentity": "公司简介",
+    "stepIdentity": "个人资料",
     "stepPrivacy": "通知",
     "stepWelcome": "欢迎",
     "accountTitle": "创建您的帐户",
@@ -160,16 +160,16 @@
     "notifyPush": "推送通知",
     "notifyPushDesc": "活跃行程的快速提醒。",
     "notifyTrips": "行程提醒",
-    "notifyTripsDesc": "日期、转移和清单。",
+    "notifyTripsDesc": "日期、接送和清单。",
     "notifyFriends": "好友邀请",
-    "notifyFriendsDesc": "社会规划活动。",
+    "notifyFriendsDesc": "共同规划行程。",
     "notifyAlesya": "Alesya 建议",
-    "notifyAlesyaDesc": "AI 路线提示和提示。",
+    "notifyAlesyaDesc": "AI 路线建议。",
     "profileVisibility": "个人资料可见性",
     "tripsVisibility": "共享行程可见性",
-    "visibilityPublic": "公共",
+    "visibilityPublic": "公开",
     "visibilityFriends": "朋友",
-    "visibilityPrivate": "私人",
+    "visibilityPrivate": "私密",
     "visibilityInviteOnly": "仅限受邀者",
     "existingSessionEyebrow": "当前账户",
     "existingSessionTitle": "您已登录 BELTRIP",
@@ -208,7 +208,7 @@
     "savedHint": "收藏的文章",
     "more": "更多",
     "mainNavigation": "主导航",
-    "homeAria": "BELTRIP 家"
+    "homeAria": "BELTRIP 首页"
   },
   "subscription": {
     "free": "免费",
@@ -238,7 +238,7 @@
     "tiers": {
       "free": "免费",
       "paid": "付费",
-      "escort": "护航"
+      "escort": "陪同服务"
     },
     "tierBenefits": {
       "free": [
@@ -438,8 +438,8 @@
         "fill": "天数："
       },
       "company": {
-        "label": "公司简介",
-        "fill": "旅行时携带："
+        "label": "同伴",
+        "fill": "同行者："
       },
       "interests": {
         "label": "兴趣",
@@ -637,7 +637,7 @@
     "passwordDesc": "更改您的登录密码",
     "emailChangeNote": "可在个人资料中修改邮箱",
     "accentColor": "强调色",
-    "accentColorDesc": "按钮、链接、状态和活动元素的强调",
+    "accentColorDesc": "按钮、链接、状态和活动元素的强调色",
     "accentCornflower": "矢车菊蓝",
     "paymentCurrency": "支付货币",
     "paymentCurrencyDesc": "订阅通过 WebPay 以 BYN 结算。",
@@ -708,7 +708,7 @@
     "ctaTitle": "准备好开始旅程了吗？",
     "ctaText": "免费创建您的第一条路线 — 无需信用卡，没有时间限制。",
     "tierDescriptions": {
-      "free": "第一眼：必备的旅行规划工具。",
+      "free": "初次体验：必备的旅行规划工具。",
       "paid": "对于活跃的旅行者：无限的路线和团体旅行。",
       "escort": "专属经理、路线调整与旅途支持。"
     },
@@ -741,7 +741,7 @@
         "a": "目前按所选付费期限一次性开通，不自动续费。期限结束后，如需继续使用付费功能，需要重新付款。"
       },
       "escort": {
-        "q": "护航包含哪些内容？",
+        "q": "“陪同服务”套餐包含什么？",
         "a": "专属经理会协助查找交通和住宿、调整路线，并在整个旅程中保持在线支持。"
       },
       "annual": {
@@ -809,7 +809,7 @@
     "linkCopyError": "无法复制链接",
     "copyError": "无法复制",
     "shareRouteBudget": "，预算 ~{{budget}} BYN",
-    "shareRouteText": "路线“{{destination}}”？ {{duration}}{{budget}}。创建于BELTRIP。",
+    "shareRouteText": "路线“{{destination}}”——{{duration}}{{budget}}。创建于BELTRIP。",
     "shareRouteTitle": "路线：{{destination}}",
     "savedWithoutMap": "文件已保存，但不含路线地图",
     "city": "城市",
@@ -1003,18 +1003,18 @@
     "groupName": "群组名称",
     "editGroupName": "编辑名称",
     "dateInvalid": "请输入有效的开始日期",
-    "noteSaved": "注释已保存",
-    "groupNote": "主办方备注",
+    "noteSaved": "备注已保存",
+    "groupNote": "组织者备注",
     "editNote": "编辑备注",
-    "notePlaceholder": "为群组成员添加注释...",
+    "notePlaceholder": "为群组成员添加备注...",
     "noteEmptyOrganizer": "为群组成员添加注释...",
-    "noteEmptyMember": "主办方尚未添加备注",
-    "acceptedTitle": "接受邀请",
-    "declinedTitle": "拒绝了邀请",
+    "noteEmptyMember": "组织者尚未添加备注",
+    "acceptedTitle": "已接受邀请",
+    "declinedTitle": "已拒绝邀请",
     "revokedTitle": "已取消的邀请",
     "expiredTitle": "已过期的邀请",
     "accepted": "已接受",
-    "declined": "被拒绝",
+    "declined": "已拒绝",
     "revoked": "已取消",
     "expired": "已过期"
   },
@@ -1084,7 +1084,7 @@
     "faq4q": "可以规划团队旅行吗？",
     "faq4a": "可以！组织者创建团队并邀请成员，每个人选择感兴趣的地点，AI 会优化共同路线。",
     "footerPrivacy": "隐私政策",
-    "footerTerms": "服务条款",
+    "footerTerms": "使用条款",
     "footerContacts": "联系方式",
     "footerAbout": "关于",
     "footerCopy": "© {{year}} 白俄罗斯旅游信息中心 - TIC Belarus",
@@ -1092,7 +1092,7 @@
     "mockMsg1": "你好！我是 AI 向导，你的白俄罗斯导游。想去哪里？",
     "mockMsg2": "我想周末看城堡",
     "mockMsg3": "好选择！我推荐路线：米尔城堡 → 涅斯维日城堡 → 科萨瓦宫。约 200 公里，2 天，预算约 150 BYN。",
-    "footerBrand": "BELTRIP ？白俄罗斯旅行计划",
+    "footerBrand": "BELTRIP——白俄罗斯旅行计划",
     "footerDeveloper": "开发：dioxoid.com"
   },
   "blog": {
@@ -1142,7 +1142,7 @@
     "sendVerificationAgain": "再次发送验证码",
     "footerAbout": "关于",
     "footerPrivacy": "隐私政策",
-    "footerTerms": "服务条款",
+    "footerTerms": "使用条款",
     "footerContacts": "联系方式",
     "footerDev": "由 dioxoid.com 开发",
     "mobileNav": "移动导航"
@@ -1238,8 +1238,8 @@
     "participantCount_other": "{{count}} 参与者",
     "inputHint": "Enter 发送，Shift + Enter 换行",
     "humanTyping": "{{names}} 正在输入",
-    "createPoll": "创建调查",
-    "stopLocation": "停止广播某个位置",
+    "createPoll": "创建投票",
+    "stopLocation": "停止共享位置",
     "shareLocation": "分享位置",
     "removeOption": "删除选项",
     "addOption": "添加一个选项",
@@ -1338,6 +1338,7 @@
   "blogExtra": {
     "loginRequired": "请登录注册账号后提交文章。",
     "fillRequired": "请填写标题、摘要和正文（至少几段）。",
+    "tooLong": "文字过长：标题最多 {{title}} 个字符，描述最多 {{excerpt}} 个，正文最多 {{content}} 个。",
     "submitted": "文章已提交审核",
     "modalTitle": "撰写博客文章",
     "modalSub": "注册用户可以提交路线、地点评测或旅行笔记。内容在发布前会经过审核。",
@@ -1452,12 +1453,12 @@
       "分摊预算"
     ],
     "alisaHelp": "帮助计划旅行",
-    "viewOnMap": "在地图上",
+    "viewOnMap": "在地图上查看",
     "details": "详情",
-    "tripReady": "准备好",
-    "tripSoon": "即将推出",
+    "tripReady": "已就绪",
+    "tripSoon": "即将出发",
     "tripPlanning": "规划",
-    "tripStarting": "首页",
+    "tripStarting": "刚开始",
     "tripEnded": "已结束",
     "daysLeft_one": "还剩 {{count}} 天",
     "daysLeft_few": "还剩 {{count}} 天",
@@ -1581,7 +1582,8 @@
           "bus": "巴士",
           "flight": "飞机",
           "walking": "步行",
-          "bike": "自行车"
+          "bike": "自行车",
+          "mixed": "混合"
         },
         "alesyaItems": [
           {
@@ -1611,10 +1613,10 @@
         ]
       },
       "routeApplied": "路线已更新",
-      "alesyaRouteApplied_one": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。",
-      "alesyaRouteApplied_few": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。",
-      "alesyaRouteApplied_many": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。",
-      "alesyaRouteApplied_other": "完成 - **{{count}}** 在路线上停靠。查看“路线”部分。"
+      "alesyaRouteApplied_one": "完成：路线中有 **{{count}}** 个站点。请查看“路线”部分。",
+      "alesyaRouteApplied_few": "完成：路线中有 **{{count}}** 个站点。请查看“路线”部分。",
+      "alesyaRouteApplied_many": "完成：路线中有 **{{count}}** 个站点。请查看“路线”部分。",
+      "alesyaRouteApplied_other": "完成：路线中有 **{{count}}** 个站点。请查看“路线”部分。"
     },
     "assistant": {
       "open": "打开 Alesya 助手",
@@ -1636,7 +1638,7 @@
         "assistant": "我是「{{tripName}}」的 AI 导游 Alesya。可以询问路线、预算、地点或日程。",
         "booking": "「{{tripName}}」的预订。我会帮你查找车票并使用已保存的票。",
         "notes": "「{{tripName}}」的笔记。我会展示列表、/ 命令和协作编辑。",
-        "settings": "«{{tripName}}» 的设置。在此编辑姓名、日期、目的地并管理参与者。"
+        "settings": "「{{tripName}}」的设置。在此编辑名称、日期、目的地并管理参与者。"
       },
       "spots": {
         "groupInvite": "邀请",
@@ -1673,7 +1675,7 @@
         "bookingSaved": "已购车票——在路线中也可查看。",
         "notesList": "共享清单和团队创意。",
         "notesCreate": "创建带 / 命令的笔记，供 Alesya 使用。",
-        "settingsSave": "保存姓名、日期、目的地和组织者注释。",
+        "settingsSave": "保存名称、日期、目的地和组织者备注。",
         "settingsMembers": "参与者列表和快速邀请。"
       },
       "prompts": {
@@ -1708,10 +1710,10 @@
       "descriptionPlaceholder": "简要描述计划和目标",
       "organizerNote": "主办方备注",
       "tripMode": "行程形式",
-      "modeSolo": "独奏",
-      "modeGroup": "集团",
+      "modeSolo": "单人",
+      "modeGroup": "团体",
       "participants": "参加者",
-      "openGroup": "更多群组",
+      "openGroup": "在群组中查看详情",
       "manageGroup": "管理群组和状态",
       "noMembers": "还没有参与者 - 邀请朋友。",
       "pendingInvites": "待处理的邀请",
@@ -1732,7 +1734,7 @@
       "billingDesc": "组织者可以一次为整个团队付款，或让每位参与者自行购买订阅。",
       "billingAction": "管理付款",
       "dates": "旅行日期",
-      "nameDesc": "这次旅行如何出现在您的工作空间中。",
+      "nameDesc": "行程在工作区中显示的名称。",
       "destinationDesc": "主要路线或目的地。",
       "descriptionDesc": "计划和目标的简要概述。",
       "datesDesc": "旅行的开始和结束。",
@@ -1746,7 +1748,7 @@
       "deleteTripConfirmMessage": "此操作将永久删除“{{name}}”及所有相关数据。",
       "deleteTripConfirm": "永久删除",
       "deleteTripError": "无法删除行程",
-      "exportSection": "出口",
+      "exportSection": "导出",
       "exportPdfDesc": "下载包含路线计划和您个人预算的 PDF。从“路线”页面导出时还会包含地图。",
       "exportExcelTitle": "Excel 路线与预算",
       "exportExcelDesc": "下载按天路线和您的个人预算。",
@@ -2058,14 +2060,14 @@
       "invalidTime": "输入正确的时间",
       "timeBeforePrevious": "时间必须晚于前一点",
       "timeAfterNext": "时间必须早于下一个点",
-      "timeSaveError": "未能节省时间",
+      "timeSaveError": "无法保存时间",
       "loadError": "无法加载路线",
-      "removeStopError": "无法将停止点与目录匹配",
+      "removeStopError": "无法将该站点与目录匹配",
       "removeGeneratedStopError": "该地点不能从路线中移除",
       "viewList": "列表",
       "viewMap": "地图",
       "addFirstStop": "添加第一站",
-      "exportPdfEmpty": "路线依然空荡荡",
+      "exportPdfEmpty": "路线暂时为空",
       "exportPdfError": "无法导出 PDF",
       "freeDayTitle": "空闲日：缩短行程日期",
       "freeDayDescription": "请缩短行程日期。",
@@ -2173,21 +2175,21 @@
       "alesyaDismiss": "暂不",
       "alesyaSearching": "Alesya 正在查找实惠餐厅…",
       "loadError": "无法加载预算",
-      "budgetSaveError": "未能节省预算",
+      "budgetSaveError": "无法保存预算",
       "capExceeded": "金额过大。上限为 1,000,000 BYN，其他货币按汇率折算。",
       "budgetUpdated": "预算已更新",
       "budgetInvalid": "请输入正确的预算金额",
       "setTotalFirst": "首先，输入您的总预算。",
       "categoryLimitUpdated": "类别限制已更新",
-      "expenseSaveError": "未能节省开支",
+      "expenseSaveError": "无法保存支出",
       "editBudget": "设定预算",
       "quickAdjust": "快速设置",
       "categoryChart": "预算类别图",
-      "spent": "花费了",
+      "spent": "已花费",
       "chartEmpty": "设置预算限制或添加费用以填充图表。",
       "ledgerEmpty": "还没有任何费用",
       "ledgerEmptyHint": "添加第一笔费用，它会出现在这里",
-      "editBudgetHint": "更改总体限制和类别分布",
+      "editBudgetHint": "修改总限额和类别分配",
       "totalBudgetLimit": "总限额",
       "categoryLimits": "按类别限制",
       "distributeEvenly": "平均分配",
@@ -2549,7 +2551,7 @@
       "calendar": "日历",
       "routeUpdate": "更新的路线",
       "applyRoute": "应用路线",
-      "apply": "申请"
+      "apply": "应用"
     },
     "unavailable": {
       "missingTitle": "未找到该行程",
@@ -2639,7 +2641,7 @@
     "emptyText": "添加出行前需要完成的事项",
     "emptyFilter": "该成员暂无任务",
     "title": "旅行清单",
-    "remaining": "{{count}} 左",
+    "remaining": "剩余：{{count}}",
     "mine": "我的",
     "placeholder": "需要做什么？",
     "completed": "已完成 ({{count}})",
@@ -2830,7 +2832,7 @@
     "removeFromChip": "从日程移除 {{name}}",
     "exportIcsBtn": "导出 .ics",
     "dropHint": "按住并拖动此处的活动",
-    "day": "? {{day}} ?",
+    "day": "第 {{day}} 天",
     "unscheduled": "无日期",
     "exportIcsTitle": "导出为 .ics（Google Calendar、Apple Calendar）"
   },
@@ -2843,8 +2845,8 @@
     "documents": "文档",
     "lastUpdated": "最后更新：{{date}}",
     "dateValue": "2026 年 1 月 1 日",
-    "emailPrivacy": "privacy@vandrouka.by",
-    "emailLegal": "legal@vandrouka.by"
+    "emailPrivacy": "privacy@beltripplanner.com",
+    "emailLegal": "beltripplanner@gmail.com"
   },
   "privacy": {
     "title": "隐私政策",
@@ -2869,9 +2871,9 @@
     "s6Item2": "更正不准确数据的权利。",
     "s6Item3": "删除数据的权利（\"被遗忘权\"）。",
     "s6Item4": "撤回数据处理同意的权利。",
-    "s6Text": "如需行使上述权利，请联系：{{email}}",
+    "s6Text": "如需行使上述权利，请联系：<email>{{email}}</email>",
     "s7Title": "7. 联系方式",
-    "s7Text": "如有隐私相关问题，请联系：{{email}}\nTourist Information Centre for Belarus，明斯克，白俄罗斯。",
+    "s7Text": "如有隐私相关问题，请联系：<email>{{email}}</email><br/>Tourist Information Centre for Belarus，明斯克，白俄罗斯。",
     "s7TextLine1": "如有隐私相关问题，请联系：{{email}}",
     "s7TextLine2": "Tourist Information Centre for Belarus，明斯克，白俄罗斯。"
   },
@@ -2952,7 +2954,7 @@
     "s8Title": "8. 适用法律",
     "s8Text": "本条款受白俄罗斯共和国法律管辖。争议和申诉按照白俄罗斯共和国适用法律规定的程序处理。",
     "s9Title": "9. 联系方式",
-    "s9Text": "如需咨询使用条款，请联系：{{email}}"
+    "s9Text": "如需咨询使用条款，请联系：<email>{{email}}</email>"
   },
   "onboarding": {
     "close": "关闭",
@@ -3254,7 +3256,7 @@
     "summaryTitle": "您的旅行快准备好了！",
     "summarySubtitle": "一切顺利！Alesya 正在根据您的偏好规划理想路线。",
     "summaryDetailsTitle": "旅行详情",
-    "summaryDetailsSubtitle": "已从引导流程生成",
+    "summaryDetailsSubtitle": "规划已完成",
     "summaryDestination": "目的地",
     "summaryDestinationFallback": "白俄罗斯之旅",
     "summaryDates": "日期",
@@ -3283,7 +3285,7 @@
     "transportMapSuggestHint": "Alesya 将最终确定路线。",
     "bestSeason": "最佳季节",
     "transportActionOpenMapRoute": "打开地图路线",
-    "transportExternalConfirm": "让我们打开提供商的页面。在那里检查时刻表并签发门票。"
+    "transportExternalConfirm": "将打开服务商页面。请在那里查看时刻表并购票。"
   },
   "metadata": {
     "settingsDescription": "BELTRIP 的账户、主题、通知和语言设置。",
@@ -3427,8 +3429,8 @@
     "support": "支持",
     "sentTitle": "消息已发送！",
     "sentText": "我们已收到您的留言，并将在 1 个工作日内回复。",
-    "sendAnother": "再发送一个",
-    "name": "名称",
+    "sendAnother": "再发送一条",
+    "name": "姓名",
     "namePlaceholder": "你的名字",
     "emailPlaceholder": "your@email.com",
     "subject": "主题",
@@ -3451,12 +3453,12 @@
     "viewHint": "扫描二维码即可打开只读路线；该链接不授予编辑或加入团队的权限。"
   },
   "profileScreen": {
-    "profile": "公司简介",
+    "profile": "个人资料",
     "profileCenter": "简介中心",
     "backToDashboard": "返回仪表板",
-    "sectionsAria": "型材截面",
+    "sectionsAria": "个人资料栏目",
     "traveler": "旅行者",
-    "initialsFallback": "室速",
+    "initialsFallback": "VT",
     "emailNotSet": "电子邮件未设置",
     "homeCityNotSet": "未设置家乡城市",
     "avatarAria": "{{name}} 头像",
@@ -3477,7 +3479,7 @@
       "overview": "概述",
       "security": "安全性",
       "billing": "计费",
-      "notifications": "警报",
+      "notifications": "通知",
       "privacy": "隐私",
       "support": "帮助",
       "danger": "危险"
@@ -3492,7 +3494,7 @@
     },
     "friend": {
       "fallbackName": "新朋友",
-      "initialsFallback": "核因子",
+      "initialsFallback": "NF",
       "invitePending": "邀请待定",
       "addFriend": "添加好友",
       "travelBuddy": "旅伴",
@@ -3570,11 +3572,11 @@
       "push": "推送通知",
       "pushDesc": "活跃行程的快速提醒。",
       "tripReminders": "行程提醒",
-      "tripRemindersDesc": "日期、转移、清单。",
+      "tripRemindersDesc": "日期、接送、清单。",
       "friendInvites": "好友/群组邀请",
-      "friendInvitesDesc": "社会规划活动。",
+      "friendInvitesDesc": "共同规划的动态。",
       "alesyaSuggestions": "Alesya 建议",
-      "alesyaSuggestionsDesc": "AI 辅助路线轻推。"
+      "alesyaSuggestionsDesc": "AI 助手的路线提示。"
     },
     "privacy": {
       "profileVisibility": "个人资料可见性",
@@ -3582,14 +3584,14 @@
       "friendDiscovery": "好友发现",
       "friendDiscoveryDesc": "让朋友通过电子邮件/姓名找到您。",
       "analytics": "产品分析",
-      "analyticsDesc": "分享产品质量的匿名使用情况。",
-      "savePrivacy": "保存隐私",
+      "analyticsDesc": "分享匿名使用数据，帮助改进产品质量。",
+      "savePrivacy": "保存隐私设置",
       "exportData": "导出我的数据"
     },
     "visibility": {
-      "Public": "公共",
+      "Public": "公开",
       "Friends": "朋友",
-      "Private": "私人",
+      "Private": "私密",
       "InviteOnly": "仅限受邀者"
     },
     "support": {
@@ -3613,7 +3615,7 @@
       "message": "留言",
       "sendRequest": "发送请求",
       "recentRequests": "最近的请求",
-      "noTickets": "尚无支持票。",
+      "noTickets": "暂无支持请求。",
       "types": {
         "bug": "错误报告",
         "support": "联系支持人员",
@@ -3626,13 +3628,13 @@
       }
     },
     "ticketStatus": {
-      "Open": "打开",
+      "Open": "待处理",
       "Resolved": "已解决"
     },
     "danger": {
       "deleteToken": "删除",
       "exportFirst": "先导出数据",
-      "exportFirstDesc": "在进行破坏性操作之前下载配置文件/首选项。",
+      "exportFirstDesc": "进行不可撤销的操作前，请先下载个人资料和设置。",
       "exportData": "导出数据",
       "logoutAllDevices": "退出登录",
       "logoutAllDevicesDesc": "结束此设备上的当前会话。",
@@ -3654,11 +3656,11 @@
       "planSelected": "已选择 {{plan}} 计划。",
       "notificationsSaved": "已保存通知设置。",
       "privacySaved": "已保存隐私设置。",
-      "exportDownloaded": "配置文件导出已下载。",
+      "exportDownloaded": "个人资料导出文件已下载。",
       "supportMinChars": "至少写8个字符。",
-      "supportCreated": "已创建支持票证。",
-      "dataExported": "数据导出。",
-      "typeDeleteFirst": "首先输入 {{token}}。",
+      "supportCreated": "支持请求已创建。",
+      "dataExported": "数据已导出。",
+      "typeDeleteFirst": "请先输入 {{token}}。",
       "localDeleted": "本地配置文件已删除，会话已关闭。",
       "avatarUpdated": "头像已更新。",
       "coverUpdated": "封面已更新。",
@@ -3694,7 +3696,7 @@
       "unavailable": "天气不可用"
     },
     "status": {
-      "planned": "计划中的",
+      "planned": "已计划",
       "in-progress": "进行中",
       "completed": "已完成"
     },
@@ -3702,10 +3704,11 @@
       "title": "我的旅行",
       "all": "所有行程",
       "new": "新旅程",
-      "createAria": "创造新旅程",
+      "createAria": "创建新行程",
       "createTitle": "创造新旅程",
       "createText": "开始计划你的下一次冒险",
       "empty": "还没有旅行。创建您的第一条路线并在此处查看。",
+      "loadError": "无法加载行程",
       "openTrip": "打开{{name}}",
       "datesNotSet": "日期未定",
       "untitled": "无题旅行",
@@ -3720,7 +3723,7 @@
     "friends": {
       "title": "朋友",
       "fallbackName": "新朋友",
-      "initialsFallback": "核因子",
+      "initialsFallback": "NF",
       "invitePending": "邀请待定",
       "linkCopied": "邀请链接已复制。",
       "addTravelBuddy": "添加旅伴",
@@ -3735,7 +3738,7 @@
       "searchPlaceholder": "找朋友...",
       "addFriend": "添加好友",
       "travelBuddies": "我的旅行伙伴",
-      "shared": "{{count}} 共享",
+      "shared": "共同行程：{{count}}",
       "noMatch": "没有好友匹配 {{query}}。",
       "empty": "还没有朋友。邀请某人一起计划。",
       "inviteInvalid": "邀请链接无效。",
@@ -3766,11 +3769,11 @@
     },
     "profile": {
       "traveler": "BELTRIP 旅行者",
-      "initialsFallback": "室速",
+      "initialsFallback": "VT",
       "view": "查看个人资料",
       "yourProfile": "您的个人资料",
       "helpCenter": "帮助中心",
-      "short": "公司简介"
+      "short": "个人资料"
     }
   },
   "faqPage": {
@@ -3847,7 +3850,7 @@
       },
       {
         "title": "旅行陪同",
-        "text": "“护航”套餐可由行程协调员协助处理票务、住宿、接送和游览。"
+        "text": "“陪同服务”套餐可由行程协调员协助处理票务、住宿、接送和游览。"
       },
       {
         "title": "快速开始",
@@ -3887,6 +3890,13 @@
     "name-asc": "名称 A-Z",
     "votes-desc": "投票 ↓"
   },
+  "dragAndDrop": {
+    "instructions": "按空格键拿起项目，用方向键移动，再次按空格键放下，按 Escape 键取消。",
+    "started": "{{name}}：已拿起",
+    "over": "{{name}}：新位置 — {{target}}",
+    "dropped": "{{name}}：已放下",
+    "cancelled": "{{name}}：已取消移动"
+  },
   "theme": {
     "label": "主题",
     "light": "浅色",
@@ -3896,6 +3906,12 @@
   "errorBoundary": {
     "title": "出了点问题",
     "message": "发生了意外错误。"
+  },
+  "apiErrors": {
+    "timeout": "服务器响应时间过长，请几秒后重试。",
+    "network": "BELTRIP 暂时无法访问，请检查网络连接后重试。",
+    "unavailable": "BELTRIP 暂时无法访问，请几秒后重试。",
+    "failed": "请求失败，请几秒后重试。"
   },
   "tripSkeleton": {
     "chat": "正在加载聊天",
@@ -3910,7 +3926,7 @@
   },
   "cookie": {
     "title": "Cookie 授权",
-    "text": "我们使用 cookie 为网站功能、身份验证和语言偏好提供服务。详情请参阅隐私政策。",
+    "text": "我们使用 cookie 来支持网站功能、身份验证、语言偏好和使用情况分析。详情请参阅隐私政策。",
     "accept": "接受",
     "dismiss": "关闭"
   },
@@ -3935,41 +3951,41 @@
     "subtype": {
       "flight": "航班",
       "hotel": "酒店",
-      "transfer": "转乘"
+      "transfer": "接送"
     },
     "fieldRequired": "请输入您的姓名",
-    "emailRequired": "请输入正确的email",
+    "emailRequired": "请输入有效的邮箱",
     "error": "提交申请失败。再试一次。",
-    "formTitle": "申请支持",
+    "formTitle": "申请陪同服务",
     "formSubtitle": "经理将在24小时内与您联系",
     "success": "申请已发送！",
     "successDesc": "我们的经理将在 24 小时内通过指定的 email 或电话号码与您联系。",
-    "preferences": "愿望",
-    "preferencesHint": "舱位、行李、其他愿望...",
+    "preferences": "要求",
+    "preferencesHint": "舱位、行李、其他要求...",
     "hotelHint": "星级、地区、早餐...",
     "transferDate": "日期",
     "passengerCount": "乘客",
-    "pickup": "从哪里来",
+    "pickup": "出发地",
     "pickupHint": "机场、地址...",
-    "destination": "哪里",
+    "destination": "目的地",
     "destinationHint": "酒店、地址...",
-    "transferHint": "汽车类型、愿望...",
+    "transferHint": "车型、要求...",
     "contactSection": "联系方式",
     "contact": {
       "name": "你的名字",
       "email": "电子邮箱",
-      "phone": "电话/电报"
+      "phone": "电话 / Telegram"
     },
-    "namePlaceholder": "如何联系您",
+    "namePlaceholder": "如何称呼您",
     "sending": "正在发送...",
     "submit": "发送请求"
   },
   "smartTips": {
     "prefsTitle": "参与者的偏好",
-    "prefsDesc_one": "{{count}} 成员未表明偏好",
-    "prefsDesc_few": "{{count}} 成员未表明偏好",
-    "prefsDesc_many": "{{count}} 成员未表明偏好",
-    "prefsDesc_other": "{{count}} 成员未表明偏好",
+    "prefsDesc_one": "{{count}} 位成员未填写偏好",
+    "prefsDesc_few": "{{count}} 位成员未填写偏好",
+    "prefsDesc_many": "{{count}} 位成员未填写偏好",
+    "prefsDesc_other": "{{count}} 位成员未填写偏好",
     "fillPrefs": "填写",
     "datesTitle": "旅行日期",
     "datesDesc": "输入旅行日期以预订住宿和门票",
@@ -3987,15 +4003,15 @@
   },
   "overview": "概述",
   "notSpecified": "尚未设定",
-  "fromDate": "来自 {{date}}",
-  "untilDate": "直到 {{date}}",
+  "fromDate": "从 {{date}}",
+  "untilDate": "至 {{date}}",
   "flexibleDates": "灵活的日期",
   "duration": "{{days}} 天 · {{nights}} 晚",
   "budgetValue": "~{{amount}} {{currency}}",
   "budgetTracked": "{{amount}} {{currency}} 跟踪",
   "routeEmpty": "在路线中添加停靠点 — Alesya 将更新摘要",
-  "routeMore": "{{route}} 和 {{count}} 更多",
-  "departure": "来自",
+  "routeMore": "{{route}}，还有 {{count}} 个",
+  "departure": "出发地",
   "dates": "日期",
   "transport": "交通",
   "goal": "行程目标",
@@ -4047,9 +4063,9 @@
     ]
   },
   "events": {
-    "title": "活動",
+    "title": "活动",
     "dashboardTitle": "活动",
-    "dashboardSubtitle": "BELTRIP 活动日历，与落地页使用同一数据源。",
+    "dashboardSubtitle": "按日期和类别查看白俄罗斯的活动。",
     "dashboardCategories": "活动类别",
     "viewAll": "查看全部",
     "backHome": "返回首页",
@@ -4066,7 +4082,7 @@
     "archiveAvailable": "打开 2024 年归档查看官方来源文件中的活动。",
     "openArchive2024": "打开 2024 年日历",
     "dashboardAllEvents": "全部活动（{{count}}）",
-    "dashboardAllEventsHint": "已提供照片的完整活动卡片列表。"
+    "dashboardAllEventsHint": "所有日期的活动，按时间排序。"
   },
   "journal": {
     "title": "杂志",
@@ -4082,7 +4098,7 @@
   },
   "article": {
     "notFound": "未找到文章",
-    "back": "返回日志",
+    "back": "返回杂志",
     "likedTitle": "喜欢这篇文章吗？",
     "likedText": "使用我们的规划工具为您下一次的旅行做好准备。",
     "cta": "规划您的行程"
@@ -4478,6 +4494,7 @@
     "webpayPendingAction": "支付接入中"
   },
   "publicUi": {
+    "pageNotFound": "页面未找到",
     "photoUnavailable": "暂无照片",
     "selectTripBeforeEvent": "请先选择一个行程，再将此活动添加到路线中。",
     "ratingOutOfFive": "评分：{{rating}} / 5",
@@ -4486,6 +4503,8 @@
     "chooseMonth": "选择月份",
     "previousDate": "上一天",
     "nextDate": "下一天",
+    "previousPlace": "上一个地点",
+    "nextPlace": "下一个地点",
     "general": "通用"
   }
 }

@@ -1,5 +1,6 @@
 import type { Coordinates } from "@/lib/mapApi";
 import type { RouteLeg, RouteLegMode, RouteStop } from "@/types/tripRoute";
+import { localizedValue } from "@/i18n/locales";
 import { haversineKm } from "@/lib/routeGeo";
 import { estimateTransportMetrics } from "@/lib/transportEstimator";
 
@@ -21,27 +22,31 @@ export function isPlaceholderLegMetrics(leg: RouteLeg): boolean {
   return leg.duration === PLACEHOLDER_LEG_DURATION && leg.distance === PLACEHOLDER_LEG_DISTANCE;
 }
 
+/** Written here, because browsers have no Belarusian names of units. */
+const UNITS = {
+  ru: { meters: "м", kilometers: "км", hours: "ч", minutes: "мин" },
+  be: { meters: "м", kilometers: "км", hours: "г", minutes: "хв" },
+  en: { meters: "m", kilometers: "km", hours: "h", minutes: "min" },
+  zh: { meters: "米", kilometers: "公里", hours: "小时", minutes: "分钟" },
+};
+
 export function formatRouteDistance(meters: number, locale: string): string {
-  if (meters < 1000) {
-    const rounded = Math.round(meters);
-    return locale.startsWith("ru") ? `${rounded} м` : `${rounded} m`;
-  }
+  const units = localizedValue(UNITS, locale);
+  if (meters < 1000) return `${Math.round(meters)} ${units.meters}`;
   const exactKm = meters / 1000;
   const km = exactKm < 10 ? exactKm.toFixed(1) : Math.round(exactKm);
-  return locale.startsWith("ru") ? `${km} км` : `${km} km`;
+  return `${km} ${units.kilometers}`;
 }
 
 export function formatRouteDuration(seconds: number, locale: string): string {
+  const units = localizedValue(UNITS, locale);
   const totalMinutes = Math.max(1, Math.round(seconds / 60));
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  if (hours > 0) {
-    if (minutes === 0) return locale.startsWith("ru") ? `${hours} ч` : `${hours} h`;
-    return locale.startsWith("ru")
-      ? `${hours} ч ${minutes} мин`
-      : `${hours} h ${minutes} min`;
-  }
-  return locale.startsWith("ru") ? `${minutes} мин` : `${minutes} min`;
+  return [
+    hours > 0 ? `${hours} ${units.hours}` : "",
+    minutes > 0 ? `${minutes} ${units.minutes}` : "",
+  ].filter(Boolean).join(" ");
 }
 
 export async function computeLegMetrics(

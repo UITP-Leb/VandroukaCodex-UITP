@@ -807,6 +807,15 @@
   }
 }
 
+// A list of friends or news without entries; the friends grid must not squeeze it into one column.
+.emptyState {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--c-plum-text-muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
 .friendGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(260px, 1fr));
