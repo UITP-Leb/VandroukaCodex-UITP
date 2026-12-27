@@ -70,12 +70,12 @@ export const createPlanSlice: TripsSlice<
   addBooking: async (tripId, booking) => {
     let saved = booking;
     if (!getIsGuest()) {
-      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...payload } = booking;
+      const { createdAt: _createdAt, updatedAt: _updatedAt, ...payload } = booking;
       saved = mapApiBooking(await api.post<any>(`/trips/${tripId}/bookings`, payload));
     }
     set((state) => ({
       trips: state.trips.map((t) =>
-        t.id === tripId ? { ...t, bookings: [...t.bookings, saved] } : t
+        t.id === tripId ? { ...t, bookings: [...t.bookings.filter((item) => item.id !== saved.id), saved] } : t
       ),
     }));
   },

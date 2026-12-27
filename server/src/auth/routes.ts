@@ -709,6 +709,7 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
     }
   }
 
+  const leftTripIds: string[] = [];
   const changedTripIds: string[] = [];
   await runInTransaction(async (client) => {
     // Every trip is locked first, like in any other change of a trip.
@@ -803,6 +804,7 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
     // Remove membership in every surviving trip, not only trips the user owned.
     await client.query("DELETE FROM trip_members WHERE user_id = $1", [user.id]);
     for (const { trip_id: tripId, membership_id: membershipId } of memberships.rows) {
+      leftTripIds.push(tripId);
       const changed = await releaseMemberPlacesInTx(client, { tripId, membershipId, actorUserId: null });
       if (changed) changedTripIds.push(tripId);
     }
@@ -827,6 +829,11 @@ authRouter.delete("/me", requireAuth, async (req: AuthedRequest, res) => {
   await removeUnusedAvatarFile(user.avatar);
 
   for (const tripId of changedTripIds) hub.broadcast(tripId, { type: "activity_selections_updated", tripId });
+  // The same messages as for a member who leaves: open pages show the people and the organizer of now.
+  for (const tripId of leftTripIds) {
+    hub.broadcast(tripId, { type: "member_left", userId: user.id });
+    hub.disconnectUser(tripId, user.id, "You left the trip");
+  }
   res.json({ ok: true, message: "Аккаунт удалён" });
 });
 

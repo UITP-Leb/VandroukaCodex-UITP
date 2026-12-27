@@ -4456,6 +4456,7 @@
     "grantEscort": "授予 Escort 30 天",
     "revoke": "取消测试订阅",
     "loading": "正在加载账单…",
+    "loadError": "无法加载您的套餐",
     "inviteReason": "您加入了一个由每位参与者自行购买订阅的团队。",
     "groupAccessReason": "加入该团队是免费的。使用群组聊天和 Alesya 需要有效订阅或由组织者完成付款。",
     "organizerPending": "组织者选择为整个团队付款；付款成功后将自动开放付费功能。",

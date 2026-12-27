@@ -4456,6 +4456,7 @@
     "grantEscort": "Grant Escort for 30 days",
     "revoke": "Revoke test subscription",
     "loading": "Loading billing…",
+    "loadError": "Could not load your plan",
     "inviteReason": "You joined a group where each participant pays for their own subscription.",
     "groupAccessReason": "Joining this group is free. The group chat and Alesya require an active subscription or organizer payment.",
     "organizerPending": "The organizer chose whole-group payment. Paid features will open after the organizer payment succeeds.",

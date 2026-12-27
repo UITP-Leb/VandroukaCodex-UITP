@@ -69,6 +69,14 @@ test("a new account goes from registration through its profile to the page it ca
     await page.goto(`/ru/register?redirect=${encodeURIComponent("/ru/dashboard/friends")}`, { waitUntil: "domcontentloaded" });
 
     await city.fill("Минск");
+    // The profile is loaded again after a new picture: what was typed so far stays.
+    const picture = "/beltrip-logo.png";
+    await page.route(/\/uploads\/avatar$/, (route) => route.fulfill({ json: { avatar: picture, url: picture } }));
+    const loadedAgain = page.waitForResponse((response) => response.request().method() === "GET" && /\/remote-api\/profile$/.test(response.url()));
+    await page.locator('input[type="file"]').setInputFiles({ name: "me.png", mimeType: "image/png", buffer: Buffer.from("picture") });
+    await loadedAgain;
+    await page.waitForTimeout(300);
+    await expect(city).toHaveValue("Минск");
     const next = page.getByRole("button", { name: "Далее", exact: true });
     await next.click();
     await expect(page.getByRole("heading", { name: "Уведомления и приватность" })).toBeVisible();
@@ -116,6 +124,18 @@ test("a page asks for the session once", async ({ page }) => {
   await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible();
   await page.waitForTimeout(1_000);
   expect(requests).toBeLessThanOrEqual(1);
+
+  await dismissCookieConsent(page);
+  await signIn(page, process.env.QA_MEMBER_EMAIL, process.env.QA_MEMBER_PASSWORD);
+  await expect(page).toHaveURL(/\/ru\/dashboard\/trips$/, { timeout: 20_000 });
+  await page.goto("/ru/dashboard/settings", { waitUntil: "load" });
+  await page.waitForTimeout(1_000);
+  requests = 0;
+  await page.getByRole("button", { name: "Выйти", exact: true }).last().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Выйти" }).click();
+  await expect(page.getByLabel("Пароль", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(requests).toBeLessThanOrEqual(1);
 });
 
 // The development server signs every visitor in as a guest, so this one needs the production build.
@@ -148,6 +168,32 @@ test("another person's session in the browser does not answer for an unconfirmed
     await signIn(page, email, PASSWORD);
     await expect(page.getByLabel("Код подтверждения", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/ru\/auth$/);
+  } finally {
+    await removeAccount(email);
+  }
+});
+
+test("a deleted account leaves the browser: its data and its name in the list of accounts", async ({ page, request }) => {
+  const email = newAddress();
+  try {
+    await request.post(`${apiBase}/api/auth/register`, { data: { email, password: PASSWORD, name: "QA Leaving" } });
+    await sql("UPDATE users SET is_verified = true, profile_complete = true WHERE email = $1", [email]);
+    await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
+    await dismissCookieConsent(page);
+    await signIn(page, email, PASSWORD);
+    await expect(page).toHaveURL(/\/ru\/dashboard\/trips$/, { timeout: 20_000 });
+    await page.goto("/ru/dashboard/profile/danger", { waitUntil: "domcontentloaded" });
+    await page.getByPlaceholder("УДАЛИТЬ").fill("УДАЛИТЬ");
+    const refused = [];
+    page.on("response", (response) => {
+      if (response.status() >= 400 && response.url().includes("/remote-api/")) refused.push(response.url());
+    });
+    await page.getByRole("button", { name: "Удалить аккаунт" }).click();
+    await expect(page).toHaveURL(/\/ru$/, { timeout: 20_000 });
+    expect(await sql("SELECT id FROM users WHERE email = $1", [email])).toEqual([]);
+    expect(refused).toEqual([]);
+    const kept = await page.evaluate((address) => Object.keys(localStorage).filter((key) => localStorage.getItem(key).includes(address)), email);
+    expect(kept).toEqual([]);
   } finally {
     await removeAccount(email);
   }

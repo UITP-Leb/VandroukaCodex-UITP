@@ -3,9 +3,27 @@
 import { usePathname, useRouter } from "next/navigation";
 import { LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Loader } from "@/components/ui";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import styles from "./TripChatView.module.scss";
+
+/** Shown instead of a remembered refusal, which can be from before the payment, until the server has answered. */
+export function TripChatAccessCheck({ hasFailed, onRetry }: { hasFailed: boolean; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.paywall}>
+      {hasFailed ? (
+        <>
+          <p role="alert">{t("subscription.accessCheckFailed")}</p>
+          <button type="button" onClick={onRetry}>{t("common.retry")}</button>
+        </>
+      ) : (
+        <Loader />
+      )}
+    </div>
+  );
+}
 
 /** Takes the place of the group chat for a participant whose plan does not include it. */
 export function TripChatPaywall({ tripId }: { tripId: string }) {

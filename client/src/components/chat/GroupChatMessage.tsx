@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ALESYA_NAME } from "../../lib/alesyaMentions";
 import { normalizeAppLocale } from "../../lib/dateUtils";
 import { groupLifecycleCopy } from "../../lib/groupLifecycleCopy";
-import { isTripSummarySystemMessage } from "../../lib/tripSummarySystemMessage";
+import { isTripSummarySystemMessage, systemNoticeText } from "../../lib/tripSummarySystemMessage";
 import { cn } from "../../lib/utils";
 import type { GroupMessage } from "../../store/tripsStore";
 import { PollMessage } from "../PollMessage";
@@ -56,7 +56,7 @@ export function GroupChatMessage(props: GroupChatMessageProps) {
   if (message.type === "system" && !isSummary && message.text) {
     return (
       <SystemNotice {...props} sender={t("groupChatExtra.systemSender")}>
-        <SystemEventText message={message} />
+        <span>{systemNoticeText(message, t)}</span>
       </SystemNotice>
     );
   }
@@ -83,19 +83,6 @@ function DayDivider({
   const day = dayOf(message);
   if (previousMessage && dayOf(previousMessage) === day) return null;
   return <div className={styles.dayDivider}>{day}</div>;
-}
-
-function SystemEventText({ message }: { message: GroupMessage }) {
-  const { t } = useTranslation();
-  const event = message.attachments?.find((attachment) => attachment.type === "system-event");
-  if (event?.type !== "system-event") return <span>{message.text}</span>;
-  return (
-    <span>
-      {event.event === "member-left"
-        ? t("groupChatExtra.memberLeftSystem", { name: event.actorName })
-        : t("groupChatExtra.memberRemovedSystem", { name: event.actorName })}
-    </span>
-  );
 }
 
 function SystemNotice({

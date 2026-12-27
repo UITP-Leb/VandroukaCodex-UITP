@@ -15,6 +15,9 @@ export function isTripListedInDashboard(trip: Trip): boolean {
   const cs = trip.creationState;
   if (!cs) return true;
   if (cs.onboardingCompleted === true) return true;
+  // Only the organizer continues the wizard: whoever joined meanwhile has to find the trip here.
+  const role = trip.permissions?.role;
+  if (role && role !== "organizer") return true;
   // Never show a draft marked explicitly unfinished, even after dates are entered.
   if (cs.onboardingCompleted === false && cs.tripType != null && cs.step !== "placeholder") return false;
   // Trips with real content created outside onboarding (chat, quick create).

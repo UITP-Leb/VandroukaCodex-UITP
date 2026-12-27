@@ -1717,7 +1717,8 @@ $chat-bubble-tail-radius: 14px;
 .editCancel {
   border: 1px solid var(--c-border);
   background: transparent;
-  color: var(--c-text-muted);
+  // It stands in the author's own message, on the brand colour.
+  color: inherit;
 }
 
 .editSave {

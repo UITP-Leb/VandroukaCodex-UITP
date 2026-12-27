@@ -650,7 +650,7 @@
 
 
 // Estimates: charts reflow and the finance table scrolls locally.
-.screen, .header, .headerActions, .chartCard, .tableWrapper { min-width: 0; max-width: 100%; }
+.header, .headerActions, .chartCard, .tableWrapper { min-width: 0; max-width: 100%; }
 .tableWrapper { overscroll-behavior-x: contain; }
 .table { min-width: 500px; }
 @media (max-width: $bp-lg) {

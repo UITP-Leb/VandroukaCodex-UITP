@@ -36,6 +36,14 @@ export function useChatScroll(
     });
   }, []);
 
+  /** Stays at the end when the rows above it change their height. */
+  const holdEnd = useCallback(() => {
+    const container = messagesContainerRef.current;
+    if (!container || !nearBottomRef.current) return;
+    const isScrollingToNew = performance.now() < smoothUntilRef.current;
+    container.scrollTo({ top: container.scrollHeight, behavior: isScrollingToNew ? "smooth" : "auto" });
+  }, []);
+
   useEffect(() => {
     if (isSearching) return;
     const lastMessage = messages.at(-1);
@@ -68,6 +76,15 @@ export function useChatScroll(
       }
     }
   }, [isSearching, messages, currentUserId, scrollMessagesToBottom]);
+
+  // The trip summary and the cards of an answer get their rows after they are drawn.
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container || isSearching) return;
+    const observer = new ResizeObserver(holdEnd);
+    for (const element of [container, ...container.children]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [holdEnd, isSearching, messages]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
@@ -200,13 +217,7 @@ export function useChatScroll(
     scrollToBottom,
     /** Goes to a message that another one quotes. */
     showMessage,
-    /** Stays at the end when the rows above it change their height. */
-    holdEnd: useCallback(() => {
-      const container = messagesContainerRef.current;
-      if (!container || !nearBottomRef.current) return;
-      const isScrollingToNew = performance.now() < smoothUntilRef.current;
-      container.scrollTo({ top: container.scrollHeight, behavior: isScrollingToNew ? "smooth" : "auto" });
-    }, []),
+    holdEnd,
     /** Follows new content only while the visitor is at the end of the chat. */
     followIfNearBottom: useCallback(() => {
       if (nearBottomRef.current) scrollMessagesToBottom();

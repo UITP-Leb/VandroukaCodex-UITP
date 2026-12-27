@@ -276,6 +276,15 @@ export function isTripSummarySystemMessage(message: GroupMessage): boolean {
   return false;
 }
 
+/** Text of a notice about a member in the language of the page: the server stores it in Russian. */
+export function systemNoticeText(message: GroupMessage, t: TFunction): string {
+  const event = message.attachments?.find((attachment) => attachment.type === "system-event");
+  if (event?.type !== "system-event") return message.text;
+  return event.event === "member-left"
+    ? t("groupChatExtra.memberLeftSystem", { name: event.actorName })
+    : t("groupChatExtra.memberRemovedSystem", { name: event.actorName });
+}
+
 export function buildGuestTripSummaryMessage(tripId: string): GroupMessage {
   return {
     id: `${tripId}-trip-summary`,

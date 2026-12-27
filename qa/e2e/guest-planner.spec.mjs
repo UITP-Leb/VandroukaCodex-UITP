@@ -108,6 +108,15 @@ test("guest planner restores draft, supports history, and redirects save safely"
   await page.goForward();
   await expect(page.getByTestId("guest-preview")).toBeVisible();
 
+  // A route built for another choice of places is not offered again.
+  await page.goBack();
+  await page.locator('[data-testid^="guest-place-"]').nth(1).click();
+  await page.goForward();
+  await expect(page).toHaveURL(/#places$/);
+  await expect(page.getByTestId("guest-build")).toBeVisible();
+  await page.getByTestId("guest-build").click();
+  await expect(page.getByTestId("guest-preview").locator("ol li")).toHaveCount(3);
+
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator('[data-testid^="guest-place-"]').first()).toBeVisible();
   await page.getByTestId("guest-build").click();

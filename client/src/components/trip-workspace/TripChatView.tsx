@@ -4,10 +4,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import { MapPin, Menu } from "lucide-react";
-import { AvatarGroup, Avatar, Loader } from "@/components/ui";
+import { AvatarGroup, Avatar } from "@/components/ui";
 import { GroupChatProvider } from "@/contexts/GroupChatContext";
 import { GroupChat } from "@/components/GroupChat";
-import { TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
+import { TripChatAccessCheck, TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
 import { TripChatParticipantsPanel } from "@/components/trip-workspace/TripChatParticipantsPanel";
 import panelStyles from "@/components/trip-workspace/TripChatParticipantsPanel.module.scss";
 import { useTripsStore } from "@/store/tripsStore";
@@ -187,17 +187,7 @@ export function TripChatView({ tripId }: TripChatViewProps) {
           )}
           <div className={messengerStyles.chatArea}>
             {!canAccessGroupChat && accessCheck !== "done" ? (
-              // Only a fresh answer may ask to pay: an earlier refusal can be from before the payment.
-              <div className={styles.paywall}>
-                {accessCheck === "failed" ? (
-                  <>
-                    <p role="alert">{t("subscription.accessCheckFailed")}</p>
-                    <button type="button" onClick={checkAccess}>{t("common.retry")}</button>
-                  </>
-                ) : (
-                  <Loader />
-                )}
-              </div>
+              <TripChatAccessCheck hasFailed={accessCheck === "failed"} onRetry={checkAccess} />
             ) : !canAccessGroupChat ? (
               <TripChatPaywall tripId={tripId} />
             ) : (

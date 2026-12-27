@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CARTO_OSM_ATTRIBUTION, CARTO_VOYAGER_TILE_URL } from "@/lib/cartoBasemap";
+import "@/lib/leafletUnload";
 import styles from "./CalendarPointPickerMap.module.scss";
 
 type CalendarPointPickerMapProps = {

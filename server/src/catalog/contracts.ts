@@ -132,14 +132,19 @@ export function isEditorDecision(row: { moderated_at: unknown; moderated_by: str
 export const editorDecisionSql = (alias: string) =>
   `(${alias}.moderated_at IS NOT NULL AND COALESCE(${alias}.moderated_by,'') NOT LIKE 'catalog:%')`;
 
+/** The second record of a place: the merge archives it and leaves the id of the card that stays. */
+export const mergedCardSql = (alias: string) => `COALESCE(${alias}.source_reference,'') LIKE 'MERGED_INTO:%'`;
+
 /**
- * A card that an editor keeps out of the public catalog. A photo added by hand to an imported draft
- * also marks the card, but decides nothing about its publication.
+ * A card that is kept out of the public catalog on purpose: an editor hid it or it was merged into another one.
+ * A photo added by hand to an imported draft also marks the card, but decides nothing about its publication.
  */
 export const hiddenByEditorSql = (alias: string) => `(
-  ${editorDecisionSql(alias)} AND (${alias}.content_status<>'published' OR ${alias}.is_active=false)
-  AND (SELECT bool_and(entry.action LIKE 'catalog.photo.%') FROM public.admin_audit_log entry
-       WHERE entry.resource='location_catalog' AND entry.resource_id=${alias}.id) IS NOT TRUE
+  (${alias}.content_status<>'published' OR ${alias}.is_active=false) AND (${mergedCardSql(alias)} OR (
+    ${editorDecisionSql(alias)}
+    AND (SELECT bool_and(entry.action LIKE 'catalog.photo.%') FROM public.admin_audit_log entry
+         WHERE entry.resource='location_catalog' AND entry.resource_id=${alias}.id) IS NOT TRUE
+  ))
 )`;
 
 function parsePriceBound(value: unknown, label: string): number | null {
