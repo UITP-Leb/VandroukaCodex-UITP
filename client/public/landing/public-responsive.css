@@ -50,6 +50,7 @@ html { -webkit-text-size-adjust: 100%; }
 .beltrip-landing-features .beltrip-features-mobile { display: none; }
 [data-beltrip-page="article"] :where(p,h1,h2,li),
 [data-beltrip-page="event-detail"] :where(p,h1,h2,a) { overflow-wrap: anywhere; }
+[data-beltrip-page="event-detail"] h1 { overflow-wrap: break-word; hyphens: auto; }
 @media (max-width: 1024px) {
   .beltrip-landing-header { padding-inline: 16px; gap: 8px; }
   .beltrip-landing-header .beltrip-header-actions { gap: 10px; }
@@ -99,7 +100,7 @@ html { -webkit-text-size-adjust: 100%; }
   .beltrip-landing-footer .beltrip-footer-legal-links { gap: 4px 10px; }
   .beltrip-landing-events h2, [data-beltrip-page="events"] h1,
   [data-beltrip-page="journal"] h1 { font-size: clamp(30px, 9vw, 48px); line-height: 1; }
-  [data-beltrip-page="event-detail"] h1 { font-size: clamp(27px, 9vw, 40px); line-height: 1.05; }
+  [data-beltrip-page="event-detail"] h1 { font-size: clamp(22px, 6.6vw, 40px); line-height: 1.05; }
   [data-beltrip-page="article"] h1 { font-size: clamp(28px, 8vw, 40px); }
   .beltrip-landing-header .beltrip-header-logo { max-width: 108px; }
   .beltrip-landing-header .beltrip-language-select { max-width: 80px; }
