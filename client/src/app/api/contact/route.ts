@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getBackendApiUrl } from "@/lib/backendUrl";
 import { visitorHeaders } from "@/lib/backendVisitorHeaders";
+import { readJsonObject } from "@/lib/requestBody";
 
 const BACKEND_API_URL = getBackendApiUrl();
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const body = await readJsonObject(req);
     const res = await fetch(`${BACKEND_API_URL}/contact`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...visitorHeaders(req) },

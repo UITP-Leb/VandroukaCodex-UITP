@@ -33,8 +33,7 @@ function groupError(res: Response, error: unknown) {
   if (error instanceof GroupServiceError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
-  console.error("[groups] operation failed", error);
-  return res.status(500).json({ error: "Group operation failed", code: "GROUP_OPERATION_FAILED" });
+  throw error;
 }
 
 

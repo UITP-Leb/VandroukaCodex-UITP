@@ -6,6 +6,7 @@ import {
   clearAuthCookies,
 } from "@/lib/authCookies";
 import { visitorHeaders } from "@/lib/backendVisitorHeaders";
+import { readJsonObject } from "@/lib/requestBody";
 
 const BACKEND = (process.env.BACKEND_URL ?? "http://localhost:4000").replace(/\/$/, "");
 
@@ -89,7 +90,7 @@ async function fetchUser(accessToken: string) {
 
 /** Login/register BFF: refresh token is written directly into HttpOnly cookie and never returned to browser JS. */
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+  const body = await readJsonObject(req);
   const action = body.action === "register" ? "register" : body.action === "login" ? "login" : null;
   if (!action) return NextResponse.json({ error: "Unsupported session action" }, { status: 400 });
 

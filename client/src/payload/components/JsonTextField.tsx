@@ -43,7 +43,6 @@ export default function JsonTextField({ path, field, readOnly }: Props) {
       description={field?.admin?.description}
       readOnly={Boolean(readOnly || field?.admin?.readOnly || disabled)}
       rows={12}
-      placeholder={'{ "en": { "title": "…", "excerpt": "…", "content": "…" } }'}
       showError={valid === false && Boolean(errorMessage)}
       value={text}
       onChange={(event) => {

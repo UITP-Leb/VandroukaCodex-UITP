@@ -7,7 +7,8 @@ const BACKEND_API_URL = getBackendApiUrl();
 
 export async function POST(req: NextRequest) {
   try {
-    const form = await req.formData();
+    const form = await req.formData().catch(() => null);
+    if (!form) return NextResponse.json({ error: "Проверьте обязательные поля заявки" }, { status: 400 });
     const response = await fetch(`${BACKEND_API_URL}/partner-requests`, {
       method: "POST",
       headers: visitorHeaders(req),

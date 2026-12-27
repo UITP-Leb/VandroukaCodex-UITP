@@ -8,6 +8,7 @@ import { z } from "zod";
 import { publicFormLimit } from "../auth/rateLimit.js";
 import { query } from "../db.js";
 import { emailSupportAddress, isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
+import { clientErrorStatus } from "../lib/httpErrors.js";
 import { uuid } from "../lib/ids.js";
 
 export const partnerRequestsRouter = Router();
@@ -52,14 +53,19 @@ const eventSchema = z.object({
   officialUrl: optionalText(500),
 });
 
-async function savePhoto(file: Express.Multer.File, id: string): Promise<string> {
-  const filename = `partner-${id}.jpg`;
-  const outputPath = path.join(UPLOAD_DIR, filename);
-  await sharp(file.buffer)
+/** Null means that the file is not a readable picture. */
+async function convertPhoto(file: Express.Multer.File): Promise<Buffer | null> {
+  return sharp(file.buffer)
     .rotate()
     .resize({ width: 2200, height: 2200, fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 86, mozjpeg: true })
-    .toFile(outputPath);
+    .toBuffer()
+    .catch(() => null);
+}
+
+async function savePhoto(photo: Buffer, id: string): Promise<string> {
+  const filename = `partner-${id}.jpg`;
+  await fs.promises.writeFile(path.join(UPLOAD_DIR, filename), photo);
   return `/uploads/partner-requests/${filename}`;
 }
 
@@ -115,7 +121,12 @@ partnerRequestsRouter.post("/", publicFormLimit(), (req: Request, res: Response)
         }
 
         const body = parsed.data;
-        const photoUrl = req.file ? await savePhoto(req.file, id) : null;
+        const photo = req.file ? await convertPhoto(req.file) : null;
+        if (req.file && !photo) {
+          res.status(400).json({ error: "Фотография повреждена. Выберите другой файл." });
+          return;
+        }
+        const photoUrl = photo ? await savePhoto(photo, id) : null;
         await query(
           `INSERT INTO partner_requests
              (id, request_type, object_name, object_category, address, contact_name, phone, email, description, photo_url)
@@ -197,6 +208,10 @@ partnerRequestsRouter.post("/", publicFormLimit(), (req: Request, res: Response)
 
       res.status(400).json({ error: "Неизвестный тип заявки" });
     } catch (error) {
+      if (clientErrorStatus(error)) {
+        res.status(400).json({ error: "Проверьте обязательные поля заявки" });
+        return;
+      }
       console.error("[partner-request] create failed", error);
       res.status(500).json({ error: "Не удалось отправить заявку. Попробуйте позже." });
     }
