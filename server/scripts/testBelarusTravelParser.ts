@@ -1,5 +1,6 @@
 import {
   cityFromAddress,
+  decodeHtmlEntities,
   extractPrice,
   hasBelarusTravelReuseNotice,
   geocodeBelarusTravelCard,
@@ -69,6 +70,14 @@ const lodging = parseBelarusTravelLandmark(
 );
 assert(lodging.objectKind === "lodging", "lodging classification failed");
 
+assert(
+  decodeHtmlEntities("&ldquo;Новый&nbsp;за&shy;мок&rdquo; &bdquo;Вал&ldquo; О&rsquo;Рурк 30&deg; 5,6&times;4,4&thinsp;см XIX&minus;XX &Eacute;t&eacute; 10&sup2; &#171;&#xBB; R&amp;B")
+    === "“Новый замок” „Вал“ О’Рурк 30° 5,6×4,4 см XIX−XX Été 10² «» R&B",
+  "named and numeric character references must be decoded",
+);
+assert(decodeHtmlEntities("&unknown; &constructor; A&B;") === "&unknown; &constructor; A&B;", "an unknown reference must stay as it is");
+
+console.log("PASS character references");
 console.log("PASS title/description/source metadata");
 console.log("PASS city/region/address parsing");
 console.log("PASS current price and free-admission parsing");

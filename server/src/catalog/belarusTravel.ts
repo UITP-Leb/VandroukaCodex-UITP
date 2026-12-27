@@ -90,15 +90,33 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 }
 
+// Case matters for letters only: &Eacute; and &eacute; are two characters.
+const HTML_ENTITIES = new Map(Object.entries({
+  amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", laquo: "«", raquo: "»",
+  nbsp: " ", ensp: " ", emsp: " ", thinsp: " ",
+  // Marks without a width break the text search and are not visible.
+  shy: "", zwnj: "", zwj: "", lrm: "", rlm: "",
+  ldquo: "“", rdquo: "”", bdquo: "„", lsquo: "‘", rsquo: "’", sbquo: "‚", lsaquo: "‹", rsaquo: "›",
+  prime: "′", Prime: "″", ndash: "–", mdash: "—", minus: "−", hellip: "…", bull: "•", middot: "·",
+  deg: "°", plusmn: "±", times: "×", divide: "÷", asymp: "≈", ne: "≠", le: "≤", ge: "≥", infin: "∞",
+  sup1: "¹", sup2: "²", sup3: "³", frac12: "½", frac14: "¼", frac34: "¾", permil: "‰", ordm: "º",
+  copy: "©", reg: "®", trade: "™", sect: "§", para: "¶", euro: "€", pound: "£", micro: "µ",
+  larr: "←", rarr: "→", uarr: "↑", darr: "↓", harr: "↔", iexcl: "¡", iquest: "¿", acute: "´",
+  agrave: "à", aacute: "á", acirc: "â", atilde: "ã", auml: "ä", aring: "å", aelig: "æ", ccedil: "ç",
+  egrave: "è", eacute: "é", ecirc: "ê", euml: "ë", igrave: "ì", iacute: "í", icirc: "î", iuml: "ï",
+  ntilde: "ñ", ograve: "ò", oacute: "ó", ocirc: "ô", otilde: "õ", ouml: "ö", oslash: "ø", oelig: "œ",
+  ugrave: "ù", uacute: "ú", ucirc: "û", uuml: "ü", yacute: "ý", yuml: "ÿ", scaron: "š", szlig: "ß",
+  Agrave: "À", Aacute: "Á", Acirc: "Â", Atilde: "Ã", Auml: "Ä", Aring: "Å", AElig: "Æ", Ccedil: "Ç",
+  Egrave: "È", Eacute: "É", Ecirc: "Ê", Euml: "Ë", Igrave: "Ì", Iacute: "Í", Icirc: "Î", Iuml: "Ï",
+  Ntilde: "Ñ", Ograve: "Ò", Oacute: "Ó", Ocirc: "Ô", Otilde: "Õ", Ouml: "Ö", Oslash: "Ø", OElig: "Œ",
+  Ugrave: "Ù", Uacute: "Ú", Ucirc: "Û", Uuml: "Ü", Yacute: "Ý", Scaron: "Š",
+}));
+
 export function decodeHtmlEntities(input: string): string {
-  const named: Record<string, string> = {
-    amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", laquo: "«", raquo: "»",
-    ndash: "–", mdash: "—", hellip: "…", bull: "•", middot: "·", copy: "©", reg: "®",
-  };
   return input
     .replace(/&#(\d+);/g, (_, value: string) => String.fromCodePoint(Number(value)))
     .replace(/&#x([0-9a-f]+);/gi, (_, value: string) => String.fromCodePoint(Number.parseInt(value, 16)))
-    .replace(/&([a-z]+);/gi, (match, value: string) => named[value.toLowerCase()] ?? match);
+    .replace(/&([a-z][a-z0-9]*);/gi, (match, name: string) => HTML_ENTITIES.get(name) ?? HTML_ENTITIES.get(name.toLowerCase()) ?? match);
 }
 
 export function plainText(input: string | null | undefined, max = 5_000): string {
