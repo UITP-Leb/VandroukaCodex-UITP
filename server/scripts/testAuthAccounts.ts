@@ -2,6 +2,7 @@
  * Registration, sign-in, e-mail confirmation, profile and account deletion against a real database.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";

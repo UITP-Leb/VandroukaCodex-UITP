@@ -2,6 +2,8 @@
 
 Tests start the code or the platform and check what it does. Scripts that search the sources for strings are not tests: do not add them.
 
+A server test that changes a database imports `./qaDatabase.js` first. It ends the test unless `DATABASE_URL` names a local QA database.
+
 ## Suites
 
 | Command | What it covers | Needs |
