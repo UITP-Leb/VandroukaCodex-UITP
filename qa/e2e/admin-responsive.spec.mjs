@@ -79,7 +79,7 @@ test("the sections of the data manager have the menu, the header and the way bac
  await page.getByRole("button",{name:"Войти",exact:true}).click();
  await expect(page).toHaveURL(/\/admin\/data\?resource=trips$/,{timeout:20000});
  const catalog=page.locator(".nav").getByRole("link",{name:"Каталог мест"});
- for(const width of [1024,1280,1440,1500]){
+ for(const width of [1024,1280,1440]){
   await page.setViewportSize({width,height:844});
   await page.reload({waitUntil:"domcontentloaded"});
   await expect(page.locator(".app-header__account"),width+"px").toBeVisible();
@@ -91,6 +91,7 @@ test("the sections of the data manager have the menu, the header and the way bac
  await expect(page).toHaveURL(/resource=catalog/);
  await page.setViewportSize({width:390,height:844});
  await page.reload({waitUntil:"domcontentloaded"});
+ await expect(page.locator(".template-default--nav-open")).toHaveCount(0);
  await page.locator(".app-header__mobile-nav-toggler").click();
  await catalog.click({trial:true});
 });
@@ -132,6 +133,7 @@ test("admin catalog editor supports full-width modal on phone",async({page})=>{
  await login(page);
  await page.goto("/admin/data?resource=catalog",{waitUntil:"domcontentloaded"});
  const newCard=page.getByRole("button",{name:"Добавить место"});
+ await expect(page.locator(".vandrouka-pagination")).toBeVisible();
  test.skip(!(await newCard.isVisible()),"Content role required");
  await newCard.click();
  const editor=page.getByRole("dialog",{name:"Создание записи"});

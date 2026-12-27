@@ -67,6 +67,12 @@ test("an article keeps its language versions, and broken JSON is not saved", asy
   }
 });
 
+/** The browser loads the list itself, so with it on the screen the buttons work. */
+async function openSection(page, resource) {
+  await page.goto(`/admin/data?resource=${resource}`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".vandrouka-pagination")).toBeVisible();
+}
+
 /** A field of the editor of the data manager, whose name is a text beside it. */
 const editorField = (page, label) => page.getByRole("dialog").locator(".vandrouka-editor-field").filter({ has: page.getByText(label, { exact: true }) });
 
@@ -90,7 +96,7 @@ test("a place is published in one save together with the photo chosen for it", a
     kind === "PATCH card" && !before.includes("POST photo")
       ? { status: 400, json: { error: "Перед публикацией выберите фотографию" } }
       : { json: { ok: true, row: { id: "qa-poi-draft-hidden" } } });
-  await page.goto("/admin/data?resource=catalog", { waitUntil: "domcontentloaded" });
+  await openSection(page, "catalog");
   const search = page.getByRole("searchbox");
   await search.fill("QA Draft hidden");
   await page.getByRole("button", { name: "Найти" }).click();
@@ -108,7 +114,7 @@ test("a second attempt to save a new place changes its draft and creates no othe
   const sent = await answerCatalogSaves(page, (kind) => kind === "POST card"
     ? { status: 201, json: { ok: true, row: { id: "qa-poi-new-draft" } } }
     : { status: 400, json: { error: "Название BE: не длиннее 200 символов" } });
-  await page.goto("/admin/data?resource=catalog", { waitUntil: "domcontentloaded" });
+  await openSection(page, "catalog");
   await page.getByRole("button", { name: "Добавить место" }).click();
   await editorField(page, "Название (основное)").locator("input").fill("QA новое место");
   await page.getByRole("button", { name: "Сохранить черновик" }).click();
@@ -125,7 +131,7 @@ test("a text typed while a picture uploads stays in the form, and a closed form 
     await new Promise((resolve) => { finishUpload = resolve; });
     await route.fulfill({ json: { ok: true, url: "/uploads/cms/example.webp" } });
   });
-  await page.goto("/admin/data?resource=news", { waitUntil: "domcontentloaded" });
+  await openSection(page, "news");
   const image = editorField(page, "Изображение");
   const title = editorField(page, "Заголовок").locator("input");
   const writeDuringUpload = async () => {
