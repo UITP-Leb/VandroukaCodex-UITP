@@ -56,16 +56,11 @@ interface TableRow {
   cost: number | null;
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function fmt(value: number): string {
-  return formatCurrency(value);
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function EstimatesScreen() {
   const { t, i18n } = useTranslation();
+  const fmt = (value: number) => formatCurrency(value, "BYN", i18n.language);
   const { selectedActivities } = useRouteStore();
   const { activities: savedActivities, load: loadActivities } = useActivitiesStore();
   useEffect(() => {

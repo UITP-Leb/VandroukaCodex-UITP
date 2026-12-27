@@ -8,6 +8,7 @@ import { createPlanSlice } from "../src/store/trips/planSlice";
 import type { TripsState } from "../src/store/trips/state";
 import type { Trip, TripBooking } from "../src/types/trip";
 import { createEmptyBudget, formatBudgetAmount } from "../src/types/tripBudget";
+import { formatCurrency } from "../src/lib/utils";
 
 // A negative amount keeps its sign in every currency.
 assert.equal(formatBudgetAmount(200, "BYN", "en"), "200 BYN");
@@ -15,6 +16,12 @@ assert.equal(formatBudgetAmount(-200, "BYN", "en"), "-200 BYN");
 assert.equal(formatBudgetAmount(-20.5, "USD", "en"), "-$20.50");
 assert.equal(formatBudgetAmount(-20, "EUR", "en"), "-€20");
 assert.equal(createEmptyBudget().currency, "BYN");
+
+// Cyrillic names of roubles belong to Russian and Belarusian texts.
+assert.deepEqual(["ru", "be", "en", "zh"].map((locale) => formatCurrency(120, "BYN", locale)), ["120 р.", "120 р.", "120 BYN", "120 BYN"]);
+assert.deepEqual(["ru", "en"].map((locale) => formatCurrency(120, "RUB", locale)), ["120 руб.", "120 RUB"]);
+assert.equal(formatCurrency(1250.5, "BYN", "en"), "1,250.50 BYN");
+assert.equal(formatCurrency(120, "EUR", "en"), "€120");
 
 // The plan of a trip is in its currency, the estimate of a route is in BYN.
 const trip = (extra: Partial<Trip>) => ({ id: "trip", totalBudget: 900, bookings: [], ...extra }) as unknown as Trip;
