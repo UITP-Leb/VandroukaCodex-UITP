@@ -10,7 +10,7 @@ import {
   validatePublicRemoteUrl,
 } from "./contracts.js";
 
-const MAX_WIDTH = 1600;
+export const CATALOG_PHOTO_MAX_WIDTH = 1600;
 const WEBP_QUALITY = 86;
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
@@ -138,7 +138,7 @@ async function downloadSource(rawUrl: string): Promise<Buffer> {
 async function encodeWebp(input: Buffer): Promise<{ webp: Buffer; width: number; height: number }> {
   const { data, info } = await sharp(input)
     .rotate()
-    .resize({ width: MAX_WIDTH, withoutEnlargement: true })
+    .resize({ width: CATALOG_PHOTO_MAX_WIDTH, withoutEnlargement: true })
     .webp({ quality: WEBP_QUALITY })
     .toBuffer({ resolveWithObject: true });
 

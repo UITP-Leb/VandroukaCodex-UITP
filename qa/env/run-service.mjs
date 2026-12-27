@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { loadRuntimeEnv, repoRoot } from "./runtime.mjs";
+import { loadRuntimeEnv, realProviderEnv, repoRoot } from "./runtime.mjs";
 
 const service = process.argv[2];
 const runtime = loadRuntimeEnv(true);
@@ -18,7 +18,7 @@ const definition = definitions[service];
 if (!definition) throw new Error(`Unknown QA service: ${service}`);
 const child = spawn(definition.command, definition.args, {
   cwd: definition.cwd,
-  env: { ...process.env, ...runtime, APP_ENV: "qa", NODE_ENV: production ? "production" : "development" },
+  env: { ...process.env, ...runtime, ...realProviderEnv(), APP_ENV: "qa", NODE_ENV: production ? "production" : "development" },
   stdio: "inherit",
   windowsHide: true,
 });

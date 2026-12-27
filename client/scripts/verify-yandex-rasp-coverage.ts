@@ -19,13 +19,21 @@ function loadEnvFile(path: string) {
 
 loadEnvFile(".env.local");
 
+if (!process.env.YANDEX_RASP_API_KEY?.trim()) {
+  console.log("SKIPPED: YANDEX_RASP_API_KEY is not set, nothing was checked");
+  process.exit(2);
+}
+
 const pairs = [
+  // Always has trains: if it is not covered, the search is broken and the other lines mean nothing.
+  ["Minsk", "Brest"],
   ["Minsk", "Mir"],
   ["Minsk", "Nesvizh"],
   ["Nesvizh", "Mir"],
   ["Mir", "Minsk"],
 ] as const;
-const dates = ["2026-07-20", "2026-07-21", "2026-07-27"];
+// A date in the past has no schedules, and a broken search would look like a correct answer.
+const dates = [14, 15, 21].map((days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
 
 type CoverageAttempt = {
   date: string;
@@ -110,3 +118,17 @@ for (const result of results) {
   console.log(`${result.conclusion.toUpperCase()} ${result.pair}`);
 }
 console.log(`Artifacts: ${artifactsDir}`);
+
+const failures: string[] = [];
+if (results[0]!.conclusion !== "covered-by-yandex-rasp") failures.push(`${results[0]!.pair} must be covered`);
+for (const result of results) {
+  if (!result.fromStations.length || !result.toStations.length) failures.push(`${result.pair}: a town has no station`);
+  // "No route" is an answer of Yandex. Any other code means that there was no answer.
+  for (const attempt of result.attempts) {
+    if (attempt.status !== "confirmed" && attempt.status !== "YANDEX_ROUTE_NOT_FOUND") {
+      failures.push(`${result.pair} ${attempt.date} ${attempt.variant}: ${attempt.status}`);
+    }
+  }
+}
+for (const failure of failures) console.error(`FAILED ${failure}`);
+if (failures.length > 0) process.exit(1);

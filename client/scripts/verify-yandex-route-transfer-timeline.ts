@@ -22,6 +22,8 @@ type ProbeResult = {
     durationMinutes: number;
     carrier: string | null;
   };
+  /** Departures of all options of the day, for the transfer checks. */
+  departures?: string[];
 };
 
 function loadEnvFile(path: string) {
@@ -65,7 +67,10 @@ async function probe(name: string, from: string, to: string, transportTypes: str
       carrier: item.carrier,
     })));
     return option
-      ? { name, from, to, transportTypes, status: "confirmed", option }
+      ? {
+        name, from, to, transportTypes, status: "confirmed", option,
+        departures: route.options.flatMap((item) => item.departureTime ? [item.departureTime] : []),
+      }
       : { name, from, to, transportTypes, status: "unavailable", reason: "no-options" };
   } catch (error) {
     if (error instanceof YandexTransportError) {
@@ -93,20 +98,23 @@ function assertRealMode(result: ProbeResult) {
   }
 }
 
-function assertChronology(first: ProbeResult, second: ProbeResult) {
+/** The legs are asked for separately, so the first departures of the day need not fit together. */
+function transferStatus(first: ProbeResult, second: ProbeResult) {
   if (first.status !== "confirmed" || second.status !== "confirmed") return "not-checkable";
   const firstArrival = first.option?.arrivalTime ? Date.parse(first.option.arrivalTime) : Number.NaN;
-  const secondDeparture = second.option?.departureTime ? Date.parse(second.option.departureTime) : Number.NaN;
-  if (!Number.isFinite(firstArrival) || !Number.isFinite(secondDeparture)) return "missing-time";
-  if (secondDeparture < firstArrival) {
-    throw new Error(`${first.name} -> ${second.name}: transfer departs before arrival`);
-  }
-  return "ok";
+  if (!Number.isFinite(firstArrival) || !second.departures?.length) return "missing-time";
+  return second.departures.some((departure) => Date.parse(departure) >= firstArrival) ? "ok" : "no-connection";
 }
 
 loadEnvFile(".env.local");
 
-const date = "2026-07-20";
+if (!process.env.YANDEX_RASP_API_KEY?.trim()) {
+  console.log("SKIPPED: YANDEX_RASP_API_KEY is not set, nothing was checked");
+  process.exit(2);
+}
+
+// A date in the past has no schedules, and a broken search would look like a correct answer.
+const date = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
 const probes = [
   await probe("positive Minsk->Brest", "Minsk", "Brest", "train,bus,suburban", date),
   await probe("direct Minsk->Mir", "Minsk", "Mir", "bus,suburban,train", date),
@@ -126,19 +134,19 @@ for (const result of probes) assertRealMode(result);
 const transferChecks = [
   {
     name: "Minsk->Baranovichi->Mir",
-    status: assertChronology(probes[2], probes[3]),
+    status: transferStatus(probes[2], probes[3]),
   },
   {
     name: "Minsk->Novogrudok->Mir",
-    status: assertChronology(probes[4], probes[5]),
+    status: transferStatus(probes[4], probes[5]),
   },
   {
     name: "Minsk->Korelichi->Mir",
-    status: assertChronology(probes[6], probes[7]),
+    status: transferStatus(probes[6], probes[7]),
   },
   {
     name: "Minsk->Nesvizh->Mir->Minsk",
-    status: [assertChronology(probes[8], probes[9]), assertChronology(probes[9], probes[10])].join(","),
+    status: [transferStatus(probes[8], probes[9]), transferStatus(probes[9], probes[10])].join(","),
   },
 ];
 
