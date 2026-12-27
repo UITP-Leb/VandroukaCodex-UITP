@@ -5,6 +5,12 @@ import { estimateTransportMetrics } from "@/lib/transportEstimator";
 
 export const ORIGIN_STOP_ID = "__trip_origin__";
 
+/** The number of a stop, the same in the list and on the map. The departure point has none. */
+export function routeStopNumbers(stops: RouteStop[]): Map<string, number> {
+  const numbered = stops.filter((stop) => stop.id !== ORIGIN_STOP_ID && stop.type !== "free-day");
+  return new Map(numbered.map((stop, index) => [stop.id, index + 1]));
+}
+
 export const PLACEHOLDER_LEG_DURATION = "45 мин";
 export const PLACEHOLDER_LEG_DISTANCE = "50 км";
 
@@ -20,7 +26,8 @@ export function formatRouteDistance(meters: number, locale: string): string {
     const rounded = Math.round(meters);
     return locale.startsWith("ru") ? `${rounded} м` : `${rounded} m`;
   }
-  const km = Math.round(meters / 1000);
+  const exactKm = meters / 1000;
+  const km = exactKm < 10 ? exactKm.toFixed(1) : Math.round(exactKm);
   return locale.startsWith("ru") ? `${km} км` : `${km} km`;
 }
 
@@ -68,29 +75,16 @@ export async function enrichRouteLegsWithRouting(
       const to = stopById.get(leg.toStopId);
       if (!from || !to) return leg;
 
-      const directKm = haversineKm(
-        from.coordinates[0],
-        from.coordinates[1],
-        to.coordinates[0],
-        to.coordinates[1]
-      );
-      const effectiveMode: RouteLegMode =
-        from.type !== "free-day" &&
-        to.type !== "free-day" &&
-        Number.isFinite(directKm) &&
-        directKm > 0 &&
-        directKm <= 2
-          ? "walk"
-          : leg.mode;
+      // Only the numbers are worked out here: the transport of a leg is what the trip has saved.
       const metrics = await computeLegMetrics(
         { lat: from.coordinates[0], lon: from.coordinates[1] },
         { lat: to.coordinates[0], lon: to.coordinates[1] },
-        effectiveMode,
+        leg.mode,
         locale
       );
-      if (!metrics) return { ...leg, mode: effectiveMode };
+      if (!metrics) return leg;
 
-      return { ...leg, mode: effectiveMode, duration: metrics.duration, distance: metrics.distance, via: metrics.via };
+      return { ...leg, duration: metrics.duration, distance: metrics.distance, via: metrics.via };
     })
   );
   return enriched;

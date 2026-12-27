@@ -27,8 +27,10 @@ async function person(request, role) {
   const ownTrips = async () => (await call("GET", "/trips")).body.filter((trip) => trip.owner_id === user.id);
   const before = new Set();
   for (const trip of await ownTrips()) {
-    // A draft left by an interrupted run would be continued instead of a new trip.
-    if (trip.creationState?.onboardingCompleted === false) await call("DELETE", `/trips/${trip.id}`);
+    // A draft left by an interrupted run would be continued instead of a new trip. A trip made
+    // outside the wizard has no trip type and belongs to other tests.
+    const answers = trip.creationState;
+    if (answers?.onboardingCompleted === false && answers.tripType != null) await call("DELETE", `/trips/${trip.id}`);
     else before.add(trip.id);
   }
   return {

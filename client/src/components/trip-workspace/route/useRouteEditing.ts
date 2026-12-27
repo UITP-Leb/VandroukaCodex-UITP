@@ -12,6 +12,7 @@ import {
   formatRouteDistance,
   formatRouteDuration,
 } from "@/lib/routeLegRouting";
+import { haversineKm } from "@/lib/routeGeo";
 import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { showToast } from "@/lib/toast";
 import { estimateTransportMetrics } from "@/lib/transportEstimator";
@@ -37,13 +38,14 @@ export function useRouteEditing(route: TripRouteData) {
   const [editTimeStop, setEditTimeStop] = useState<RouteStop | null>(null);
   const [draftTime, setDraftTime] = useState("");
 
+  const preferredTransport = trip?.creationState?.transport?.preferredTransport;
   const linkStops = useCallback(async (nextStops: RouteStop[], currentLegs: RouteLeg[]) => {
-    const nextLegs = rebuildLegsForStops(nextStops, currentLegs);
+    const nextLegs = rebuildLegsForStops(nextStops, currentLegs, preferredTransport);
     return {
       stops: nextStops,
       legs: await enrichRouteLegsWithRouting(nextStops, nextLegs, i18n.language).catch(() => nextLegs),
     };
-  }, [i18n.language]);
+  }, [i18n.language, preferredTransport]);
 
   const persistReorderedStops = useCallback(async (activeId: string, overId: string) => {
     if (reorderingStops) return;
@@ -52,7 +54,7 @@ export function useRouteEditing(route: TripRouteData) {
 
     const previousStops = stops;
     const previousLegs = legs;
-    const rebuiltLegs = rebuildLegsForStops(nextStops, legs);
+    const rebuiltLegs = rebuildLegsForStops(nextStops, legs, preferredTransport);
     setReorderingStops(true);
     setStops(nextStops);
     setLegs(rebuiltLegs);
@@ -90,7 +92,7 @@ export function useRouteEditing(route: TripRouteData) {
       setReorderingStops(false);
     }
   }, [
-    isGuest, legs, linkStops, loadedRoute, refetch, refetchLocations, reorderingStops,
+    isGuest, legs, linkStops, loadedRoute, preferredTransport, refetch, refetchLocations, reorderingStops,
     setDisplayLegs, setLegs, setStopTimes, setStops, stops, t, tripId,
   ]);
 
@@ -103,7 +105,8 @@ export function useRouteEditing(route: TripRouteData) {
 
     const from = { lat: fromStop.coordinates[0], lon: fromStop.coordinates[1] };
     const to = { lat: toStop.coordinates[0], lon: toStop.coordinates[1] };
-    return getLegModeOptions(leg).map((option) => {
+    const directKm = haversineKm(from.lat, from.lon, to.lat, to.lon);
+    return getLegModeOptions(leg, directKm).map((option) => {
       const estimate = estimateTransportMetrics(from, to, option.mode);
       if (!estimate) return option;
       return {
@@ -253,7 +256,7 @@ export function useRouteEditing(route: TripRouteData) {
         if (isGuest) {
           const nextStops = stops.filter((item) => item.id !== stop.id);
           setStops(nextStops);
-          setLegs(rebuildLegsForStops(nextStops, legs));
+          setLegs(rebuildLegsForStops(nextStops, legs, preferredTransport));
         } else {
           const selection = catalog.find((item) => item.id === catalogId);
           if (!selection) throw new Error("Activity selection not found");

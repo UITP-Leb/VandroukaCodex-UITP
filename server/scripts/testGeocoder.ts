@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import express from "express";
+import express, { type ErrorRequestHandler } from "express";
+import type { AuthedRequest } from "../src/auth/middleware.js";
 
 const INTERVAL_MS = 100;
 const asked: Array<{ query: string; at: number }> = [];
@@ -25,6 +26,11 @@ const { geocodeSearch } = await import("../src/lib/geocoder.js");
 const { resolveGuestDeparture } = await import("../src/guestPlanner/service.js");
 const { geocodeRouter } = await import("../src/routes/geocode.js");
 const { resolveParticipantTravelPlace } = await import("../src/trips/participantTransport.js");
+const { participantTransportRouter } = await import("../src/trips/routes/participantTransport.js");
+
+// The first request of a process is slow and would shorten the distance to the second one.
+await (await fetch(process.env.NOMINATIM_BASE)).text();
+asked.length = 0;
 
 // The guest planner asks through the same queue, and equal questions are asked once.
 const departure = async (label: string) =>
@@ -59,6 +65,13 @@ assert.equal((await geocodeSearch("Gdansk", { allowOutsideBelarus: true })).ok, 
 const app = express();
 app.set("trust proxy", 1);
 app.use(geocodeRouter);
+app.use((req: AuthedRequest, _res, next) => {
+  req.user = { sub: req.get("x-test-user")! } as AuthedRequest["user"];
+  next();
+});
+app.use("/trips/:tripId/participant-transport", participantTransportRouter);
+// There is no database here: a request that passed the limit ends as an error.
+app.use(((_error, _req, res, _next) => { res.status(500).json({}); }) as ErrorRequestHandler);
 const server = http.createServer(app);
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const lookup = async (visitor: string, place: string) => {
@@ -75,6 +88,20 @@ assert.equal(statuses.filter((status) => status === 429).length, 5);
 await sleep(INTERVAL_MS * 5);
 const other = await lookup("192.0.2.2", "Krakow");
 assert.deepEqual([other.status, other.body.ok], [200, true], "another visitor is served");
+
+// A member's travel plan asks the same queue, so one person gets a part of it too, whatever the trip.
+const askAs = async (user: string, method: string, path: string) => (await fetch(
+  `http://127.0.0.1:${(server.address() as AddressInfo).port}/trips/${path}`,
+  { method, headers: { "x-test-user": user, "x-forwarded-for": "192.0.2.3" } },
+)).status;
+const memberStatuses = [];
+for (let index = 0; index < 22; index += 1) {
+  memberStatuses.push(await askAs("anna", ...(index % 2
+    ? ["GET", `trip-${index}/participant-transport/geocode?q=Lodz`] as const
+    : ["PUT", `trip-${index}/participant-transport/member`] as const)));
+}
+assert.equal(memberStatuses.filter((status) => status === 429).length, 2);
+assert.notEqual(await askAs("boris", "GET", "trip-1/participant-transport/geocode?q=Lodz"), 429, "another member is served");
 
 server.close();
 provider.close();
