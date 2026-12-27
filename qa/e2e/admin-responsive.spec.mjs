@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded } from "./support.mjs";
 const email=process.env.QA_ADMIN_EMAIL;
 const password=process.env.QA_ADMIN_PASSWORD;
 const widths=[320,360,390,600,768,820,1024,1025];
@@ -40,9 +40,8 @@ for(const width of widths){
    "/admin/collections/site-media"
   ];
   for(const path of routes){
-   const response=await page.goto(path,{waitUntil:"domcontentloaded"});
+   const response=await openLoaded(page,path);
    expect.soft(response?.status()??200,path+" HTTP").toBeLessThan(400);
-   await expect(page.locator("body")).not.toBeEmpty();
    await checkOverflow(page,path,width);
   }
  });
@@ -54,7 +53,7 @@ for(const width of [320,390,820,1024]){
   await login(page);
   await page.goto("/admin/data?resource=trips",{waitUntil:"domcontentloaded"});
   const json=page.getByRole("button",{name:"JSON",exact:true}).first();
-  test.skip(!(await json.isVisible()),"No visible resource JSON row available for read-only test");
+  await expect(json).toBeVisible();
   await json.click();
   const dialog=page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -71,7 +70,7 @@ test("admin catalog editor supports full-width modal on phone",async({page})=>{
  await login(page);
  await page.goto("/admin/data?resource=catalog",{waitUntil:"domcontentloaded"});
  const newCard=page.getByRole("button",{name:"Добавить место"});
- test.skip(!(await newCard.isVisible()),"Content role required");
+ await expect(newCard).toBeVisible();
  await newCard.click();
  const editor=page.getByRole("dialog",{name:"Создание записи"});
  await expect(editor).toBeVisible();

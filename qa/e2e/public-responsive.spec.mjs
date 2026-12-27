@@ -1,11 +1,10 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded } from "./support.mjs";
 const publicPaths = ["/ru", "/ru/events", "/ru/journal", "/ru/catalog", "/ru/tariffs", "/ru/faq", "/ru/about", "/ru/contacts", "/ru/payment-info"];
 for (const width of [320,360,390,768,820,1024]) {
  test("public routes have no page overflow at "+width+"px", async ({page}) => {
   await page.setViewportSize({width,height:850});
   for (const path of publicPaths) {
-   await page.goto(path,{waitUntil:"domcontentloaded"});
-   await expect(page.locator("body")).toBeVisible();
+   await openLoaded(page,path);
    const dimensions=await page.evaluate(()=>({vw:document.documentElement.clientWidth,sw:document.documentElement.scrollWidth}));
    expect.soft(dimensions.sw,path+" at "+width+"px").toBeLessThanOrEqual(dimensions.vw+2);
   }
@@ -30,11 +29,28 @@ for (const width of [320,390,768,1024]) {
 }
 test("date wheel is keyboard selectable",async ({page})=>{
  await page.setViewportSize({width:390,height:844});
- await page.goto("/ru/events",{waitUntil:"domcontentloaded"});
- const current=page.locator('.beltrip-date-wheel [role="button"][tabindex="0"]').first();
- await expect(current).toBeVisible();
- await current.focus();
+ await openLoaded(page,"/ru/events");
+ const wheel=page.locator(".beltrip-date-wheel");
+ const selected=wheel.locator('[role="button"][tabindex="0"]');
+ const today=wheel.locator('[role="button"][aria-current="date"]');
+ await expect(selected).toHaveAttribute("aria-current","date");
+ const next=today.locator("xpath=following-sibling::*[1]");
+ const nextDay=await next.getAttribute("aria-label");
+ await next.focus();
  await page.keyboard.press("Enter");
+ await expect(selected).toHaveAttribute("aria-label",nextDay);
+ await expect(today).toHaveAttribute("tabindex","-1");
+
+ // The list below follows the wheel: another month holds other events.
+ const titles=()=>page.locator("main h2, main h3").allInnerTexts();
+ const before=await titles();
+ expect(before.length).toBeGreaterThan(0);
+ const month=page.getByRole("button",{name:"Выбрать месяц"});
+ const shownMonth=await month.innerText();
+ await page.getByRole("button",{name:"Следующий день"}).focus();
+ for(let day=0;day<31&&await month.innerText()===shownMonth;day+=1)await page.keyboard.press("Enter");
+ await expect(month).not.toHaveText(shownMonth);
+ await expect.poll(titles).not.toEqual(before);
 });
 test("catalog search input has touch size",async ({page})=>{
  await page.setViewportSize({width:390,height:844});

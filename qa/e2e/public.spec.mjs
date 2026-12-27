@@ -1,5 +1,33 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded } from "./support.mjs";
 import AxeBuilder from "@axe-core/playwright";
+
+const tripPath = `/ru/dashboard/trip/${process.env.QA_RESPONSIVE_TRIP_ID}`;
+
+// Accepted until the design changes: pale captions of the palette, and cards that open as a whole and hold buttons of their own.
+const knownViolations = {
+  "/": ["color-contrast"],
+  "/ru/tariffs": ["color-contrast"],
+  "/ru/dashboard/trips": ["color-contrast"],
+  "/ru/dashboard/settings": ["color-contrast"],
+  [`${tripPath}/route`]: ["nested-interactive"],
+  [`${tripPath}/locations`]: ["nested-interactive"],
+};
+
+async function seriousViolations(page, route) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  return violations
+    .filter((item) => ["critical", "serious"].includes(item.impact) && !knownViolations[route]?.includes(item.id))
+    .map((item) => ({ rule: item.id, elements: item.nodes.map((node) => node.target.join(" ")) }));
+}
+
+async function signIn(page) {
+  await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Принять", exact: true }).click({ timeout: 2_000 }).catch(() => {});
+  await page.getByLabel("Электронная почта", { exact: true }).fill(process.env.QA_ORGANIZER_EMAIL);
+  await page.getByLabel("Пароль", { exact: true }).fill(process.env.QA_ORGANIZER_PASSWORD);
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await page.waitForURL(/\/ru\/dashboard/, { timeout: 15_000 });
+}
 
 const routes = ["/", "/ru/auth", "/ru/register", "/ru/planner", "/ru/dashboard/trips", "/ru/dashboard/news", "/ru/dashboard/friends", "/ru/dashboard/profile", "/ru/tariffs"];
 
@@ -14,30 +42,30 @@ for (const route of routes) {
       errors.push(`${message.text()}${location.url ? ` @ ${location.url}:${location.lineNumber ?? 0}` : ""}`);
     });
     page.on("pageerror", (error) => errors.push(error.message));
-    const response = await page.goto(route, { waitUntil: "domcontentloaded" });
+    const response = await openLoaded(page, route);
     expect(response?.status(), route).toBeLessThan(400);
     if (["/ru/auth", "/ru/register"].includes(route)) {
       await expect(page.locator("h1")).toBeVisible();
     }
-    await expect(page.locator("body")).not.toBeEmpty();
-    await expect(page.locator("body")).not.toHaveText("");
-    await expect.poll(async () => (await page.locator("body").innerText()).trim().length, {
-      message: `${route} did not leave its loading state`,
-      timeout: 15_000,
-    }).toBeGreaterThan(10);
     const state = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     }));
     expect(state.overflow, `${route} horizontal overflow`).toBeLessThanOrEqual(2);
     const fatal = errors.filter((message) => !/favicon|hydration.*extension|downloadable font: download failed|Loading chunk .* failed|^Error @ webpack-internal:.*intercept-console-error\.js/i.test(message));
     expect(fatal, `${route} console errors`).toEqual([]);
-    if (["/ru/auth", "/ru/dashboard/trips"].includes(route) && testInfo.project.name.startsWith("chromium")) {
-      const accessibility = await new AxeBuilder({ page }).analyze();
-      const serious = accessibility.violations.filter((item) => ["critical", "serious"].includes(item.impact));
-      expect(serious, `${route} accessibility`).toEqual([]);
-    }
+    if (testInfo.project.name.startsWith("chromium")) expect(await seriousViolations(page, route), `${route} accessibility`).toEqual([]);
   });
 }
+
+test("signed-in screens have no serious accessibility violations besides the known ones", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
+  test.setTimeout(90_000);
+  await signIn(page);
+  for (const route of ["/ru/dashboard/trips", "/ru/dashboard/profile", "/ru/dashboard/settings", ...["", "/route", "/locations", "/budget", "/calendar", "/settings"].map((section) => `${tripPath}${section}`)]) {
+    await openLoaded(page, route);
+    expect.soft(await seriousViolations(page, route), `${route} accessibility`).toEqual([]);
+  }
+});
 
 test("a new visitor loads a page once", async ({ page }) => {
   let loads = 0;
@@ -64,12 +92,7 @@ test("app settings locale switch preserves state and the last rapid choice", asy
   test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
 
   test.setTimeout(60_000);
-  await page.goto("/ru/auth", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Принять", exact: true }).click({ timeout: 2_000 }).catch(() => {});
-  await page.getByLabel("Электронная почта", { exact: true }).fill(process.env.QA_ORGANIZER_EMAIL);
-  await page.getByLabel("Пароль", { exact: true }).fill(process.env.QA_ORGANIZER_PASSWORD);
-  await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.waitForURL(/\/ru\/dashboard/, { timeout: 15_000 });
+  await signIn(page);
   await page.goto("/ru/dashboard/settings?localization=1#language", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Настройки", exact: true }).first().click();
 

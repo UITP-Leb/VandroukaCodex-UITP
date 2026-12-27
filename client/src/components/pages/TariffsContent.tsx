@@ -306,7 +306,7 @@ export function TariffsContent() {
         <p className={styles.comparisonSubtitle}>
           {t("pricing.compareSubtitle")}
         </p>
-        <div className={styles.comparisonTableWrapper}>
+        <div className={styles.comparisonTableWrapper} role="region" aria-label={t("pricing.compareTitle")} tabIndex={0}>
           <table className={styles.comparisonTable}>
             <thead>
               <tr>

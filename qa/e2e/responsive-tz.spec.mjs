@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded } from "./support.mjs";
 
 const viewports = [
   { name: "320", width: 320, height: 720 },
@@ -76,14 +76,9 @@ async function assertResponsivePage(page, route, viewportName) {
   page.on("pageerror", onPageError);
 
   try {
-    const response = await page.goto(route, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    const response = await openLoaded(page, route);
     expect(response?.status() ?? 200, `${viewportName}px ${route} HTTP status`).toBeLessThan(400);
     await dismissCookieConsent(page);
-    await expect(page.locator("body"), `${viewportName}px ${route} body`).not.toBeEmpty();
-    await expect.poll(async () => (await page.locator("body").innerText()).trim().length, {
-      message: `${viewportName}px ${route} stayed empty/loading`,
-      timeout: 12_000,
-    }).toBeGreaterThan(5);
 
     const layout = await page.evaluate(() => {
       const root = document.documentElement;
@@ -144,7 +139,7 @@ for (const viewport of viewports) {
 test("TZ mobile navigation is not wider than 320px viewport", async ({ page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
   await page.setViewportSize({ width: 320, height: 720 });
-  await page.goto("/ru/dashboard", { waitUntil: "domcontentloaded" });
+  await openLoaded(page, "/ru/dashboard");
   await dismissCookieConsent(page);
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(323);
@@ -156,7 +151,7 @@ test("TZ responsive — marketing landing at 320/390/768", async ({ page }, test
   for (const viewport of viewports.filter((item) => [320, 390, 768].includes(item.width))) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     for (const route of ["/ru", "/ru/events"]) {
-      const response = await page.goto(route, { waitUntil: "domcontentloaded" });
+      const response = await openLoaded(page, route);
       expect(response?.status() ?? 200).toBeLessThan(400);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `${viewport.width}px landing ${route} horizontal overflow`).toBeLessThanOrEqual(3);

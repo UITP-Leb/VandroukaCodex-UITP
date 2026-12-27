@@ -1,9 +1,10 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded } from "./support.mjs";
 
 const email=process.env.QA_ORGANIZER_EMAIL;
 const password=process.env.QA_ORGANIZER_PASSWORD;
 const tripId=process.env.QA_RESPONSIVE_TRIP_ID;
-const sections=["calendar","budget","group","settings","chat"];
+// The chat of the group is the first page of a trip.
+const sections=["","/calendar","/budget","/group","/settings"];
 async function auth(page){
  await page.goto("/ru/auth",{waitUntil:"domcontentloaded"});
  await page.getByRole("button",{name:"Принять",exact:true}).click({timeout:1500}).catch(()=>{});
@@ -22,9 +23,8 @@ for(const width of [320,360,390,600,768,820,1024,1025]){
   await page.setViewportSize({width,height:844});
   await auth(page);
   for(const section of sections){
-   const response=await page.goto(`/ru/dashboard/trip/${encodeURIComponent(tripId)}/${section}`,{waitUntil:"domcontentloaded"});
+   const response=await openLoaded(page,`/ru/dashboard/trip/${encodeURIComponent(tripId)}${section}`);
    expect.soft(response?.status()??200,section+" HTTP").toBeLessThan(400);
-   await expect(page.locator("body")).not.toBeEmpty();
    expect.soft(await horizontalOverflow(page),section+" global horizontal overflow").toBeLessThanOrEqual(2);
   }
  });

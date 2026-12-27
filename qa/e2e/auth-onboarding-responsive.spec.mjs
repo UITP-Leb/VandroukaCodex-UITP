@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded } from "./support.mjs";
 
 const widths = [320, 360, 390, 600, 768, 820, 1024];
 const routes = ["/ru/auth", "/ru/register", "/ru/reset-password?token=fake-mobile-qa-token", "/ru/verify-email", "/ru/planner"];
@@ -13,10 +13,9 @@ for (const width of widths) {
  test("auth, recovery, registration and guest planner at "+width+"px",async ({page})=>{
   await page.setViewportSize({width,height:844});
   for (const route of routes) {
-   const response=await page.goto(route,{waitUntil:"domcontentloaded"});
+   const response=await openLoaded(page,route);
    expect(response?.status() ?? 200,route).toBeLessThan(400);
    await dismissCookies(page);
-   await expect(page.locator("body")).not.toBeEmpty();
    expect.soft(await overflow(page), route+" global horizontal scroll").toBeLessThanOrEqual(2);
   }
  });
@@ -54,11 +53,10 @@ for (const width of [320,390,768,820]) {
 for (const locale of ["ru","en","be","zh"]) {
  test("registration and OTP translate without overflowing in "+locale,async ({page})=>{
   await page.setViewportSize({width:360,height:800});
-  await page.goto("/"+locale+"/register",{waitUntil:"domcontentloaded"});
+  await openLoaded(page,"/"+locale+"/register");
   await dismissCookies(page);
   expect.soft(await overflow(page)).toBeLessThanOrEqual(2);
-  await page.goto("/"+locale+"/verify-email",{waitUntil:"domcontentloaded"});
-  await expect(page.locator("body")).not.toBeEmpty();
+  await openLoaded(page,"/"+locale+"/verify-email");
   expect.soft(await overflow(page)).toBeLessThanOrEqual(2);
  });
 }

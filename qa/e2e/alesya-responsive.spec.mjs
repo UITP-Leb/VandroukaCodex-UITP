@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, openLoaded } from "./support.mjs";
 
 const email=process.env.QA_ORGANIZER_EMAIL;
 const password=process.env.QA_ORGANIZER_PASSWORD;
@@ -20,9 +20,8 @@ for(const width of sizes){
   test.skip(!email||!password||!tripId,"Disposable QA account/trip required");
   await page.setViewportSize({width,height:844});
   await login(page);
-  const response=await page.goto(`/ru/dashboard/trip/${encodeURIComponent(tripId)}/assistant`,{waitUntil:"domcontentloaded"});
+  const response=await openLoaded(page,`/ru/dashboard/trip/${encodeURIComponent(tripId)}/assistant`);
   expect(response?.status()??200).toBeLessThan(400);
-  await expect(page.locator("body")).not.toBeEmpty();
   const assistant=page.locator("aside#trip-alesya-panel");
   const paywall=page.locator('[class*="TripAlesyaAssistant_paywallCard"]');
   await expect(assistant.or(paywall).first()).toBeVisible({timeout:20000});
@@ -46,8 +45,7 @@ for(const locale of ["ru","en","be","zh"]){
   test.skip(!email||!password||!tripId,"Disposable QA account/trip required");
   await page.setViewportSize({width:360,height:780});
   await login(page);
-  await page.goto(`/${locale}/dashboard/trip/${encodeURIComponent(tripId)}/assistant`,{waitUntil:"domcontentloaded"});
-  await expect(page.locator("body")).not.toBeEmpty();
+  await openLoaded(page,`/${locale}/dashboard/trip/${encodeURIComponent(tripId)}/assistant`);
   expect.soft(await noPageOverflow(page)).toBeLessThanOrEqual(2);
  });
 }
@@ -57,7 +55,7 @@ test("embedded AI assistant text input accepts long draft without page-wide over
  await login(page);
  await page.goto(`/ru/dashboard/trip/${encodeURIComponent(tripId)}/assistant`,{waitUntil:"domcontentloaded"});
  const assistant=page.locator("aside#trip-alesya-panel");
- test.skip(!(await assistant.isVisible()),"Paid AI access required");
+ await expect(assistant).toBeVisible();
  const input=assistant.locator('input[type="text"]');
  await input.fill("План поездки с очень длинным названием города и длинным текстом вопроса для проверки мобильной ширины");
  await expect(input).toHaveValue(/План поездки/);
