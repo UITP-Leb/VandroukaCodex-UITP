@@ -15,6 +15,7 @@ import {
   BUNDLED_TEXT_DESCRIPTION,
   isOutdatedBundledCopy,
   isRetiredBundledCopy,
+  renamedLinkLabels,
 } from "../src/payload/lib/siteTextPolicy";
 
 // The interface texts behind this module are loaded with require(), as the bundler does.
@@ -141,6 +142,14 @@ await test("a text that left the release leaves the CMS unless an editor changed
   assert.equal(isRetiredBundledCopy({ ...copy, key: "subscription.tierBenefits.paid.0" }, bundledKeys), false);
   assert.equal(isRetiredBundledCopy({ ...copy, updated_by: "editor@example.test" }, bundledKeys), false);
   assert.equal(isRetiredBundledCopy({ ...copy, description: "Свой текст" }, bundledKeys), false, "not a bundled copy");
+});
+await test("a link of the CMS follows the new name of its page unless an editor named it", () => {
+  const bundled = { label_ru: "Условия использования", label_en: "Terms of Service", label_zh: "" };
+  const seeded = { href: "/terms", label_ru: "Правила пользования", label_en: "Terms of Use", label_zh: "服务条款" };
+  assert.deepEqual(renamedLinkLabels(seeded, bundled), { label_ru: "Условия использования", label_en: "Terms of Service" });
+  assert.deepEqual(renamedLinkLabels({ ...seeded, ...bundled }, bundled), {});
+  assert.deepEqual(renamedLinkLabels({ ...seeded, label_ru: "Наши правила" }, bundled), { label_en: "Terms of Service" });
+  assert.deepEqual(renamedLinkLabels({ ...seeded, href: "/privacy" }, bundled), {});
 });
 await test("a default record is offered once", async () => {
   const stored = new Set<string>(["link:header:/planner"]);

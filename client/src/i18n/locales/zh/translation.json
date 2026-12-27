@@ -127,7 +127,7 @@
   },
   "registration": {
     "stepAccount": "账户",
-    "stepIdentity": "公司简介",
+    "stepIdentity": "个人资料",
     "stepPrivacy": "通知",
     "stepWelcome": "欢迎",
     "accountTitle": "创建您的帐户",
@@ -238,7 +238,7 @@
     "tiers": {
       "free": "免费",
       "paid": "付费",
-      "escort": "护航"
+      "escort": "陪同服务"
     },
     "tierBenefits": {
       "free": [
@@ -438,8 +438,8 @@
         "fill": "天数："
       },
       "company": {
-        "label": "公司简介",
-        "fill": "旅行时携带："
+        "label": "同伴",
+        "fill": "同行者："
       },
       "interests": {
         "label": "兴趣",
@@ -741,7 +741,7 @@
         "a": "目前按所选付费期限一次性开通，不自动续费。期限结束后，如需继续使用付费功能，需要重新付款。"
       },
       "escort": {
-        "q": "护航包含哪些内容？",
+        "q": "“陪同服务”套餐包含什么？",
         "a": "专属经理会协助查找交通和住宿、调整路线，并在整个旅程中保持在线支持。"
       },
       "annual": {
@@ -809,7 +809,7 @@
     "linkCopyError": "无法复制链接",
     "copyError": "无法复制",
     "shareRouteBudget": "，预算 ~{{budget}} BYN",
-    "shareRouteText": "路线“{{destination}}”？ {{duration}}{{budget}}。创建于BELTRIP。",
+    "shareRouteText": "路线“{{destination}}”——{{duration}}{{budget}}。创建于BELTRIP。",
     "shareRouteTitle": "路线：{{destination}}",
     "savedWithoutMap": "文件已保存，但不含路线地图",
     "city": "城市",
@@ -1084,7 +1084,7 @@
     "faq4q": "可以规划团队旅行吗？",
     "faq4a": "可以！组织者创建团队并邀请成员，每个人选择感兴趣的地点，AI 会优化共同路线。",
     "footerPrivacy": "隐私政策",
-    "footerTerms": "服务条款",
+    "footerTerms": "使用条款",
     "footerContacts": "联系方式",
     "footerAbout": "关于",
     "footerCopy": "© {{year}} 白俄罗斯旅游信息中心 - TIC Belarus",
@@ -1092,7 +1092,7 @@
     "mockMsg1": "你好！我是 AI 向导，你的白俄罗斯导游。想去哪里？",
     "mockMsg2": "我想周末看城堡",
     "mockMsg3": "好选择！我推荐路线：米尔城堡 → 涅斯维日城堡 → 科萨瓦宫。约 200 公里，2 天，预算约 150 BYN。",
-    "footerBrand": "BELTRIP ？白俄罗斯旅行计划",
+    "footerBrand": "BELTRIP——白俄罗斯旅行计划",
     "footerDeveloper": "开发：dioxoid.com"
   },
   "blog": {
@@ -1142,7 +1142,7 @@
     "sendVerificationAgain": "再次发送验证码",
     "footerAbout": "关于",
     "footerPrivacy": "隐私政策",
-    "footerTerms": "服务条款",
+    "footerTerms": "使用条款",
     "footerContacts": "联系方式",
     "footerDev": "由 dioxoid.com 开发",
     "mobileNav": "移动导航"
@@ -1458,7 +1458,7 @@
     "tripReady": "准备好",
     "tripSoon": "即将推出",
     "tripPlanning": "规划",
-    "tripStarting": "首页",
+    "tripStarting": "刚开始",
     "tripEnded": "已结束",
     "daysLeft_one": "还剩 {{count}} 天",
     "daysLeft_few": "还剩 {{count}} 天",
@@ -1582,7 +1582,8 @@
           "bus": "巴士",
           "flight": "飞机",
           "walking": "步行",
-          "bike": "自行车"
+          "bike": "自行车",
+          "mixed": "混合"
         },
         "alesyaItems": [
           {
@@ -1709,8 +1710,8 @@
       "descriptionPlaceholder": "简要描述计划和目标",
       "organizerNote": "主办方备注",
       "tripMode": "行程形式",
-      "modeSolo": "独奏",
-      "modeGroup": "集团",
+      "modeSolo": "单人",
+      "modeGroup": "团体",
       "participants": "参加者",
       "openGroup": "更多群组",
       "manageGroup": "管理群组和状态",
@@ -1747,7 +1748,7 @@
       "deleteTripConfirmMessage": "此操作将永久删除“{{name}}”及所有相关数据。",
       "deleteTripConfirm": "永久删除",
       "deleteTripError": "无法删除行程",
-      "exportSection": "出口",
+      "exportSection": "导出",
       "exportPdfDesc": "下载包含路线计划和您个人预算的 PDF。从“路线”页面导出时还会包含地图。",
       "exportExcelTitle": "Excel 路线与预算",
       "exportExcelDesc": "下载按天路线和您的个人预算。",
@@ -2059,7 +2060,7 @@
       "invalidTime": "输入正确的时间",
       "timeBeforePrevious": "时间必须晚于前一点",
       "timeAfterNext": "时间必须早于下一个点",
-      "timeSaveError": "未能节省时间",
+      "timeSaveError": "无法保存时间",
       "loadError": "无法加载路线",
       "removeStopError": "无法将停止点与目录匹配",
       "removeGeneratedStopError": "该地点不能从路线中移除",
@@ -2174,13 +2175,13 @@
       "alesyaDismiss": "暂不",
       "alesyaSearching": "Alesya 正在查找实惠餐厅…",
       "loadError": "无法加载预算",
-      "budgetSaveError": "未能节省预算",
+      "budgetSaveError": "无法保存预算",
       "capExceeded": "金额过大。上限为 1,000,000 BYN，其他货币按汇率折算。",
       "budgetUpdated": "预算已更新",
       "budgetInvalid": "请输入正确的预算金额",
       "setTotalFirst": "首先，输入您的总预算。",
       "categoryLimitUpdated": "类别限制已更新",
-      "expenseSaveError": "未能节省开支",
+      "expenseSaveError": "无法保存支出",
       "editBudget": "设定预算",
       "quickAdjust": "快速设置",
       "categoryChart": "预算类别图",
@@ -2831,7 +2832,7 @@
     "removeFromChip": "从日程移除 {{name}}",
     "exportIcsBtn": "导出 .ics",
     "dropHint": "按住并拖动此处的活动",
-    "day": "? {{day}} ?",
+    "day": "第 {{day}} 天",
     "unscheduled": "无日期",
     "exportIcsTitle": "导出为 .ics（Google Calendar、Apple Calendar）"
   },
@@ -2844,8 +2845,8 @@
     "documents": "文档",
     "lastUpdated": "最后更新：{{date}}",
     "dateValue": "2026 年 1 月 1 日",
-    "emailPrivacy": "privacy@vandrouka.by",
-    "emailLegal": "legal@vandrouka.by"
+    "emailPrivacy": "privacy@beltripplanner.com",
+    "emailLegal": "beltripplanner@gmail.com"
   },
   "privacy": {
     "title": "隐私政策",
@@ -2870,9 +2871,9 @@
     "s6Item2": "更正不准确数据的权利。",
     "s6Item3": "删除数据的权利（\"被遗忘权\"）。",
     "s6Item4": "撤回数据处理同意的权利。",
-    "s6Text": "如需行使上述权利，请联系：{{email}}",
+    "s6Text": "如需行使上述权利，请联系：<email>{{email}}</email>",
     "s7Title": "7. 联系方式",
-    "s7Text": "如有隐私相关问题，请联系：{{email}}\nTourist Information Centre for Belarus，明斯克，白俄罗斯。",
+    "s7Text": "如有隐私相关问题，请联系：<email>{{email}}</email><br/>Tourist Information Centre for Belarus，明斯克，白俄罗斯。",
     "s7TextLine1": "如有隐私相关问题，请联系：{{email}}",
     "s7TextLine2": "Tourist Information Centre for Belarus，明斯克，白俄罗斯。"
   },
@@ -2953,7 +2954,7 @@
     "s8Title": "8. 适用法律",
     "s8Text": "本条款受白俄罗斯共和国法律管辖。争议和申诉按照白俄罗斯共和国适用法律规定的程序处理。",
     "s9Title": "9. 联系方式",
-    "s9Text": "如需咨询使用条款，请联系：{{email}}"
+    "s9Text": "如需咨询使用条款，请联系：<email>{{email}}</email>"
   },
   "onboarding": {
     "close": "关闭",
@@ -3452,12 +3453,12 @@
     "viewHint": "扫描二维码即可打开只读路线；该链接不授予编辑或加入团队的权限。"
   },
   "profileScreen": {
-    "profile": "公司简介",
+    "profile": "个人资料",
     "profileCenter": "简介中心",
     "backToDashboard": "返回仪表板",
-    "sectionsAria": "型材截面",
+    "sectionsAria": "个人资料栏目",
     "traveler": "旅行者",
-    "initialsFallback": "室速",
+    "initialsFallback": "VT",
     "emailNotSet": "电子邮件未设置",
     "homeCityNotSet": "未设置家乡城市",
     "avatarAria": "{{name}} 头像",
@@ -3493,7 +3494,7 @@
     },
     "friend": {
       "fallbackName": "新朋友",
-      "initialsFallback": "核因子",
+      "initialsFallback": "NF",
       "invitePending": "邀请待定",
       "addFriend": "添加好友",
       "travelBuddy": "旅伴",
@@ -3721,7 +3722,7 @@
     "friends": {
       "title": "朋友",
       "fallbackName": "新朋友",
-      "initialsFallback": "核因子",
+      "initialsFallback": "NF",
       "invitePending": "邀请待定",
       "linkCopied": "邀请链接已复制。",
       "addTravelBuddy": "添加旅伴",
@@ -3767,11 +3768,11 @@
     },
     "profile": {
       "traveler": "BELTRIP 旅行者",
-      "initialsFallback": "室速",
+      "initialsFallback": "VT",
       "view": "查看个人资料",
       "yourProfile": "您的个人资料",
       "helpCenter": "帮助中心",
-      "short": "公司简介"
+      "short": "个人资料"
     }
   },
   "faqPage": {
@@ -3848,7 +3849,7 @@
       },
       {
         "title": "旅行陪同",
-        "text": "“护航”套餐可由行程协调员协助处理票务、住宿、接送和游览。"
+        "text": "“陪同服务”套餐可由行程协调员协助处理票务、住宿、接送和游览。"
       },
       {
         "title": "快速开始",
@@ -3911,7 +3912,7 @@
   },
   "cookie": {
     "title": "Cookie 授权",
-    "text": "我们使用 cookie 为网站功能、身份验证和语言偏好提供服务。详情请参阅隐私政策。",
+    "text": "我们使用 cookie 来支持网站功能、身份验证、语言偏好和使用情况分析。详情请参阅隐私政策。",
     "accept": "接受",
     "dismiss": "关闭"
   },
@@ -3961,7 +3962,7 @@
       "email": "电子邮箱",
       "phone": "电话/电报"
     },
-    "namePlaceholder": "如何联系您",
+    "namePlaceholder": "如何称呼您",
     "sending": "正在发送...",
     "submit": "发送请求"
   },
@@ -4050,7 +4051,7 @@
   "events": {
     "title": "活動",
     "dashboardTitle": "活动",
-    "dashboardSubtitle": "BELTRIP 活动日历，与落地页使用同一数据源。",
+    "dashboardSubtitle": "按日期和类别查看白俄罗斯的活动。",
     "dashboardCategories": "活动类别",
     "viewAll": "查看全部",
     "backHome": "返回首页",
@@ -4067,7 +4068,7 @@
     "archiveAvailable": "打开 2024 年归档查看官方来源文件中的活动。",
     "openArchive2024": "打开 2024 年日历",
     "dashboardAllEvents": "全部活动（{{count}}）",
-    "dashboardAllEventsHint": "已提供照片的完整活动卡片列表。"
+    "dashboardAllEventsHint": "所有日期的活动，按时间排序。"
   },
   "journal": {
     "title": "杂志",

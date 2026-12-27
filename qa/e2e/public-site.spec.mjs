@@ -43,6 +43,20 @@ test("an unknown address answers with not found", async ({ request }) => {
   expect((await request.get("/ru/no-such-page")).status()).toBe(404);
 });
 
+test("the legal pages give one address of the settings, as a link", async ({ page, request }) => {
+  await answerCookies(page);
+  const { settings } = await (await request.get("/api/cms/site-content?locale=ru")).json();
+  for (const locale of ["ru", "be", "en", "zh"]) {
+    for (const [path, address, links] of [["terms", settings.legalEmail, 1], ["privacy", settings.privacyEmail, 2]]) {
+      await page.goto(`/${locale}/${path}`, { waitUntil: "domcontentloaded" });
+      const mail = page.locator("main").locator(`a[href="mailto:${address}"]`);
+      await expect(mail, `/${locale}/${path}`).toHaveCount(links);
+      await expect(mail.first()).toHaveText(address);
+      await expect(page.locator("main")).not.toContainText("vandrouka.by");
+    }
+  }
+});
+
 test("the title of an event is readable on its photo", async ({ page }) => {
   await answerCookies(page);
   for (const width of [390, 1440]) {

@@ -809,7 +809,7 @@
     "linkCopyError": "Could not copy link",
     "copyError": "Could not copy",
     "shareRouteBudget": ", budget ~{{budget}} BYN",
-    "shareRouteText": "Route \"{{destination}}\" ? {{duration}}{{budget}}. Created in BELTRIP.",
+    "shareRouteText": "Route \"{{destination}}\" — {{duration}}{{budget}}. Created in BELTRIP.",
     "shareRouteTitle": "Route: {{destination}}",
     "savedWithoutMap": "File saved without the route map",
     "city": "City",
@@ -1092,7 +1092,7 @@
     "mockMsg1": "Hi! I'm AI Guide, your Belarus guide. Where shall we go?",
     "mockMsg2": "I want to see castles for the weekend",
     "mockMsg3": "Great choice! I recommend the route: Mir Castle → Nesvizh Castle → Kossovo Palace. ~200 km, 2 days, budget ~150 BYN.",
-    "footerBrand": "BELTRIP ? Belarus Travel Planner",
+    "footerBrand": "BELTRIP — Belarus Travel Planner",
     "footerDeveloper": "Development: dioxoid.com"
   },
   "blog": {
@@ -1458,7 +1458,7 @@
     "tripReady": "Ready",
     "tripSoon": "Coming soon",
     "tripPlanning": "Planning",
-    "tripStarting": "Home",
+    "tripStarting": "Getting started",
     "tripEnded": "Completed",
     "daysLeft_one": "{{count}} day left",
     "daysLeft_few": "{{count}} days left",
@@ -1582,7 +1582,8 @@
           "bus": "Bus",
           "flight": "Flight",
           "walking": "Walking",
-          "bike": "Bike"
+          "bike": "Bike",
+          "mixed": "Mixed"
         },
         "alesyaItems": [
           {
@@ -2425,8 +2426,8 @@
           "details": "LO 708 • Seat 14C"
         }
       },
-      "addSoon": "Add event ? soon",
-      "addForDay": "Add event for {{date}} ? soon",
+      "addSoon": "Add event — soon",
+      "addForDay": "Add event for {{date}} — soon",
       "createEventTypeLabel": "Event type",
       "mapPointHint": "Choose a point on the map. The map opens near the current trip stops.",
       "mapPointRequired": "Choose a point on the map first.",
@@ -2844,8 +2845,8 @@
     "documents": "Documents",
     "lastUpdated": "Last updated: {{date}}",
     "dateValue": "1 January 2026",
-    "emailPrivacy": "privacy@vandrouka.by",
-    "emailLegal": "legal@vandrouka.by"
+    "emailPrivacy": "privacy@beltripplanner.com",
+    "emailLegal": "beltripplanner@gmail.com"
   },
   "privacy": {
     "title": "Privacy Policy",
@@ -3911,7 +3912,7 @@
   },
   "cookie": {
     "title": "Cookie Consent",
-    "text": "We use cookies for site functionality, authentication, and language preferences. See our Privacy Policy for details.",
+    "text": "We use cookies for site functionality, authentication, language preferences and usage analytics. See our Privacy Policy for details.",
     "accept": "Accept",
     "dismiss": "Close"
   },
@@ -3947,7 +3948,7 @@
     "successDesc": "Our manager will contact you within 24 hours at the specified email or phone number.",
     "preferences": "Wishes",
     "preferencesHint": "Class, luggage, other wishes...",
-    "hotelHint": "Stardom, area, breakfast...",
+    "hotelHint": "Stars, area, breakfast...",
     "transferDate": "Date",
     "passengerCount": "Passengers",
     "pickup": "Where from",
@@ -3961,7 +3962,7 @@
       "email": "Email",
       "phone": "Phone/Telegram"
     },
-    "namePlaceholder": "How to contact you",
+    "namePlaceholder": "What should we call you",
     "sending": "Sending...",
     "submit": "Send a request"
   },
@@ -4050,7 +4051,7 @@
   "events": {
     "title": "EVENTS",
     "dashboardTitle": "Events",
-    "dashboardSubtitle": "BELTRIP event calendar — powered by the same source as the landing page.",
+    "dashboardSubtitle": "Events in Belarus by day and category.",
     "dashboardCategories": "Event categories",
     "viewAll": "VIEW ALL",
     "backHome": "Back to home",
@@ -4067,7 +4068,7 @@
     "archiveAvailable": "Open the 2024 archive to view events from the official source document.",
     "openArchive2024": "Open the 2024 calendar",
     "dashboardAllEvents": "All events ({{count}})",
-    "dashboardAllEventsHint": "The complete set of event cards with supplied photos."
+    "dashboardAllEventsHint": "Events for all dates, in order."
   },
   "journal": {
     "title": "JOURNAL",
@@ -4077,7 +4078,7 @@
   },
   "footer": {
     "privacy": "Privacy Policy",
-    "terms": "Terms of Use",
+    "terms": "Terms of Service",
     "contacts": "CONTACTS",
     "cooperation": "Partnership"
   },

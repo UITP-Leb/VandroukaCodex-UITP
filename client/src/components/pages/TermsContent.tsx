@@ -4,6 +4,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useCmsPage, hasCmsBody, hasCmsBlocks } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
+import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
 import styles from "./PublicPage.module.scss";
 
 const ACCOUNT_ITEMS = ["s3Item1", "s3Item2", "s3Item3"] as const;
@@ -14,7 +15,8 @@ export function TermsContent() {
   const cmsPage = useCmsPage("terms");
   const cmsBodyEnabled = hasCmsBody(cmsPage);
   const cmsBlocksEnabled = hasCmsBlocks(cmsPage);
-  const legalEmail = t("legal.emailLegal");
+  const { settings } = useCmsSiteContent();
+  const legalEmail = settings.legalEmail || t("legal.emailLegal");
 
   return (
     <div className={styles.page}>
