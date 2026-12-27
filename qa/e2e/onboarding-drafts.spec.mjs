@@ -258,9 +258,13 @@ test("what a friend has added stays when the wizard ends", async ({ page, reques
     const { body: begun } = await friend.call("GET", `/trips/${first}/route`);
     const own = { type: "custom", day: 4, time: "15:00", name: "Бабушкин дом", description: "", coordinates: [53.5, 27.5], source: "user-choice" };
     expect((await friend.call("PUT", `/trips/${first}/route`, { ...begun, stops: [...begun.stops, own] })).status).toBe(200);
+    const { body: event } = await friend.call("PUT", `/trips/${first}/calendar/events`, { type: "activity", title: "Концерт", date: isoDay(23), time: "19:00" });
     await me.call("PATCH", `/trips/${first}/creation`, { travelDates: dates(20, 21) });
     await openWizard(page, me);
     await press(page, "Следующий шаг");
+    await press(page, "Перейти в планировщик");
+    await expect(page.getByText("В календаре есть события за пределами новых дат. Сначала перенесите эти события.")).toBeVisible({ timeout: 30_000 });
+    expect((await friend.call("DELETE", `/trips/${first}/calendar/events/${event.id}`)).status).toBeLessThan(300);
     await press(page, "Перейти в планировщик");
     await expect(page).toHaveURL(new RegExp(`/dashboard/trip/${first}`), { timeout: 60_000 });
     const finished = await content(first);
