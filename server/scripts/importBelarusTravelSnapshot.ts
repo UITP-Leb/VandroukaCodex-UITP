@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pool, query, queryOne } from "../src/db.js";
 import { importCatalogPhotoFromWebp } from "../src/catalog/photos.js";
-import { stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
+import { entryFeeFromPriceDetails, stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
 
 type SnapshotStatus = "ready" | "needs-geocode" | "lodging" | "failed";
 type SnapshotItem = {
@@ -248,7 +248,8 @@ async function main() {
   const counts: Record<string, number> = {};
   let completed = 0;
   for (const item of publishableItems) {
-    const card = item.card!;
+    // An older snapshot holds a fee that was read from the same text by a former rule.
+    const card: BelarusTravelCard = { ...item.card!, entryFee: entryFeeFromPriceDetails(item.card!.priceDetails) };
     const existing = await findExisting(card);
     const id = existing?.id ?? item.id ?? stableBelarusTravelId(item.url);
     const localPhotoPath = item.localPhoto ? path.resolve(snapshotDir, item.localPhoto) : null;

@@ -477,21 +477,61 @@ function extractDuration(html: string): { minutes: number | null; details: strin
   return { minutes: null, details };
 }
 
+// A sum may be written with a space between thousands: «1 200 руб.».
+const AMOUNT = String.raw`(?<![\d.,])([1-9]\d{0,2}(?: \d{3})+|\d{1,6})(?:[.,](\d{1,2}))?`;
+const CURRENCY = String.raw`\s*(?:бел(?:орусск(?:их|ого|ий|ие))?\.?\s*)?(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)`;
+const PRICE_RANGE = new RegExp(String.raw`(?<!\p{L})от\s+${AMOUNT}\s+до\s+${AMOUNT}${CURRENCY}`, "giu");
+const PRICE = new RegExp(String.raw`${AMOUNT}${CURRENCY}\s*(?:(\d{1,2})\s*коп(?:еек|ейки|\.)?)?`, "giu");
+
 function parsePriceNumbers(text: string): number[] {
-  const normalized = text.replace(/\u00a0/g, " ");
   const numbers: number[] = [];
-  for (const range of normalized.matchAll(/от\s+(\d{1,6}(?:[.,]\d{1,2})?)\s+до\s+(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:бел(?:орусск(?:их|ого|ий|ие))?\.?\s*)?(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)/gi)) {
-    const value = Number(range[1]!.replace(",", "."));
-    if (Number.isFinite(value) && value >= 0 && value <= 1_000_000) numbers.push(value);
-  }
-  for (const match of normalized.matchAll(/(\d{1,6})(?:[.,](\d{1,2}))?\s*(?:бел(?:орусск(?:их|ого|ий|ие))?\.?\s*)?(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)\s*(?:(\d{1,2})\s*коп(?:еек|ейки|\.)?)?/gi)) {
-    const rubles = Number(match[1]);
-    const decimal = match[2] ? Number(`0.${match[2].padEnd(2, "0")}`) : 0;
-    const kopeks = match[3] ? Number(match[3]) / 100 : 0;
-    const value = Math.round((rubles + decimal + kopeks) * 100) / 100;
-    if (Number.isFinite(value) && value >= 0 && value <= 1_000_000) numbers.push(value);
-  }
+  const add = (rubles = "", decimal = "", kopeks = "") => {
+    const value = Number(rubles.replaceAll(" ", "")) + Number(`0.${decimal.padEnd(2, "0")}`) + Number(kopeks) / 100;
+    if (value <= 1_000_000) numbers.push(Math.round(value * 100) / 100);
+  };
+  for (const range of text.matchAll(PRICE_RANGE)) add(range[1], range[2]);
+  for (const match of text.matchAll(PRICE)) add(match[1], match[2], match[3]);
   return numbers;
+}
+
+const FREE = /свободн|бесплатн/i;
+const ADMISSION = /вход|посещени|доступ|осмотр/i;
+/** The whole price is one word: «Бесплатно», «Стоимость: бесплатно». */
+const ONLY_FREE = /^(?:[^:–—-]*(?:стоимость|цена|тариф)[^:–—-]*[:–—-])?\s*(?:вход\s*[:–—-])?\s*(?:бесплатно|бесплатн(?:ый|ая|ое)|свободн(?:ый|ая|ое))[\s.!]*$/i;
+/** Free for some visitors, on some days or for a service next to the admission. */
+const CONDITION = /дет(?:и|ей|ям|ск)|реб[её]н|школьн|студент|учащ|пенсион|инвалид|ветеран|льгот|категори|многодет|сирот|участник|групп|сопровожд|(?:^|\s)до\s+\d|\d\s*лет|понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресен|перв|последн|(?:^|\s)д(?:ень|ня|ни|нях)(?:\s|$)|парков|стоян|экскурс|туалет|wi-?fi|небесплатн|(?:^|\s)не\s+(?:бесплатн|свободн)|кроме|(?:^|\s)если\s|при\s+(?:наличии|предъявлении|покупке)|(?:^|\s)для\s+(?!всех|посетител|гостей|туристов)/i;
+const PAID_ADMISSION = /билет|вход|посещени|взросл/i;
+
+/**
+ * The admission fee from the text of the source. Zero means a free general admission: a free place for
+ * children or a free car park leaves the price of the ticket, or leaves the fee unknown.
+ * Migration 133 holds the same rule for the stored cards.
+ */
+export function entryFeeFromPriceDetails(details: string | null): number | null {
+  if (!details) return null;
+  const text = details
+    .replace(/[\u00a0\u2009\u202f]/g, " ")
+    .replace(/(?<![\d.,])0(?:[.,]00?)?\s*(?:руб(?:л(?:ей|я|ь))?\.?|р\.|BYN)(?!\s*\d+\s*коп)/gi, " бесплатно ");
+  const prices = (part: string) => parsePriceNumbers(part).filter((value) => value > 0);
+  let free = false;
+  let paidAdmission = false;
+  for (const sentence of text.split(/[;\n]+|[.!]\s+(?=[А-ЯЁA-Z«])/)) {
+    const parts = sentence.split(/,\s+/);
+    parts.forEach((part, index) => {
+      if (prices(part).length) {
+        if (PAID_ADMISSION.test(part) && !/экскурс/i.test(part)) paidAdmission = true;
+        return;
+      }
+      const next = parts[index + 1];
+      const conditional = CONDITION.test(part) || (next != null && CONDITION.test(next) && !prices(next).length);
+      if (!conditional && (ONLY_FREE.test(part) || (FREE.test(part) && ADMISSION.test(part)))) free = true;
+    });
+  }
+  if (free && !paidAdmission) return 0;
+  const groupOnly = /(?:на|за)\s+групп(?:у|ы)|групп(?:а|е)\s+до\s+\d+/i.test(text)
+    && !/(?:индивидуальн|разового\s+посещения|входн(?:ой|ого)\s+билет|для\s+(?:детей|взрослых|посетител|остальных))/i.test(text);
+  const known = prices(text);
+  return groupOnly || !known.length ? null : Math.min(...known);
 }
 
 export function extractPrice(html: string): { entryFee: number | null; priceDetails: string | null } {
@@ -503,13 +543,7 @@ export function extractPrice(html: string): { entryFee: number | null; priceDeta
     details = currentPrice ? currentPrice.slice(0, 1_500) : null;
   }
   if (!details) return { entryFee: null, priceDetails: null };
-  if (/(?:вход\s+свободн|бесплатн(?:о|ый|ое|ая)\s*(?:посещение|вход)?)/i.test(details)) {
-    return { entryFee: 0, priceDetails: details };
-  }
-  const numbers = parsePriceNumbers(details).filter((value) => value >= 0);
-  const groupOnly = /(?:на|за)\s+групп(?:у|ы)|групп(?:а|е)\s+до\s+\d+/i.test(details)
-    && !/(?:индивидуальн|разового\s+посещения|входн(?:ой|ого)\s+билет|для\s+(?:детей|взрослых|посетител|остальных))/i.test(details);
-  return { entryFee: groupOnly ? null : (numbers.length ? Math.min(...numbers) : null), priceDetails: details };
+  return { entryFee: entryFeeFromPriceDetails(details), priceDetails: details };
 }
 
 function looksLikeOpeningHours(value: string | null | undefined): boolean {

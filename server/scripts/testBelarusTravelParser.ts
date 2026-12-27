@@ -1,12 +1,14 @@
 import {
   cityFromAddress,
   decodeHtmlEntities,
+  entryFeeFromPriceDetails,
   extractPrice,
   hasBelarusTravelReuseNotice,
   geocodeBelarusTravelCard,
   parseBelarusTravelLandmark,
   regionFromAddress,
 } from "../src/catalog/belarusTravel.js";
+import { PRICE_TEXTS } from "./samplePriceTexts.js";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -49,6 +51,9 @@ const free = extractPrice("<h2>Стоимость</h2><p>Вход свободн
 assert(free.entryFee === 0, "free price parsing failed");
 const historical = extractPrice("<p>В 1899 году был приобретён колокол стоимостью 635 руб. серебром.</p>");
 assert(historical.entryFee === null, "historical price must not become current admission price");
+for (const [text, entryFee] of PRICE_TEXTS) {
+  assert(entryFeeFromPriceDetails(text) === entryFee, `admission fee of "${text}": ${entryFeeFromPriceDetails(text)}, expected ${entryFee}`);
+}
 const range = extractPrice("<p>Цена разового посещения музея составляет от 5 до 10 рублей.</p>");
 assert(range.entryFee === 5, "price range minimum parsing failed");
 const routePrice = extractPrice("<p>Ориентировочная стоимость на группу 6 человек: 480,00 бел. руб.</p>");

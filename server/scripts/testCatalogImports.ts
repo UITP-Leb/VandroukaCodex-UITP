@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 import { importBelarusByCatalog } from "../src/catalog/belarusBy.js";
 import { BELARUS_BY_CATALOG_REGISTRY } from "../src/catalog/belarusByRegistry.js";
 import { pool, query, queryOne } from "../src/db.js";
+import { PRICE_TEXTS } from "./samplePriceTexts.js";
 
 const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
 if (
@@ -49,6 +51,7 @@ async function rollback(expectedCode = 0): Promise<{ restored: number; removedDr
   return JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1));
 }
 
+const original = (await queryOne<{ id: string }>("SELECT id FROM location_catalog ORDER BY id LIMIT 1"))!;
 const SAVED = "qa_catalog_before_imports";
 await query(`DROP TABLE IF EXISTS ${SAVED}`);
 await query(`CREATE TABLE ${SAVED} AS TABLE location_catalog`);
@@ -193,6 +196,38 @@ async function hiddenCardsStayHidden(): Promise<void> {
   assert.ok(verdict.hiddenByEditor.some((item) => item.id === hidden));
 }
 
+/** The stored cards follow the same price rule as a new import; the ones an editor has saved do not change. */
+async function storedFeesAreCountedAgain(): Promise<void> {
+  const migration = readFileSync(new URL("../migrations/133_entry_fee_from_price_text.sql", import.meta.url), "utf8");
+  const template = original.id;
+  const add = (id: string, text: string, fee: number | null, moderated = false) => query(
+    `INSERT INTO location_catalog(id,name_key,name,description_key,description,category,price,duration,image,lat,lng,content_status,
+       source_url,source_reference,price_details,entry_fee,entry_fee_source_url,moderated_at,rag_status)
+     SELECT $1,$1,$1,$1,description,category,'Бесплатно','','',lat,lng,'published','https://ru.belarus.travel/landmarks/'||$1,
+       'belarus.travel:'||$1,$2,$3,'https://ru.belarus.travel/landmarks/'||$1,CASE WHEN $4 THEN now() END,'indexed'
+     FROM location_catalog WHERE id=$5`,
+    [id, text, fee, moderated, template],
+  );
+  for (const [index, [text]] of PRICE_TEXTS.entries()) await add(`qa-fee-${index}`, text, 0);
+  await add("qa-fee-thousands", "Билет 1 200 руб.", 200);
+  await add("qa-fee-other", "Билет 12 руб.", 11);
+  await add("qa-fee-editor", "Взрослый билет – 12 руб. Дети до 6 лет – бесплатно.", 0, true);
+  await query(migration);
+  for (const [index, [text, expected]] of PRICE_TEXTS.entries()) {
+    const row = await place(`qa-fee-${index}`);
+    const fee = row?.entry_fee == null ? null : Number(row.entry_fee);
+    assert.equal(fee, expected, `"${text}"`);
+    assert.equal(row?.price, expected == null ? "Стоимость уточняйте" : expected === 0 ? "Бесплатно" : `${expected} BYN`);
+    assert.equal(row?.entry_fee_source_url == null, expected == null);
+    assert.equal(row?.rag_status, expected === 0 ? "indexed" : "pending");
+  }
+  const fee = async (id: string) => Number((await place(id))?.entry_fee);
+  assert.deepEqual([await fee("qa-fee-thousands"), await fee("qa-fee-other"), await fee("qa-fee-editor")], [1200, 11, 0]);
+  const state = await catalogState();
+  await query(migration);
+  assert.deepEqual(await catalogState(), state, "the second run changes nothing");
+}
+
 /** Leaves the catalog as it was found. */
 async function restore(): Promise<void> {
   await query("DELETE FROM admin_audit_log WHERE admin_email=$1", [EDITOR]);
@@ -205,7 +240,10 @@ async function restore(): Promise<void> {
 }
 
 try {
-  for (const scenario of [rollbackReturnsTheCatalog, rollbackKeepsOlderSources, reviewStopsTheImport, editorsWorkStays, hiddenCardsStayHidden]) {
+  for (const scenario of [
+    rollbackReturnsTheCatalog, rollbackKeepsOlderSources, reviewStopsTheImport, editorsWorkStays, hiddenCardsStayHidden,
+    storedFeesAreCountedAgain,
+  ].filter((scenario) => !process.argv[2] || scenario.name === process.argv[2])) {
     await scenario();
     await restore();
   }
