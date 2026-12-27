@@ -39,4 +39,42 @@ await assert.rejects(
   /Aborted/,
 );
 await assert.rejects(executeHogQL({ ...config, personalApiKey: "" }, "SELECT 1"), /not configured/);
+
+// A real event goes through the library: cleaned of private values, but still accepted for sending.
+Object.assign(process.env, {
+  NODE_ENV: "production",
+  NEXT_PUBLIC_POSTHOG_ENABLED: "true",
+  NEXT_PUBLIC_POSTHOG_KEY: "phc_public_project_key",
+  NEXT_PUBLIC_POSTHOG_HOST: "http://127.0.0.1:1",
+});
+const stored = new Map([["vandrouka.cookie-consent", "accepted"]]);
+const localStorage = {
+  getItem: (key: string) => stored.get(key) ?? null,
+  setItem: (key: string, value: string) => void stored.set(key, value),
+  removeItem: (key: string) => void stored.delete(key),
+};
+const listeners = { addEventListener() {}, removeEventListener() {} };
+const location = { ...page, protocol: "https:", host: "beltripplanner.com", hostname: "beltripplanner.com", pathname: "/ru", search: "", hash: "" };
+const document = { ...listeners, URL: page.href, cookie: "", referrer: "", title: "", readyState: "complete", documentElement: {}, createElement: () => ({}), location };
+const browser = {
+  ...listeners, location, document, localStorage, sessionStorage: localStorage, screen: {}, setTimeout, clearTimeout,
+  navigator: { userAgent: "Mozilla/5.0", language: "ru" }, fetch: async () => new Response("{}"),
+};
+Object.assign(globalThis, { window: browser, location, document, localStorage });
+
+const { analyticsTrack, startAnalytics } = await import("../src/analytics/posthog-client");
+const library = await startAnalytics();
+assert.ok(library, "analytics starts with a key and a consent");
+const accepted: Array<{ event: string; properties: Record<string, unknown> }> = [];
+library.on("eventCaptured", (event) => accepted.push(event));
+analyticsTrack("page_viewed", { pathname: "/ru", locale: "ru", email: "hidden" } as { pathname: string; locale: string });
+library.capture("page_viewed", { access_token: "hidden", step: 1 });
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.deepEqual(accepted.map(({ event, properties }) => [event, properties.token]), [
+  ["page_viewed", "phc_public_project_key"],
+  ["page_viewed", "phc_public_project_key"],
+]);
+assert.equal(JSON.stringify(accepted).includes("hidden"), false);
+
 console.log("analytics privacy checks passed");
+process.exit(0);
