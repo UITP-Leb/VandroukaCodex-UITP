@@ -67,7 +67,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        aria-label={!title ? "BELTRIP dialog" : undefined}
+        aria-label={!title ? "BELTRIP" : undefined}
         className={cn(styles.modal, styles[`size-${size}`], className)}
         onClick={(e) => e.stopPropagation()}
       >

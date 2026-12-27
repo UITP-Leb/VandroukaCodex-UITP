@@ -55,7 +55,7 @@ export function Drawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        aria-label={!title ? "BELTRIP panel" : undefined}
+        aria-label={!title ? "BELTRIP" : undefined}
         className={cn(
           styles.drawer,
           styles[side],
