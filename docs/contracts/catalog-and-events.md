@@ -33,7 +33,7 @@ The 179 validated events form an immutable historical/annual-series baseline. CM
 
 ## Official catalog and events release
 
-- `data/events-2024-05-05.json` is the canonical structured snapshot of the supplied 05.05.2024 document: exactly 179 events, source year 2024. Never shift those dates into a newer year. Payload sync imports them as historical archive records.
+- `data/events-2024-05-05.json` is the canonical structured snapshot of the supplied 05.05.2024 document: exactly 179 events, source year 2024. Never shift those dates into a newer year. Payload sync imports them as historical archive records. Categories come from the reviewed `allEvents179.json`; `tools/generate_events_from_docx.py` guesses one only for a row that has no reviewed category.
 - New/current event dates must be verified separately in CMS. Missing price is unknown, never silently "free".
 - Belarus.by catalog enrichment uses the curated registry in `server/src/catalog/belarusByRegistry.ts`; provenance stays internal. Public UI/Alesya use canonical card fields, not source URLs.
 - `npm run catalog:release:belarus-by` is fail-closed. It requires schema preflight, zero importer `needsReview`, rights-approved high-resolution stored photos, atomic draft publishing, release coverage validation, canonical catalog validation and RAG reindex.

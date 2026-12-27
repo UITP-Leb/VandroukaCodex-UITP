@@ -246,6 +246,10 @@ test("an edited CMS record replaces its source record, an old import does not", 
 test("the imported 2024 document adds nothing to the calendar", () => {
   const imported: AppEvent[] = (eventsDocument.events as unknown as AppEvent[]).map((event) => ({ ...event, status: "archived", verificationStatus: "historical" }));
   assert.equal(imported.length, 179);
+  for (const event of imported) {
+    // An editor who approves an imported row publishes its category.
+    assert.equal(event.category, allEvents.find((record) => record.sourceIndex === event.sourceRow)?.category, event.id);
+  }
   const merged = curateCalendarEvents(imported);
   assert.equal(merged.length, 179);
   for (const event of merged) {
