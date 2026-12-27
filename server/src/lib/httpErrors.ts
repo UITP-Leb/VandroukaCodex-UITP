@@ -9,6 +9,13 @@ const INVALID_VALUE_PG_CODES = new Set([
   "22003", // numeric value out of range
   "22007", // invalid datetime format
   "22008", // datetime field overflow
+  "23514", // check violation
+]);
+
+/** The request refers to a row that is gone by now, or creates one that another request has just created. */
+const CONFLICT_PG_CODES = new Set([
+  "23503", // foreign key violation
+  "23505", // unique violation
 ]);
 
 /** Express 5 leaves req.body undefined without a body; handlers expect an object. */
@@ -41,6 +48,7 @@ export function clientErrorStatus(err: unknown): number | null {
   if (err instanceof ZodError) return 400;
   const code = errorField(err, "code");
   if (typeof code === "string" && INVALID_VALUE_PG_CODES.has(code)) return 400;
+  if (typeof code === "string" && CONFLICT_PG_CODES.has(code)) return 409;
   // body-parser and router errors carry their own 4xx status.
   const status = errorField(err, "status") ?? errorField(err, "statusCode");
   if (typeof status === "number" && status >= 400 && status < 500 && errorField(err, "expose") !== false) return status;
@@ -59,6 +67,10 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
     // Database and schema errors may also point at our own bug, so keep a trace of them.
     if (err instanceof ZodError || typeof errorField(err, "severity") === "string") {
       console.warn(`[error] ${req.method} ${req.path} rejected as invalid input:`, err instanceof Error ? err.message : err);
+    }
+    if (status === 409) {
+      res.status(409).json({ error: "The data has changed in the meantime", code: "DATA_CONFLICT" });
+      return;
     }
     res.status(status).json({ error: "Invalid payload", code: status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_REQUEST" });
     return;

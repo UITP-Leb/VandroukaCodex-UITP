@@ -220,7 +220,7 @@ export async function retrieveRagContext(
         const fromCity = stops[i]?.name;
         const toCity = stops[i + 1]?.name;
         if (fromCity && toCity && fromCity !== toCity) {
-          const leg = await fetchTransportBetween(fromCity, toCity);
+          const leg = await fetchTransportBetween(fromCity, toCity).catch(() => null);
           if (leg) legs.push(leg);
         }
       }

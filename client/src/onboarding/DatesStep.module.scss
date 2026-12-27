@@ -97,7 +97,6 @@
 
 .dateGridWrap {
   width: 100%;
-  touch-action: none;
 }
 
 .dragging {
@@ -223,8 +222,10 @@
   }
 }
 
+// Only these two days are dragged; the rest of the calendar scrolls the page.
 .dateDraggable {
   cursor: grab;
+  touch-action: none;
 }
 
 .dragHandle {

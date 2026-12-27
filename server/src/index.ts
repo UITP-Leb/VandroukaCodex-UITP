@@ -11,6 +11,8 @@ import { installProcessGuards } from "./lib/processGuards.js";
 import { attachWebSocketServer } from "./ws/upgrade.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
+// Visitors come through nginx on the same machine, and it names their address.
+const LISTEN_HOST = process.env.LISTEN_HOST?.trim() || "127.0.0.1";
 const CORS_ORIGIN = (process.env.CORS_ORIGIN ?? "http://localhost:3000")
   .split(",")
   .map((s) => s.trim())
@@ -44,8 +46,8 @@ async function main() {
 
   await waitForSchema();
   await followStoredCurrencyRates();
-  server.listen(PORT, () => {
-    console.log(`[server] listening on :${PORT}`);
+  server.listen(PORT, LISTEN_HOST, () => {
+    console.log(`[server] listening on ${LISTEN_HOST}:${PORT}`);
     console.log(`[server] REST /api/*  WS /ws  CORS ${CORS_ORIGIN.join(", ")}`);
   });
 }

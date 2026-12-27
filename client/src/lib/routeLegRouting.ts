@@ -8,8 +8,8 @@ export const ORIGIN_STOP_ID = "__trip_origin__";
 export const PLACEHOLDER_LEG_DURATION = "45 мин";
 export const PLACEHOLDER_LEG_DISTANCE = "50 км";
 
-const MINSK_LAT = 53.9006;
-const MINSK_LNG = 27.559;
+const MINSK_COORDINATES: [number, number] = [53.9006, 27.559];
+const MINSK_NAMES = new Set(["минск", "мінск", "minsk", "明斯克"]);
 
 export function isPlaceholderLegMetrics(leg: RouteLeg): boolean {
   return leg.duration === PLACEHOLDER_LEG_DURATION && leg.distance === PLACEHOLDER_LEG_DISTANCE;
@@ -96,10 +96,14 @@ export async function enrichRouteLegsWithRouting(
   return enriched;
 }
 
+/** Null when the typed place was not found on the map: nothing may be measured from another town instead. */
 export function resolveDepartureCoordinates(
-  departure?: { lat?: number; lng?: number } | null
-): [number, number] {
-  return [departure?.lat ?? MINSK_LAT, departure?.lng ?? MINSK_LNG];
+  departure: { label?: string; city?: string; source?: string; lat?: number; lng?: number }
+): [number, number] | null {
+  if (Number.isFinite(departure.lat) && Number.isFinite(departure.lng)) return [departure.lat!, departure.lng!];
+  // Older trips keep the default start, which is Minsk, without coordinates.
+  const city = (departure.city || departure.label?.split(",")[0] || "").trim().toLowerCase();
+  return departure.source === "default" || MINSK_NAMES.has(city) ? MINSK_COORDINATES : null;
 }
 
 export function preferredTransportToLegMode(preferred?: string | null): RouteLegMode {
@@ -126,18 +130,20 @@ export function defaultLegMode(
 }
 
 export function buildOriginStop(
-  departure: { label: string; city?: string; lat?: number; lng?: number },
-  title: string
-): RouteStop {
-  const [lat, lng] = resolveDepartureCoordinates(departure);
+  departure: { label: string; city?: string; source?: string; lat?: number; lng?: number },
+  title: string,
+  description = departure.label
+): RouteStop | null {
+  const coordinates = resolveDepartureCoordinates(departure);
+  if (!coordinates) return null;
   return {
     id: ORIGIN_STOP_ID,
     type: "start",
     day: 0,
     time: "",
     name: title,
-    description: departure.label,
-    coordinates: [lat, lng],
+    description,
+    coordinates,
     tags: [],
     showStart: false,
   };
