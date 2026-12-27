@@ -18,7 +18,7 @@
     "test:admin": "tsx scripts/test-admin-panel.ts",
     "test:alesya": "node --import ./node_modules/tsx/dist/loader.mjs scripts/test-alesya-policy.ts && tsx scripts/test-alesya-dialogue.ts && tsx scripts/test-alesya-answers.ts",
     "test:analytics": "tsx scripts/test-analytics.ts",
-    "test:content": "tsx scripts/test-content.ts",
+    "test:content": "tsx scripts/test-content.ts && tsx scripts/test-public-site.ts",
     "test:events": "tsx scripts/test-events.ts",
     "test:guest-planner": "tsx scripts/test-guest-planner.ts",
     "test:transport": "tsx scripts/verify-kiwitaxi-builder.ts && tsx scripts/verify-transit-route-structure.ts && tsx scripts/verify-yandex-schedule-actions.ts",

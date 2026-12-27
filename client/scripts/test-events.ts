@@ -368,6 +368,25 @@ test("a question about the days of a trip is answered with the events of these d
     }
   }
 });
+test("other ways to ask about the days of a trip give the events of these days first", () => {
+  for (const question of ["Есть ли ярмарки или концерты, пока мы здесь?", "Are there any festivals while we are in Belarus?", "Ці ёсць святы ў гэтыя дні?", "Куда сходить на праздник в Гродно?"]) {
+    const [first] = found(question, "2027-07-10", "2027-07-15");
+    assert.ok(first && first.eventDate! <= "2024-07-15" && (first.eventEndDate || first.eventDate!) >= "2024-07-10", `${question} ${first?.title}`);
+  }
+});
+test("a month is understood in every language and in every form", () => {
+  for (const [question, month] of [
+    ["Какие фестивали проходят в мае?", "05"], ["Якія падзеі будуць у маі?", "05"], ["Which festivals are in May?", "05"],
+    ["Якія падзеі будуць у жніўні?", "08"], ["七月有什么节日？", "07"], ["11月有什么活动？", "11"], ["十二月有什么活动？", "12"],
+  ] as const) {
+    const events = found(question, "2027-02-01", "2027-02-05");
+    assert.equal(events.length, 5, question);
+    for (const event of events) if (event.eventDate) assert.ok(event.eventDate.slice(5, 7) <= month && (event.eventEndDate || event.eventDate).slice(5, 7) >= month, `${question} ${event.title}`);
+  }
+  for (const question of ["Which festivals may we visit during our trip?", "Какие праздники абсолютно бесплатны во время поездки?"]) {
+    assert.match(found(question, "2027-07-10", "2027-07-15")[0]!.eventDate!, /-07-/, question);
+  }
+});
 test("the words of the question order the events of a period", () => {
   assert.match(found("Какие ярмарки будут во время поездки?", "2027-07-10", "2027-07-15")[0]!.title, /ярмарка/);
   for (const event of found("Какие мероприятия будут в сентябре?", "2027-07-10", "2027-07-15")) assert.match(event.eventDate!, /-09-/);

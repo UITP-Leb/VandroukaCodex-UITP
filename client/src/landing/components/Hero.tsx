@@ -10,8 +10,10 @@ function isWinterMonth(month: number): boolean {
 
 export default function Hero() {
   const { t } = useTranslation();
-  const { settings } = useCmsSiteContent();
-  const [videoSrc, setVideoSrc] = useState(settings.heroSummerVideo);
+  const { settings, loaded } = useCmsSiteContent();
+  // The still image stays until the season, the settings and the wishes of the visitor are known:
+  // a video that is chosen earlier starts to load even if another one or none is shown.
+  const [videoSrc, setVideoSrc] = useState<string | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
   const [preferStillImage, setPreferStillImage] = useState(false);
   useEffect(() => {
@@ -26,18 +28,19 @@ export default function Hero() {
   }, []);
 
   useEffect(() => {
+    if (!loaded) return;
     setVideoFailed(false);
     setVideoSrc(
       isWinterMonth(new Date().getMonth())
         ? settings.heroWinterVideo
         : settings.heroSummerVideo,
     );
-  }, [settings.heroSummerVideo, settings.heroWinterVideo]);
+  }, [loaded, settings.heroSummerVideo, settings.heroWinterVideo]);
 
   return (
     <section className="beltrip-landing-hero relative h-[58svh] min-h-[420px] w-full overflow-hidden md:h-[85svh] md:min-h-[600px]" aria-label={t("hero.ariaLabel")}>
       <div className="absolute inset-0 z-0">
-        {videoFailed || preferStillImage ? (
+        {!videoSrc || videoFailed || preferStillImage ? (
           <img
             src="/images/belarus-lakes-hero.png"
             alt=""
