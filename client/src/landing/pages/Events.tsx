@@ -267,7 +267,7 @@ function Events() {
                       className="min-w-0"
                     >
                       <Link
-                      href={withLocale(`/event/${event.id}`, locale)}
+                      href={withLocale(`/event/${encodeURIComponent(event.id)}`, locale)}
                       className="group relative block aspect-square h-full w-full overflow-hidden rounded-3xl bg-neutral-100 transition-transform duration-300 md:hover:-translate-y-2"
                     >
                       {event.image ? (

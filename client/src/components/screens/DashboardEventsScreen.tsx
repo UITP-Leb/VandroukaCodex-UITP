@@ -225,7 +225,7 @@ function DashboardEventsScreenView() {
               {events.map((event) => (
                 <article key={event.id} className={styles.eventCard}>
                   <Link
-                    href={withLocale(`/event/${event.id}`, locale)}
+                    href={withLocale(`/event/${encodeURIComponent(event.id)}`, locale)}
                     className={styles.eventCardLink}
                   >
                     <div className={styles.imageWrap}>
@@ -284,7 +284,7 @@ function DashboardEventsScreenView() {
           {allFilteredEvents.map((event) => (
             <article key={`all-${event.id}`} className={styles.eventCard}>
               <Link
-                href={withLocale(`/event/${event.id}`, locale)}
+                href={withLocale(`/event/${encodeURIComponent(event.id)}`, locale)}
                 className={styles.eventCardLink}
               >
                 <div className={styles.imageWrap}>

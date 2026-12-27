@@ -55,7 +55,7 @@
   border-radius: $radius-full;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   cursor: pointer;
   transition: opacity $dur-fast $ease-out;
 
@@ -200,7 +200,7 @@
   border-radius: $radius-md;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font: inherit;
   font-size: $fs-13;
   font-weight: $fw-medium;
