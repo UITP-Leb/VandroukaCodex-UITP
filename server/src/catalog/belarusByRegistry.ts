@@ -161,6 +161,7 @@ export const BELARUS_BY_CATALOG_REGISTRY: BelarusByCatalogEntry[] = [
     unescoStatus: "tentative", themeTags: ["sightseeing", "unesco-tentative", "religious-tourism"],
     city: "Полоцк", region: "Витебская область", coordinates: [55.504100, 28.780700],
     address: "территория Спасо-Евфросиниевского монастыря, Полоцк",
+    preferredCatalogIds: ["belarus-travel-spaso-preobrazhenskii-khram-g-polotck-b5914dcbe4", "official-polotsk-transfiguration"],
     nearbyDistinctCatalogIds: ["spaso-euphrosyne-monastery-polotsk-vitebskaya-oblast"],
     description: "Спасо-Преображенская церковь XII века находится на территории Спасо-Евфросиниевского монастыря в Полоцке. Это отдельный памятник и отдельная карточка, не подменяющая карточку монастыря.",
     publishIfNew: true,
@@ -529,6 +530,7 @@ export const BELARUS_BY_CATALOG_REGISTRY: BelarusByCatalogEntry[] = [
     coordinates: [53.7520, 26.0688],
     address: "г.п. Любча, Новогрудский район, Гродненская область",
     preferredCatalogIds: [
+      "manual-table-v2-14-любчанский-замок",
       "official-lubcha-castle",
       "lyubcha-castle-lyubcha-grodnenskaya-oblast",
     ],
@@ -616,6 +618,7 @@ export const BELARUS_BY_CATALOG_REGISTRY: BelarusByCatalogEntry[] = [
     region: "Гродненская область",
     coordinates: [53.797569, 23.660862],
     address: "Гродненская область, Гродненский район, д. Святск",
+    preferredCatalogIds: ["manual-table-v2-6-дворец-воловичей-в-святске", "official-sviatsk-volovich-palace"],
     description: "Дворец Воловичей — центральная часть дворцово-паркового комплекса «Вялікі Свяцк Валовічаў», памятника архитектуры и садово-паркового искусства конца XVIII — начала XIX века.",
     publishIfNew: true,
     sources: [
@@ -712,6 +715,7 @@ export const BELARUS_BY_CATALOG_REGISTRY: BelarusByCatalogEntry[] = [
     region: "Витебская область",
     coordinates: [55.226157, 27.466809],
     address: "д. Мосар, Глубокский район, Витебская область",
+    preferredCatalogIds: ["manual-table-v2-113-костел-святой-анны-в-мосаре", "official-mosar-st-anne"],
     description: "Костёл Святой Анны в Мосаре — известный католический храм конца XVIII века и заметный религиозно-архитектурный объект Белорусского Поозерья.",
     publishIfNew: true,
     sources: [

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import express from "express";
 
+import { PUBLIC_TOURIST_CANONICAL_SQL } from "../src/catalog/publicPolicy.js";
 import { pool, query, queryOne } from "../src/db.js";
+import { newsRouter } from "../src/news/routes.js";
+import { seedNewsArticles } from "../src/news/seed.js";
+import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js";
 import { seedLocationCatalog } from "../src/seeds/locationCatalog.js";
 import { TOP_BELARUS_ATTRACTIONS } from "../src/seeds/attractions.js";
 
@@ -35,6 +42,186 @@ const original = await queryOne<{
    FROM location_catalog WHERE id=$1`,
   [canonicalId],
 );
+
+type Row = Record<string, unknown>;
+type RunQuery = (text: string, params?: unknown[]) => Promise<{ rows: Row[] }>;
+
+/** Runs a scenario on the real tables and leaves no trace of it. */
+async function rolledBack(scenario: (run: RunQuery) => Promise<void>): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await scenario((text, params) => client.query(text, params));
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+}
+
+async function addPlace(run: RunQuery, id: string, values: Row): Promise<void> {
+  const row: Row = {
+    id, name_key: id, name: "QA", description_key: id, description: "QA", category: "culture", rating: 0, price: "",
+    duration: "", image: "", lat: 53.9, lng: 27.56, is_active: true, content_status: "published", source_reference: "qa", ...values,
+  };
+  const columns = Object.keys(row);
+  await run("DELETE FROM location_catalog WHERE id=$1", [id]);
+  await run(
+    `INSERT INTO location_catalog(${columns.join(",")}) VALUES(${columns.map((_, index) => `$${index + 1}`).join(",")})`,
+    Object.values(row),
+  );
+}
+
+/** A start of the worker adds missing places and never rewrites a stored one. */
+async function editedPlacesSurvive(): Promise<void> {
+  const [editedId, copiedId] = TOP_BELARUS_ATTRACTIONS.map((place) => place.id).filter((id) => id in ATTRACTION_TRANSLATIONS).slice(1, 3) as [string, string];
+  const before = await query<Row>("SELECT * FROM location_catalog WHERE id = ANY($1::text[])", [[editedId, copiedId]]);
+  try {
+    await query(
+      `UPDATE location_catalog SET name='Правка',name_ru='Правка',description='Текст редактора',description_ru='Текст редактора',
+         description_be='Тэкст рэдактара',price='12 BYN',working_hours='10:00-12:00',lat=54.1234,lng=27.4321,city='Город',
+         duration='3 часа',duration_minutes=180 WHERE id=$1`,
+      [editedId],
+    );
+    // The state that the former seed left behind: Russian text in every translated column.
+    await query(
+      `UPDATE location_catalog SET name_be=name_ru,name_zh=name_ru,description_be=description_ru,description_zh='编辑的文字',
+         locale_fallbacks=ARRAY['be','zh'] WHERE id=$1`,
+      [copiedId],
+    );
+    const edited = await queryOne<Row>("SELECT * FROM location_catalog WHERE id=$1", [editedId]);
+    await seedLocationCatalog();
+    assert.deepEqual(await queryOne("SELECT * FROM location_catalog WHERE id=$1", [editedId]), edited, "seed rewrote an edited place");
+
+    const healed = await queryOne<Row>("SELECT name_be,name_zh,description_be,description_zh,locale_fallbacks FROM location_catalog WHERE id=$1", [copiedId]);
+    const translation = ATTRACTION_TRANSLATIONS[copiedId]!;
+    assert.deepEqual(healed, {
+      name_be: translation.nameBe, name_zh: translation.nameZh,
+      description_be: translation.descriptionBe, description_zh: "编辑的文字", locale_fallbacks: [],
+    }, "only exact Russian copies are replaced by the translation");
+
+    await query("DELETE FROM location_catalog WHERE id=$1", [copiedId]);
+    await seedLocationCatalog();
+    const added = await queryOne<Row>("SELECT name_zh,content_status,is_active FROM location_catalog WHERE id=$1", [copiedId]);
+    assert.deepEqual(added, { name_zh: translation.nameZh, content_status: "published", is_active: true }, "a missing place is added with its translations");
+  } finally {
+    await query("DELETE FROM location_catalog WHERE id = ANY($1::text[])", [[editedId, copiedId]]);
+    for (const row of before) {
+      const columns = Object.keys(row);
+      await query(
+        `INSERT INTO location_catalog(${columns.join(",")}) SELECT ${columns.join(",")} FROM jsonb_populate_record(NULL::location_catalog, $1::jsonb)`,
+        [JSON.stringify(row)],
+      );
+    }
+  }
+}
+
+async function visibilityRules(): Promise<void> {
+  await rolledBack(async (run) => {
+    const visible = async () => (await run(
+      `SELECT lc.id FROM location_catalog lc
+       WHERE lc.id LIKE 'qa-rule-%' AND lc.is_active AND lc.content_status='published' AND ${PUBLIC_TOURIST_CANONICAL_SQL} ORDER BY lc.id`,
+    )).rows.map((row) => row.id);
+    const photo = (id: string) => run(
+      `INSERT INTO location_catalog_photos(catalog_id,webp,width,height,byte_size,content_hash,is_approved)
+       VALUES($1,'\\x00',900,600,1,$1,true)`,
+      [id],
+    );
+    await addPlace(run, "qa-rule-a", { name: "Костёл, д. Проба", lat: 53.91111, lng: 27.51111 });
+    await addPlace(run, "qa-rule-b", { name: "Костёл д. Проба", lat: 53.91112, lng: 27.51112 });
+    await addPlace(run, "qa-rule-school", { name: "Старая школа ремёсел", lat: 53.8, lng: 27.4 });
+    assert.deepEqual(await visible(), ["qa-rule-a"], "equal rows show the smaller id, a school is not a tourist place by default");
+    await photo("qa-rule-b");
+    assert.deepEqual(await visible(), ["qa-rule-b"], "the row with an approved photo represents the place");
+    await run("UPDATE location_catalog SET moderated_at=now() WHERE id='qa-rule-school'");
+    assert.deepEqual(await visible(), ["qa-rule-b", "qa-rule-school"], "a place checked by a moderator is shown whatever its name is");
+  });
+}
+
+/** The corrections of migration 120 on rows in the state of an older release. */
+async function contentCorrections(): Promise<void> {
+  const migration = readFileSync(new URL("../migrations/120_catalog_content_corrections.sql", import.meta.url), "utf8");
+  await rolledBack(async (run) => {
+    const place = async (id: string) => (await run("SELECT * FROM location_catalog WHERE id=$1", [id])).rows[0]!;
+    const kept = "manual-table-v2-113-костел-святой-анны-в-мосаре";
+    await addPlace(run, "qa-fix-text", {
+      description: "Старый парк. Город: Мир. Область: Гродненская область. Лучший сезон: май–сентябрь.",
+      description_ru: "Старый парк. Город: Мир. Область: Гродненская область. Лучший сезон: май–сентябрь.",
+      description_be: "Стары парк. Горад: Мір. Вобласць: Гродзенская вобласць. Найлепшы сезон: май–верасень.",
+      description_en: "An old park of the 16&deg; line. City: Mir. Region: Grodno Region.",
+      description_zh: "古老的公园。城市：米尔；地区：格罗德诺州。",
+      duration: "1,5-2,5 часа", duration_minutes: 300,
+    });
+    await addPlace(run, "qa-fix-edited", { description: "Город: здесь начинается маршрут.", duration: "1,5-2,5 часа", duration_minutes: 90 });
+    await addPlace(run, "strusto-lake-braslav-vitebskaya-oblast", { lat: 55.6625, lng: 27.034444 });
+    await addPlace(run, "mount-mayak-braslav-vitebskaya-oblast", { lat: 55.71, lng: 27.05 });
+    await addPlace(run, "event-2024-001-qa", { city: "г.п. Мир, замок", region: "г.п. Мир, замок", theme_tags: ["calendar-event"] });
+    await addPlace(run, "qa-fix-estate", { name: "Агроэкоусадьба", name_ru: "Агроэкоусадьба", city: "Нарочь" });
+    await addPlace(run, kept, { name: "Костёл Святой Анны", lat: 55.2262, lng: 27.4668, theme_tags: ["church"] });
+    await addPlace(run, "official-mosar-st-anne", { name: "Костёл в Мосаре", lat: 55.2263, lng: 27.4669, theme_tags: ["top"], photo_approved: true, photo_attribution: "QA" });
+    await run(
+      `INSERT INTO location_catalog_photos(catalog_id,webp,width,height,byte_size,content_hash,is_approved)
+       VALUES('official-mosar-st-anne','\\x00',900,600,1,'qa',true)`,
+    );
+    await run(
+      `INSERT INTO location_catalog_sources(catalog_id,source_name,source_url,source_type,is_primary)
+       VALUES('official-mosar-st-anne','QA','https://example.test/mosar','official',true)`,
+    );
+
+    await run(migration);
+
+    const text = await place("qa-fix-text");
+    assert.deepEqual(
+      [text.description, text.description_ru, text.description_be, text.description_en, text.description_zh, text.duration_minutes],
+      ["Старый парк.", "Старый парк.", "Стары парк.", "An old park of the 16° line.", "古老的公园。", 120],
+    );
+    const edited = await place("qa-fix-edited");
+    assert.deepEqual([edited.description, edited.duration_minutes], ["Город: здесь начинается маршрут.", 90], "an edited row stays");
+    assert.equal(Number((await place("strusto-lake-braslav-vitebskaya-oblast")).lat), 55.7);
+    assert.equal(Number((await place("mount-mayak-braslav-vitebskaya-oblast")).lat), 55.71, "a point set by an editor stays");
+    const event = await place("event-2024-001-qa");
+    assert.deepEqual([event.city, event.region, event.address], ["Мир", "Гродненская область", "г.п. Мир, замок"]);
+    assert.equal((await place("qa-fix-estate")).name_ru, "Агроэкоусадьба, Нарочь");
+
+    const survivor = await place(kept);
+    const archived = await place("official-mosar-st-anne");
+    assert.deepEqual([survivor.theme_tags, survivor.photo_approved, survivor.photo_attribution], [["church", "top"], true, "QA"]);
+    assert.deepEqual([archived.is_active, archived.content_status, archived.source_reference], [false, "archived", `MERGED_INTO:${kept}`]);
+    assert.equal((await run("SELECT 1 FROM location_catalog_sources WHERE catalog_id=$1", [kept])).rows.length, 1);
+
+    const snapshot = async () => (await run("SELECT to_jsonb(lc) AS row FROM location_catalog lc ORDER BY id")).rows;
+    const first = await snapshot();
+    await run("DROP TABLE merged_places");
+    await run(migration);
+    assert.deepEqual(await snapshot(), first, "a second run changes nothing");
+  });
+}
+
+/** Reading the news and restarting the worker keep an article as the editor left it. */
+async function editedNewsSurvive(): Promise<void> {
+  const before = await query<Row>("SELECT * FROM news_articles");
+  const server = express().use("/api/news", newsRouter).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/news`;
+  try {
+    await seedNewsArticles();
+    const [hidden, edited] = (await query<{ id: string }>("SELECT id FROM news_articles WHERE is_published ORDER BY id LIMIT 2")).map((row) => row.id);
+    await query("UPDATE news_articles SET is_published=false WHERE id=$1", [hidden]);
+    await query("UPDATE news_articles SET title='Заголовок редактора',position=-5 WHERE id=$1", [edited]);
+    for (const start of [async () => undefined, seedNewsArticles]) {
+      await start();
+      assert.equal((await fetch(`${base}/${hidden}`)).status, 404, "a hidden article stays hidden");
+      const list = await (await fetch(base)).json() as { id: string; title: string }[];
+      assert.ok(!list.some((article) => article.id === hidden), "a hidden article is not in the list");
+      assert.equal(list.at(-1)?.title, "Заголовок редактора", "an edited article keeps its text and place");
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await query("DELETE FROM news_articles");
+    for (const row of before) {
+      await query("INSERT INTO news_articles SELECT * FROM jsonb_populate_record(NULL::news_articles, $1::jsonb)", [JSON.stringify(row)]);
+    }
+  }
+}
 
 try {
   await seedLocationCatalog();
@@ -108,6 +295,11 @@ try {
   );
   assert.deepEqual(leaked, [], "draft/rejected catalog rows entered the public set");
 
+  await editedPlacesSurvive();
+  await visibilityRules();
+  await contentCorrections();
+  await editedNewsSurvive();
+
   console.log("Catalog database contracts: seed idempotency and preservation passed");
 } finally {
   await query("DELETE FROM location_catalog WHERE id = ANY($1::text[])", [[sentinelId, ...hiddenIds]]);
@@ -126,14 +318,7 @@ try {
       ],
     );
   } else {
-    await query(
-      `UPDATE location_catalog SET
-         moderated_at=NULL,moderated_by=NULL,photo_source_url=NULL,photo_attribution=NULL,
-         photo_license_code=NULL,photo_verified_at=NULL,photo_approved=false,
-         content_status='pending',is_active=true,rag_status='pending',rag_indexed_at=NULL
-       WHERE id=$1`,
-      [canonicalId],
-    );
+    await query("DELETE FROM location_catalog WHERE id=$1", [canonicalId]);
     await seedLocationCatalog();
   }
   await pool.end();
