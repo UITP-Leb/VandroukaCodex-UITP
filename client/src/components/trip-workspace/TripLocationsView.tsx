@@ -30,6 +30,7 @@ import { api } from "@/lib/apiClient";
 import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { cn } from "@/lib/utils";
 import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { useTripsStore } from "@/store/tripsStore";
 import { useAuthStore } from "@/store/authStore";
 import {
@@ -857,8 +858,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
                       ? t("tripWorkspace.locations.selectedBy", { names: assignedNames.join(", ") })
                       : t("tripWorkspace.locations.addedBy", {
                           name: selection.addedByName ?? t("tripWorkspace.locations.unknownAuthor"),
-                          date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" })
-                            .format(new Date(selection.addedAt)),
+                          date: formatLocaleDate(new Date(selection.addedAt), locale, { dateStyle: "medium", timeStyle: "short" }),
                         })}
                     {selection.source === "alesya" ? ` · ${t("tripWorkspace.locations.sourceAlesya")}` : ""}
                   </p>
@@ -1033,8 +1033,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
                     ? t("tripWorkspace.locations.selectedBy", { names: detailAssignedNames.join(", ") })
                     : t("tripWorkspace.locations.addedBy", {
                         name: detailSelection.addedByName ?? t("tripWorkspace.locations.unknownAuthor"),
-                        date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" })
-                          .format(new Date(detailSelection.addedAt)),
+                        date: formatLocaleDate(new Date(detailSelection.addedAt), locale, { dateStyle: "medium", timeStyle: "short" }),
                       })}
                 </p>
               )}

@@ -11,6 +11,8 @@
   padding: clamp(42px, 7vw, 92px) clamp(14px, 4vw, 40px) 88px;
   color: var(--ink);
   background: #e9eee9;
+  // The page keeps its light paper in the dark theme, so the browser's own controls stay light too.
+  color-scheme: light;
 }
 
 .ambient {
@@ -30,8 +32,8 @@
 
 .hero { max-width: 900px; text-align: center; }
 .eyebrow { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 18px; color: var(--route); font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
-.hero h1 { margin: 0; font-family: var(--font-display), Georgia, serif; font-size: clamp(38px, 6vw, 76px); font-weight: 650; letter-spacing: -.045em; line-height: .98; }
-:global([data-theme="dark"]) .hero h1 { color: var(--ink); }
+.hero h1 { margin: 0; font-family: var(--font-display), var(--font-sans), sans-serif; font-size: clamp(38px, 6vw, 76px); font-weight: 650; letter-spacing: -.045em; line-height: .98; }
+:global([data-theme="dark"]) .hero h1, :global([data-theme="dark"]) .sheetHeading h2 { color: var(--ink); }
 .hero > p:not(.eyebrow) { max-width: 700px; margin: 22px auto 0; color: var(--ink-soft); font-size: clamp(15px, 2vw, 19px); line-height: 1.7; }
 .promise { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; padding: 9px 14px; border: 1px solid rgba(21, 45, 67, .16); border-radius: 999px; background: rgba(251, 246, 234, .68); font-size: 13px; font-weight: 700; }
 
@@ -48,7 +50,7 @@
 .sheetHeading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 34px; }
 .sheetHeading > div { display: flex; align-items: baseline; gap: 14px; }
 .sheetHeading > div > span { color: var(--route); font-family: var(--font-mono), monospace; font-size: 12px; font-weight: 800; }
-.sheetHeading h2 { margin: 0; font-family: var(--font-display), Georgia, serif; font-size: clamp(27px, 4vw, 42px); letter-spacing: -.035em; }
+.sheetHeading h2 { margin: 0; font-family: var(--font-display), var(--font-sans), sans-serif; font-size: clamp(27px, 4vw, 42px); letter-spacing: -.035em; }
 .sheetHeading > p { margin: 0; color: var(--ink-soft); font-size: 13px; }
 
 .formGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
@@ -138,7 +140,7 @@
 .routeList small { margin-top: 3px; color: var(--ink-soft); font-size: 11px; }
 .departureStop > span { background: var(--ink) !important; }
 .conversion { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: 24px; padding: 22px; border: 1px solid var(--route); border-radius: 14px; background: var(--route-soft); }
-.conversion strong { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display), Georgia, serif; font-size: 22px; }
+.conversion strong { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display), var(--font-sans), sans-serif; font-size: 22px; }
 .conversion p { margin: 5px 0 0; color: var(--ink); font-size: 13px; }
 .conversion .primaryButton { flex: 0 0 auto; min-width: 210px; white-space: nowrap; }
 

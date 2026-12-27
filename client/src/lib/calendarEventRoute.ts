@@ -2,9 +2,10 @@ import type { AppEvent } from "@/landing/data/eventsData";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
 import { defaultLegMode } from "@/lib/routeLegRouting";
 import { saveRouteEdit } from "@/lib/routeEdits";
+import { toDateInputValue } from "@/lib/dateUtils";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { resolveTripEndDate, resolveTripStartDate } from "@/lib/tripTravelDates";
-import { useTripsStore } from "@/store/tripsStore";
+import { useTripsStore, type Trip } from "@/store/tripsStore";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 
 export function eventHasRouteCoordinates(event: AppEvent | null | undefined): event is AppEvent {
@@ -14,6 +15,37 @@ export function eventHasRouteCoordinates(event: AppEvent | null | undefined): ev
   // Calendar events are Belarus tourism POIs, not arbitrary world coordinates.
   return Number.isFinite(lat) && Number.isFinite(lng)
     && lat >= 51 && lat <= 57 && lng >= 22 && lng <= 34;
+}
+
+/** Only an edition with a confirmed date that is not over can meet the dates of a trip. */
+export function canAddEventToRoute(event: AppEvent | null | undefined, today = new Date()): event is AppEvent {
+  if (!eventHasRouteCoordinates(event)) return false;
+  const lastDay = toDateInputValue(event.eventEndDate) || toDateInputValue(event.eventDate);
+  return lastDay >= toDateInputValue(today);
+}
+
+/** The first day of the event inside the trip, and the day the trip starts. */
+function eventDateInTrip(event: AppEvent, trip: Trip | undefined): { date: string; tripStart: string } {
+  const tripStart = resolveTripStartDate(trip);
+  const tripEnd = resolveTripEndDate(trip) || tripStart;
+  const eventStart = event.eventDate?.slice(0, 10);
+  const eventEnd = event.eventEndDate?.slice(0, 10) ?? eventStart;
+  if (!tripStart || !tripEnd || !eventStart || !eventEnd) throw new Error("EVENT_DATE_MISSING");
+  const date = eventStart > tripStart ? eventStart : tripStart;
+  if (date > eventEnd || date > tripEnd) throw new Error("EVENT_OUTSIDE_TRIP");
+  return { date, tripStart };
+}
+
+/** Outside the planner no trip is open: take the one whose dates include the event, else the active one. */
+export function tripForEvent(event: AppEvent, trips: Trip[], activeTripId: string | null): string | null {
+  const fits = trips.filter((trip) => {
+    try {
+      return Boolean(eventDateInTrip(event, trip));
+    } catch {
+      return false;
+    }
+  });
+  return (fits.find((trip) => trip.id === activeTripId) ?? fits[0])?.id ?? activeTripId;
 }
 
 function clockMinutes(value: string | undefined): number | null {
@@ -55,13 +87,7 @@ export function eventRouteSlot(
 export async function addCalendarEventToTrip(event: AppEvent, tripId: string): Promise<void> {
   if (!eventHasRouteCoordinates(event)) throw new Error("EVENT_COORDINATES_MISSING");
   const trip = useTripsStore.getState().trips.find((item) => item.id === tripId);
-  const tripStart = resolveTripStartDate(trip);
-  const tripEnd = resolveTripEndDate(trip) || tripStart;
-  const eventStart = event.eventDate?.slice(0, 10);
-  const eventEnd = event.eventEndDate?.slice(0, 10) ?? eventStart;
-  if (!tripStart || !tripEnd || !eventStart || !eventEnd) throw new Error("EVENT_DATE_MISSING");
-  const date = eventStart > tripStart ? eventStart : tripStart;
-  if (date > eventEnd || date > tripEnd) throw new Error("EVENT_OUTSIDE_TRIP");
+  const { date, tripStart } = eventDateInTrip(event, trip);
 
   const dayNumber = (key: string) => {
     const [year, month, day] = key.split("-").map(Number);

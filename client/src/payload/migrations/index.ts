@@ -11,6 +11,7 @@ import * as migration_20261007_120000_admin_auth_schema_contract from './2026100
 
 import * as migration_20261011_080000_blog_localization from './20261011_080000_blog_localization';
 import * as migration_20261226_002000_content_seed_log from './20261226_002000_content_seed_log';
+import * as migration_20261226_002200_events_archive_categories from './20261226_002200_events_archive_categories';
 import * as migration_20261226_002900_events_owned_photo from './20261226_002900_events_owned_photo';
 
 export const migrations = [
@@ -73,6 +74,11 @@ export const migrations = [
     up: migration_20261226_002000_content_seed_log.up,
     down: migration_20261226_002000_content_seed_log.down,
     name: '20261226_002000_content_seed_log',
+  },
+  {
+    up: migration_20261226_002200_events_archive_categories.up,
+    down: migration_20261226_002200_events_archive_categories.down,
+    name: '20261226_002200_events_archive_categories',
   },
   {
     up: migration_20261226_002900_events_owned_photo.up,

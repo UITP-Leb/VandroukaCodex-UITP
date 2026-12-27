@@ -5,6 +5,7 @@ import { CalendarDays, Clock3, LockKeyhole, MapPin, Route, TriangleAlert } from 
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui";
 import { ApiError, api } from "@/lib/apiClient";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import styles from "./SharedTripView.module.scss";
 
 type SharedStop = {
@@ -49,7 +50,7 @@ function dateRange(start: string | null, end: string | null, locale: string): st
   if (!start && !end) return null;
   const format = (value: string) => {
     const date = new Date(`${value.slice(0, 10)}T12:00:00`);
-    return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).format(date);
+    return Number.isNaN(date.getTime()) ? value : formatLocaleDate(date, locale, { day: "numeric", month: "long", year: "numeric" });
   };
   if (start && end) return `${format(start)} — ${format(end)}`;
   return format(start ?? end!);
