@@ -22,11 +22,13 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import { ApiError } from "@/lib/apiClient";
+import { api, ApiError } from "@/lib/apiClient";
 import { DEFAULT_LOCALE, getLocaleFromPath, stripLocaleFromPath, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeArticle } from "@/i18n/publicContent";
-import { articles as landingArticles, type Article, type ArticleContentBlock } from "@/landing/data/articles";
+import { articles as landingArticles, type ArticleContentBlock } from "@/landing/data/articles";
+import { articleToNewsItem, newsItemsFromRows, type NewsItem, type NewsRow } from "@/lib/articleFeed";
 import { useAuthStore } from "@/store/authStore";
 import { type FriendModel, type FriendRequest, useFriendsStore } from "@/store/friendsStore";
 import { useProfileStore } from "@/store/profileStore";
@@ -34,8 +36,12 @@ import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTripsStore, type Trip } from "@/store/tripsStore";
 import { getListedTrips } from "@/lib/tripList";
 import { subscriptionTierName } from "@/lib/subscriptionI18n";
+import { SubscriptionTier } from "@/types/subscription";
 import { toDateInputValue } from "@/lib/dateUtils";
 import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Loader } from "@/components/ui/Loader";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import styles from "./PersonalSessionPage.module.scss";
@@ -52,30 +58,6 @@ interface TripCardModel {
   members: Array<{ id: string; name: string }>;
 }
 
-
-interface NewsItem {
-  id: string;
-  tag: string;
-  title: string;
-  desc: string;
-  image: string;
-  content: ArticleContentBlock[];
-}
-
-function articleToNewsItem(article: Article): NewsItem {
-  const desc =
-    article.content.find((block) => block.type === "paragraph" && block.text?.trim())?.text?.trim()
-    ?? "";
-
-  return {
-    id: article.id,
-    tag: article.tag,
-    title: article.title,
-    desc,
-    image: article.image,
-    content: article.content,
-  };
-}
 
 function renderNewsArticleBlock(block: ArticleContentBlock, index: number) {
   if (block.type === "paragraph") {
@@ -163,7 +145,7 @@ function formatDateRange(startDate: string | undefined, endDate: string | undefi
   const format = (value: string) => {
     const date = calendarDate(value);
     return date
-      ? new Intl.DateTimeFormat(locale, { month: "short", day: "2-digit" }).format(date)
+      ? formatLocaleDate(date, locale, { month: "short", day: "2-digit" })
       : value;
   };
   if (startDate && endDate) return `${format(startDate)} - ${format(endDate)}`;
@@ -246,10 +228,16 @@ function TripCard({ trip, onOpen, onDelete }: { trip: TripCardModel; onOpen: (tr
 
 function TripsView({
   tripCards,
+  loading,
+  loadFailed,
+  onRetry,
   onOpenTrip,
   onDeleteTrip,
 }: {
   tripCards: TripCardModel[];
+  loading: boolean;
+  loadFailed: boolean;
+  onRetry: () => void;
   onOpenTrip: (tripId: string) => void;
   onDeleteTrip: (tripId: string, tripName: string) => void;
 }) {
@@ -264,6 +252,16 @@ function TripsView({
           <span>{t("personal.trips.createText")}</span>
         </ActionButton>
         {tripCards.map((trip) => <TripCard key={trip.id} trip={trip} onOpen={onOpenTrip} onDelete={onDeleteTrip} />)}
+        {loading && (loadFailed || tripCards.length === 0) ? (
+          <Loader />
+        ) : loadFailed && (
+          <div role="alert">
+            <EmptyState
+              title={t("personal.trips.loadError")}
+              actions={<Button size="sm" variant="outline" onClick={onRetry}>{t("common.retry")}</Button>}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -304,6 +302,8 @@ function AddFriendModal({
         setRequestStatus(t("personal.friends.userNotFound"));
       } else if (error instanceof ApiError && error.status === 409) {
         setRequestStatus(t("personal.friends.alreadyFriendsShort"));
+      } else if (error instanceof ApiError && error.status === 429) {
+        setRequestStatus(error.message);
       } else {
         setRequestStatus(t("personal.friends.requestFailed"));
       }
@@ -322,6 +322,7 @@ function AddFriendModal({
         setInviteLink(link);
       } catch {
         setIsCreatingLink(false);
+        setCopyStatus(t("onboarding.inviteLinkCopyFailed"));
         return;
       }
       setIsCreatingLink(false);
@@ -586,13 +587,16 @@ function PersonalSessionPageView({
     [pathname, initialView],
   );
   const trips = useTripsStore((s) => s.trips);
+  const tripsLoading = useTripsStore((s) => s.isLoading);
+  const tripsLoadFailed = useTripsStore((s) => s.loadFailed);
+  const fetchTrips = useTripsStore((s) => s.fetchTrips);
   const setActiveTrip = useTripsStore((s) => s.setActiveTrip);
   const deleteTrip = useTripsStore((s) => s.deleteTrip);
   const listedTrips = useMemo(() => getListedTrips(trips), [trips]);
   const { user } = useAuthStore();
   const profile = useProfileStore((state) => state.profile);
   const loadRemoteProfile = useProfileStore((state) => state.loadRemoteProfile);
-  const { tier } = useSubscriptionStore();
+  const tier = useSubscriptionStore((state) => (state.isLoaded ? state.tier : null));
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [reminderUnreadCount, setReminderUnreadCount] = useState(0);
@@ -615,18 +619,21 @@ function PersonalSessionPageView({
   const deleteDialogRef = useRef<HTMLDivElement>(null);
    const [deleteConfirmTrip, setDeleteConfirmTrip] = useState<{ id: string; name: string; isOwner: boolean } | null>(null);
    const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
-  const newsItems = useMemo(
-    () => landingArticles
-      .map((article) => localizeArticle(article, locale))
-      .map(articleToNewsItem),
-    [locale],
-  );
-  const [activeArticle, setActiveArticle] = useState<NewsItem | null>(
-    initialArticleId ? newsItems.find((article) => article.id === initialArticleId) ?? null : null,
-  );
+   const [deleting, setDeleting] = useState(false);
+   const [deleteFailed, setDeleteFailed] = useState(false);
+  const [newsRows, setNewsRows] = useState<NewsRow[] | "unavailable" | null>(null);
+  // Null until the answer arrives: an article that was hidden must not appear for a moment.
+  const newsItems = useMemo(() => {
+    if (newsRows === null) return null;
+    if (newsRows !== "unavailable") {
+      return newsItemsFromRows(newsRows, landingArticles, (article) => localizeArticle(article, locale));
+    }
+    return landingArticles.map((article) => articleToNewsItem(localizeArticle(article, locale)));
+  }, [newsRows, locale]);
+  const [activeArticle, setActiveArticle] = useState<NewsItem | null>(null);
 
   const tripCards = useMemo<TripCardModel[]>(() => {
-    return listedTrips.slice(0, 6).map((trip) => ({
+    return listedTrips.map((trip) => ({
       id: trip.id,
       name: trip.name || t("personal.trips.untitled"),
       startDate: trip.startDate,
@@ -661,12 +668,22 @@ function PersonalSessionPageView({
   }, [isAuthenticated, loadRemoteFriends]);
 
   useEffect(() => {
+    if (view !== "news") return;
+    let current = true;
+    // The page waits for this answer, so a silent server must not keep it empty for long.
+    api.get<NewsRow[]>("/news", { skipAuth: true, retry: false, timeoutMs: 6000 })
+      .then((rows) => { if (current) setNewsRows(rows); })
+      .catch(() => { if (current) setNewsRows((known) => Array.isArray(known) ? known : "unavailable"); });
+    return () => { current = false; };
+  }, [view]);
+
+  useEffect(() => {
     const articleId = articleIdFromPath(pathname ?? "/") ?? initialArticleId ?? null;
     if (!articleId) {
       setActiveArticle(null);
       return;
     }
-    setActiveArticle(newsItems.find((article) => article.id === articleId) ?? null);
+    setActiveArticle(newsItems?.find((article) => article.id === articleId) ?? null);
   }, [pathname, initialArticleId, newsItems]);
 
   const clearFriendInviteQuery = useCallback(() => {
@@ -682,7 +699,8 @@ function PersonalSessionPageView({
   }, [router]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    // Without a session nobody can say whether the link is valid: the visitor signs in first.
+    if (typeof window === "undefined" || !isAuthenticated) return;
     const params = new URLSearchParams(window.location.search);
     const invite = params.get("invite");
     if (!invite) {
@@ -692,17 +710,22 @@ function PersonalSessionPageView({
 
     // Opening a friend link only previews the request. Friendship is created
     // strictly after the recipient presses Accept in the Friends tab.
-    void previewInvite(invite).then((request) => {
-      if (request) {
-        setLinkInviteRequest(request);
+    void previewInvite(invite).then((preview) => {
+      if (preview.ok === true) {
+        setLinkInviteRequest(preview.request);
         setInviteStatus("");
         return;
       }
       setLinkInviteRequest(null);
+      if (preview.code === "unavailable") {
+        // The address keeps the link, so that reloading the page repeats the check.
+        setInviteStatus(t("personal.friends.linkUnavailable"));
+        return;
+      }
       setInviteStatus(t("personal.friends.inviteInvalidOrExpired"));
       clearFriendInviteQuery();
     });
-  }, [clearFriendInviteQuery, previewInvite, t]);
+  }, [clearFriendInviteQuery, isAuthenticated, previewInvite, t]);
 
   const visibleFriendRequests = useMemo(() => {
     if (!linkInviteRequest) return incomingRequests;
@@ -715,11 +738,11 @@ function PersonalSessionPageView({
   const acceptVisibleFriendRequest = useCallback(async (token: string) => {
     if (linkInviteRequest?.token !== token) return acceptFriendRequest(token);
     const result = await acceptInvite(token);
-    if (!result.ok) {
+    if (result.ok === false) {
       setInviteStatus(
-        result.code === "expired"
+        result.code === "invalid"
           ? t("personal.friends.inviteInvalidOrExpired")
-          : t("personal.friends.inviteInvalid"),
+          : t("personal.friends.linkUnavailable"),
       );
       return null;
     }
@@ -738,12 +761,7 @@ function PersonalSessionPageView({
   }, [clearFriendInviteQuery, declineFriendRequest, declineInvite, linkInviteRequest]);
 
   async function makeFriendInviteLink() {
-    const invite = await createInviteLink(window.location.origin, {
-      name: profile.name || user?.name || t("personal.profile.traveler"),
-      email: profile.email || user?.email || "traveler@vandrouka.local",
-      avatar: initials(profile.name || user?.name || t("personal.profile.traveler")) || t("personal.profile.initialsFallback"),
-    });
-    return invite.url;
+    return (await createInviteLink()).url;
   }
 
   function openTrip(tripId: string) {
@@ -756,25 +774,33 @@ function PersonalSessionPageView({
     const isOwner = !sourceTrip?.ownerId || sourceTrip.ownerId === user?.id;
     setDeleteConfirmTrip({ id: tripId, name: tripName, isOwner });
     setDeleteAcknowledged(false);
+    setDeleteFailed(false);
     setDeleteConfirmOpen(true);
   }
 
+  // The dialog waits for the answer: closed earlier, it could not tell about a failure.
   function closeDeleteConfirm() {
-    setDeleteConfirmOpen(false);
-    setDeleteConfirmTrip(null);
-    setDeleteAcknowledged(false);
+    if (!deleting) setDeleteConfirmOpen(false);
   }
 
   async function handleDeleteConfirm() {
-    if (!deleteConfirmTrip || !deleteAcknowledged) return;
-    await deleteTrip(deleteConfirmTrip.id);
-    closeDeleteConfirm();
+    if (!deleteConfirmTrip || !deleteAcknowledged || deleting) return;
+    setDeleting(true);
+    setDeleteFailed(false);
+    try {
+      await deleteTrip(deleteConfirmTrip.id);
+      setDeleteConfirmOpen(false);
+    } catch {
+      setDeleteFailed(true);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   useAccessibleOverlay({
     open: deleteConfirmOpen,
     containerRef: deleteDialogRef,
-    onClose: () => setDeleteConfirmOpen(false),
+    onClose: closeDeleteConfirm,
   });
 
   function switchView(next: View) {
@@ -800,12 +826,25 @@ function PersonalSessionPageView({
     router.push(hrefFor(ENDPOINTS.news));
   }
 
+  const profileAvatar = (
+    <span
+      className={styles.profileAvatar}
+      style={(user?.avatar || profile.avatar) ? { backgroundImage: `url("${user?.avatar || profile.avatar}")` } : undefined}
+      aria-label={profile.name || user?.name || t("personal.profile.traveler")}
+    >
+      {!(user?.avatar || profile.avatar) && (initials(profile.name || user?.name || t("personal.profile.traveler")) || t("personal.profile.initialsFallback"))}
+    </span>
+  );
+
   return (
     <main className={styles.page}>
       <div className={styles.chrome}>
         <header className={styles.mobileHeader}>
           <button type="button" className={styles.mobileBrand} onClick={() => router.push(hrefFor(ENDPOINTS.trips))}><span className={styles.phoneBrand}>BELTRIPPLANNER</span><span className={styles.tabletBrand}>BELTRIP</span></button>
-          <button type="button" aria-label={t("notifications.title")} className={styles.mobileIcon} onClick={() => setNotificationsOpen(true)}><Bell size={22} />{reminderUnreadCount > 0 && <span className={styles.notificationBadge}>{reminderUnreadCount > 99 ? "99+" : reminderUnreadCount}</span>}</button>
+          <div className={styles.mobileActions}>
+            <button type="button" aria-label={t("notifications.title")} className={styles.mobileIcon} onClick={() => setNotificationsOpen(true)}><Bell size={22} />{reminderUnreadCount > 0 && <span className={styles.notificationBadge}>{reminderUnreadCount > 99 ? "99+" : reminderUnreadCount}</span>}</button>
+            <button type="button" aria-label={t("personal.profile.view")} className={styles.mobileIcon} data-endpoint={ENDPOINTS.profile} onClick={() => router.push(hrefFor(ENDPOINTS.profile))}>{profileAvatar}</button>
+          </div>
         </header>
         <aside className={styles.sidebar}>
           <div className={styles.sidebarTop}>
@@ -821,8 +860,8 @@ function PersonalSessionPageView({
           <div className={styles.sidebarBottom}>
             <ActionButton endpoint={ENDPOINTS.plan} className={styles.planCard} label={t("personal.plan.openSettings")} onClick={() => router.push(hrefFor(ENDPOINTS.plan))}>
               <span className={styles.planTop}><span>{t("subscription.yourPlan")}</span></span>
-              <strong className={styles.planName}>{subscriptionTierName(t, tier)}</strong>
-              <span className={styles.upgradeText}>{t("personal.plan.upgrade")} {"->"}</span>
+              <strong className={styles.planName}>{tier ? subscriptionTierName(t, tier) : "\u00a0"}</strong>
+              {tier === SubscriptionTier.FREE && <span className={styles.upgradeText}>{t("personal.plan.upgrade")} {"->"}</span>}
             </ActionButton>
             <button type="button" className={styles.notificationsButton} onClick={() => setNotificationsOpen(true)} aria-label={t("notifications.title")}>
               <Bell size={18} />
@@ -845,20 +884,14 @@ function PersonalSessionPageView({
                 aria-haspopup="menu"
                 onClick={() => setProfileOpen((value) => !value)}
               >
-                <span
-                  className={styles.profileAvatar}
-                  style={(user?.avatar || profile.avatar) ? { backgroundImage: `url("${user?.avatar || profile.avatar}")` } : undefined}
-                  aria-label={profile.name || user?.name || t("personal.profile.traveler")}
-                >
-                  {!(user?.avatar || profile.avatar) && (initials(profile.name || user?.name || t("personal.profile.traveler")) || t("personal.profile.initialsFallback"))}
-                </span>
+                {profileAvatar}
                 <span><strong>{profile.name || user?.name || t("personal.profile.yourProfile")}</strong><small>{t("personal.profile.view")}</small></span>
               </button>
             </div>
           </div>
         </aside>
         <section className={styles.content}>
-          {view === "trips" && <TripsView tripCards={tripCards} onOpenTrip={openTrip} onDeleteTrip={confirmDeleteTrip} />}
+          {view === "trips" && <TripsView tripCards={tripCards} loading={tripsLoading} loadFailed={tripsLoadFailed} onRetry={() => void fetchTrips()} onOpenTrip={openTrip} onDeleteTrip={confirmDeleteTrip} />}
           {view === "friends" && (
             <FriendsView
               friends={friends}
@@ -869,7 +902,7 @@ function PersonalSessionPageView({
               inviteStatus={inviteStatus}
             />
           )}
-          {view === "news" && (
+          {view === "news" && newsItems && (
             <NewsView
               articles={newsItems}
               activeArticle={activeArticle}
@@ -908,9 +941,10 @@ function PersonalSessionPageView({
                 />
                 <span>{t("personal.trips.deleteAcknowledge")}</span>
               </label>
+              {deleteFailed && <small className={styles.formError} role="alert">{t("tripWorkspace.settings.deleteTripError")}</small>}
               <div className={styles.deleteConfirmActions}>
-                <button type="button" className={styles.deleteCancelBtn} onClick={closeDeleteConfirm}>{t("personal.trips.cancel")}</button>
-                <button type="button" className={styles.deleteBtn} disabled={!deleteAcknowledged} onClick={handleDeleteConfirm}>{t("personal.trips.deleteConfirmBtn")}</button>
+                <button type="button" className={styles.deleteCancelBtn} disabled={deleting} onClick={closeDeleteConfirm}>{t("personal.trips.cancel")}</button>
+                <button type="button" className={styles.deleteBtn} disabled={!deleteAcknowledged || deleting} onClick={handleDeleteConfirm}>{t("personal.trips.deleteConfirmBtn")}</button>
               </div>
             </div>
           </div>

@@ -1,4 +1,3 @@
-import { cacheWebChunk } from "./indexer.js";
 import { bestScore, searchKnowledge } from "./search.js";
 import { fetchTripContext } from "./tripContext.js";
 import { retrieveRoutePlacesOnly } from "./routePlaces.js";
@@ -10,11 +9,15 @@ import { isTavilyConfigured, tavilySearch } from "./tavilySearch.js";
 
 const WEB_SCORE_THRESHOLD = Number(process.env.RAG_WEB_THRESHOLD ?? 0.35);
 
+// The caller gives up after 12 seconds and would lose the catalog answer together with the web one.
+const WEB_SEARCH_MS = 5_000;
+const TAVILY_MS = 3_000;
+
 const FACTUAL_QUERY_PATTERN =
   /(сколько|цена|стоит|часы|работает|как доехать|билет|погода|открыт|вход|расписан|адрес|где наход)/i;
 
 const FRESHNESS_QUERY_PATTERN =
-  /(сейчас|сегодня|актуальн|последн(?:ий|яя|ие)|виз(?:а|ы|ов|овый)|въезд|выезд|границ|пункт\w*\s+пропуск|перел[её]т|авиарейс|рейс|расписан|билет|режим\s+работ|цена|стоимост|погода|currently|today|current|latest|visa|entry\s+requirements?|border|crossing|flight|schedule|ticket|opening\s+hours?|price|weather)/i;
+  /(сейчас|сегодня|актуальн|последн(?:ий|яя|ие)|виз(?:а|ы|ов|овый)|въезд|выезд|границ|пункт\p{L}*\s+пропуск|перел[её]т|авиарейс|рейс|расписан|билет|режим\s+работ|цена|стоимост|погода|currently|today|current|latest|visa|entry\s+requirements?|border|crossing|flight|schedule|ticket|opening\s+hours?|price|weather)/iu;
 
 const TRANSPORT_QUERY_PATTERN =
   /(поезд|автобус|маршрутк|электричк|доехать|добраться|как до|рейс|расписан|билет|transport|train|bus|расписание)/i;
@@ -24,10 +27,10 @@ const TRANSPORT_QUERY_PATTERN =
 // departure, ticket or schedule so Alesya never presents a timetable API result
 // as the participant's own approximate travel plan.
 const LIVE_SCHEDULE_INTENT_PATTERN =
-  /(расписан|конкретн\w*\s+(?:поезд|автобус|рейс)|номер\s+поезд|номер\s+рейс|во\s+сколько\s+(?:отправ|ид[её]т)|билет|departure|schedule|timetable|ticket|specific\s+(?:train|bus|flight))/i;
+  /(расписан|конкретн\p{L}*\s+(?:поезд|автобус|рейс)|номер\s+поезд|номер\s+рейс|во\s+сколько\s+(?:отправ|ид[её]т)|билет|departure|schedule|timetable|ticket|specific\s+(?:train|bus|flight))/iu;
 
 const ACCOMMODATION_QUERY_PATTERN =
-  /(отел|hotel|гостиниц|hostel|хостел|ночев|жиль|номер|проживан|апартамент|квартир|санатор|spa|спа\b)/i;
+  /(отел|hotel|гостиниц|hostel|хостел|ночев|жиль|номер|проживан|апартамент|квартир|санатор|spa|(?<!\p{L})спа(?!\p{L}))/iu;
 
 const UNSAFE_WEB_RESULT_PATTERN =
   /протест|политик|выбор|войн|новост|news|facebook\.com|instagram\.com|tiktok\.com/i;
@@ -92,9 +95,13 @@ const POI_TYPE_HINT_PATTERN =
 const PLACE_RECOMMENDATION_PATTERN =
   /(куда\s+(?:сход|поех|съезд)|что\s+посмотреть|посовет|порекоменду|рекомендуй|интересн(?:ое|ые)\s+мест|места\s+(?:рядом|для|в)|локаци|добав(?:ь|ить).*маршрут|постав(?:ь|ить).*точк|where\s+to\s+go|recommend.*place|places\s+to\s+visit)/i;
 
+/** The whole message: «Привет! Как доехать до Мира?» is a question. */
+const SMALL_TALK_PATTERN =
+  /^(?:(?:привет|здравствуй(?:те)?|добр(?:ый|ое|ой)\s+(?:день|вечер|утро|ночи)|спасибо|как\s+(?:дела|ты|вы|жизнь|настроение|поживае(?:шь|те))|ок|да|нет)(?!\p{L})[\s\p{P}]*)+$/u;
+
 function shouldWebSearch(kbHits: RagHit[], query: string): boolean {
   const q = query.toLowerCase().trim();
-  if (/^(привет|здравств|добрый|спасибо|ок|да|нет)\b/.test(q)) return false;
+  if (SMALL_TALK_PATTERN.test(q)) return false;
 
   // Time-sensitive facts must be refreshed even when an internal hit exists: an
   // old hit can be highly relevant and still be stale. The answer prompt still
@@ -151,7 +158,14 @@ async function catalogPlaceHits(query: string): Promise<RagHit[]> {
 
 export async function retrieveRagContext(
   query: string,
-  options?: { tripId?: string; allowLiveTransport?: boolean; forceWebSearch?: boolean; currentUserId?: string }
+  options?: {
+    tripId?: string;
+    allowLiveTransport?: boolean;
+    forceWebSearch?: boolean;
+    currentUserId?: string;
+    /** `false` when the caller has the trip already: a second copy would not know the current city. */
+    includeTripContext?: boolean;
+  }
 ): Promise<RagContextResult> {
   const [hits, catalogHits] = await Promise.all([
     searchKnowledge(query),
@@ -165,12 +179,13 @@ export async function retrieveRagContext(
   // may force a refresh even when internal retrieval already found a good hit.
   if (options?.forceWebSearch === true || shouldWebSearch([...catalogHits, ...hits], query)) {
     // Tavily first (better for POI enrichment), then fallback to free sources in parallel.
+    const signal = AbortSignal.timeout(WEB_SEARCH_MS);
     let webSnippets: WebSnippet[] = [];
     if (isTavilyConfigured()) {
-      webSnippets = await tavilySearch(query);
+      webSnippets = await tavilySearch(query, AbortSignal.timeout(TAVILY_MS));
     }
     if (webSnippets.length < 3) {
-      const fallback = await miniWebSearch(query);
+      const fallback = await miniWebSearch(query, signal);
       // Dedup by URL/title; Tavily-first order preserved.
       const seen = new Set<string>(webSnippets.map((s) => s.url ?? s.title));
       for (const s of fallback) {
@@ -200,7 +215,9 @@ export async function retrieveRagContext(
     }
   }
 
-  const tripBlock = options?.tripId ? await fetchTripContext(options.tripId, { currentUserId: options.currentUserId }) : null;
+  const tripBlock = options?.tripId && options.currentUserId && options.includeTripContext !== false
+    ? await fetchTripContext(options.tripId, { currentUserId: options.currentUserId })
+    : null;
 
   let transportBlock = "";
   if (
@@ -220,7 +237,7 @@ export async function retrieveRagContext(
         const fromCity = stops[i]?.name;
         const toCity = stops[i + 1]?.name;
         if (fromCity && toCity && fromCity !== toCity) {
-          const leg = await fetchTransportBetween(fromCity, toCity);
+          const leg = await fetchTransportBetween(fromCity, toCity).catch(() => null);
           if (leg) legs.push(leg);
         }
       }
@@ -269,16 +286,6 @@ export async function retrieveRagContext(
     sections.length > 0
       ? sections.join("\n\n")
       : "Подтверждённых материалов недостаточно. Не выдумывай факты; сообщи об этом естественно, не раскрывая внутреннюю механику источников.";
-
-  // Cache web snippets for future queries (async, non-blocking)
-  if (webUsed) {
-    const webSnippets = allHits.filter((h) => h.source === "web_cache");
-    void Promise.all(
-      webSnippets.map((h) =>
-        cacheWebChunk(query, h.title, h.content, h.metadata?.url as string | undefined)
-      )
-    ).catch(() => undefined);
-  }
 
   return {
     context,

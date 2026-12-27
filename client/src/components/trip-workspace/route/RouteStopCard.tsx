@@ -1,6 +1,7 @@
 import { MapPin, MoreHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge, SafeImage } from "@/components/ui";
+import { publicImageSrc } from "@/lib/catalogPhoto";
 import type { ExternalMapProvider } from "@/lib/externalMapLinks";
 import { cn } from "@/lib/utils";
 import type { RouteStop } from "@/types/tripRoute";
@@ -29,7 +30,7 @@ export function RouteOriginCard({ stop }: { stop: RouteStop }) {
 
 interface RouteStopCardProps {
   stop: RouteStop;
-  /** Position in the route, counted from 1. */
+  /** Number of the stop in the route, the same as on the map. */
   index: number;
   time: string;
   isActive: boolean;
@@ -65,7 +66,7 @@ export function RouteStopCard({
     ? t("tripWorkspace.route.freeDayDescription")
     : stop.description;
   const isServiceStop = stop.type === "accommodation" || stop.type === "restaurant";
-  const rawPhotoSrc = isServiceStop ? "" : stop.image;
+  const rawPhotoSrc = isServiceStop ? "" : publicImageSrc(stop.image);
   const photoSrc = imageFailed ? "" : rawPhotoSrc;
   const stopNumber = String(index).padStart(2, "0");
   const stopMarker = stop.type === "accommodation" ? "H" : stopNumber;
@@ -89,6 +90,7 @@ export function RouteStopCard({
       )}
       onClick={onActivate}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onActivate();

@@ -32,7 +32,6 @@ type CmsSeoContext = {
   address?: string;
   legalAddress?: string;
   unp?: string;
-  translations: Record<string, string>;
 };
 
 const CMS_TEXT_FIELD_BY_LOCALE: Record<AppLocale, string> = {
@@ -125,7 +124,7 @@ async function loadCmsSeoContext(locale: AppLocale): Promise<CmsSeoContext> {
     ]);
     const payload = await getPayload({ config: configModule.default });
 
-    const [settingsResult, textsResult, ogMediaResult] = await Promise.all([
+    const [settingsResult, ogMediaResult] = await Promise.all([
       payload.find({
         collection: "site-settings",
         overrideAccess: true,
@@ -137,13 +136,6 @@ async function loadCmsSeoContext(locale: AppLocale): Promise<CmsSeoContext> {
         },
         sort: "-updatedAt",
         limit: 1,
-        pagination: false,
-      }),
-      payload.find({
-        collection: "site-texts",
-        overrideAccess: true,
-        where: { status: { equals: "published" } },
-        limit: 1000,
         pagination: false,
       }),
       payload.find({
@@ -163,16 +155,6 @@ async function loadCmsSeoContext(locale: AppLocale): Promise<CmsSeoContext> {
     ]);
 
     const settings = settingsResult.docs[0] as unknown as Record<string, unknown> | undefined;
-    const valueField = CMS_TEXT_FIELD_BY_LOCALE[locale];
-    const translations: Record<string, string> = {};
-    for (const doc of textsResult.docs as unknown[]) {
-      const row = doc as Record<string, unknown>;
-      const key = textValue(row.key);
-      if (!key) continue;
-      const localized = textValue(row[valueField]) || (locale === "ru" ? textValue(row.value_ru) : "");
-      if (localized) translations[key] = localized;
-    }
-
     const ogMedia = ogMediaResult.docs[0] as unknown as Record<string, unknown> | undefined;
     return {
       siteName: textValue(settings?.site_name) || undefined,
@@ -191,16 +173,55 @@ async function loadCmsSeoContext(locale: AppLocale): Promise<CmsSeoContext> {
       address: textValue(settings?.address) || undefined,
       legalAddress: textValue(settings?.legal_address) || undefined,
       unp: textValue(settings?.unp) || undefined,
-      translations,
     };
   } catch (error) {
     console.warn("[seo] CMS site settings fallback", error);
-    return { translations: {} };
+    return {};
   }
 }
 
 async function readCmsSeoContext(locale: AppLocale): Promise<CmsSeoContext> {
   return cachedSeoValue(`context:${locale}`, () => loadCmsSeoContext(locale));
+}
+
+/** Reads only the requested keys: the CMS holds a row for every text of the interface. */
+async function loadCmsTexts(locale: AppLocale, keys: string[]): Promise<Record<string, string>> {
+  try {
+    const [{ getPayload }, configModule] = await Promise.all([
+      import("payload"),
+      import("@payload-config"),
+    ]);
+    const payload = await getPayload({ config: configModule.default });
+    const result = await payload.find({
+      collection: "site-texts",
+      overrideAccess: true,
+      where: { and: [{ key: { in: keys } }, { status: { equals: "published" } }] },
+      limit: keys.length,
+      pagination: false,
+    });
+    const texts: Record<string, string> = {};
+    for (const doc of result.docs as unknown[]) {
+      const row = doc as Record<string, unknown>;
+      const localized = textValue(row[CMS_TEXT_FIELD_BY_LOCALE[locale]]);
+      if (localized) texts[textValue(row.key)] = localized;
+    }
+    return texts;
+  } catch (error) {
+    console.warn("[seo] CMS texts fallback", error);
+    return {};
+  }
+}
+
+/** The text of a page for its metadata: the published CMS value, else the bundled one. */
+async function readSeoTexts(locale: AppLocale, titleKey?: string, descriptionKey?: string) {
+  const keys = [titleKey, descriptionKey].filter((key): key is string => Boolean(key));
+  const cms = keys.length
+    ? await cachedSeoValue(`texts:${locale}:${keys.join(",")}`, () => loadCmsTexts(locale, keys))
+    : {};
+  return {
+    title: (titleKey && cms[titleKey]) || message(locale, titleKey),
+    description: (descriptionKey && cms[descriptionKey]) || message(locale, descriptionKey),
+  };
 }
 
 async function loadCmsPageSeo(locale: AppLocale, slug: string): Promise<CmsPageSeo> {
@@ -303,17 +324,18 @@ export function createPageMetadata(
   title?: string,
   description?: string,
   locale: AppLocale = DEFAULT_LOCALE,
-  cms?: Omit<CmsSeoContext, "translations">,
+  cms?: CmsSeoContext,
 ): Metadata {
   const text = SEO_TEXT[locale];
   const siteName = cms?.siteName || SITE_NAME;
   const defaultTitle = cms?.defaultTitle || text.title;
-  const pageTitle = title ? `${title} | ${siteName}` : defaultTitle;
+  const pageTitle = title ? (title.includes(siteName) ? title : `${title} | ${siteName}`) : defaultTitle;
   const pageDescription = description ?? cms?.defaultDescription ?? text.description;
-  const ogImage = cms?.defaultOgImage || "/opengraph-image";
+  const ogImage = new URL(cms?.defaultOgImage || "/opengraph-image", `${SITE_URL}/`).toString();
 
   return {
-    title: pageTitle,
+    // Complete already: the title template of the layout would add the site name again.
+    title: { absolute: pageTitle },
     description: pageDescription,
     keywords: text.keywords,
     alternates: {
@@ -350,14 +372,11 @@ export async function createRequestPageMetadata(
   descriptionKey?: string,
 ): Promise<Metadata> {
   const locale = await requestAppLocale();
-  const cms = await readCmsSeoContext(locale);
-  return createPageMetadata(
-    pathname,
-    (titleKey && cms.translations[titleKey]) || message(locale, titleKey),
-    (descriptionKey && cms.translations[descriptionKey]) || message(locale, descriptionKey),
-    locale,
-    cms,
-  );
+  const [cms, texts] = await Promise.all([
+    readCmsSeoContext(locale),
+    readSeoTexts(locale, titleKey, descriptionKey),
+  ]);
+  return createPageMetadata(pathname, texts.title, texts.description, locale, cms);
 }
 
 export async function createCmsRequestPageMetadata(
@@ -367,15 +386,13 @@ export async function createCmsRequestPageMetadata(
   descriptionKey?: string,
 ): Promise<Metadata> {
   const locale = await requestAppLocale();
-  const cms = await readCmsSeoContext(locale);
-  let title = (titleKey && cms.translations[titleKey]) || message(locale, titleKey);
-  let description = (descriptionKey && cms.translations[descriptionKey]) || message(locale, descriptionKey);
+  const [cms, texts, pageSeo] = await Promise.all([
+    readCmsSeoContext(locale),
+    readSeoTexts(locale, titleKey, descriptionKey),
+    readCmsPageSeo(locale, slug),
+  ]);
 
-  const pageSeo = await readCmsPageSeo(locale, slug);
-  title = pageSeo.title || title;
-  description = pageSeo.description || description;
-
-  return createPageMetadata(pathname, title, description, locale, cms);
+  return createPageMetadata(pathname, pageSeo.title || texts.title, pageSeo.description || texts.description, locale, cms);
 }
 
 export async function requestAppLocale(): Promise<AppLocale> {

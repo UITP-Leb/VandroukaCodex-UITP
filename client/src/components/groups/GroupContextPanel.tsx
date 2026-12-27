@@ -23,6 +23,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useTripsStore } from "@/store/tripsStore";
 import { useTripEstimateSummary } from "@/hooks/useTripEstimateSummary";
 import { getTripProgress, type TripProgressStep } from "@/lib/groupTripProgress";
+import { tripDurationText } from "@/lib/tripTravelDates";
 import { cn } from "@/lib/utils";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import styles from "./GroupContextPanel.module.scss";
@@ -219,10 +220,10 @@ export function GroupContextPanel({
                 </div>
                 <div className={styles.planCardStat}>
                   <strong>{routePoints.length}</strong>
-                  <span>{t("groupsMessenger.routePoints")}</span>
+                  <span>{t("groupsMessenger.routePoints", { count: routePoints.length })}</span>
                 </div>
                 {trip.route?.totalDuration && (
-                  <p className={styles.planCardMeta}>{trip.route.totalDuration}</p>
+                  <p className={styles.planCardMeta}>{tripDurationText(trip, t)}</p>
                 )}
                 {routePoints.length > 0 && (
                   <Link href={tripHref("route")} className={styles.planCardLink}>
@@ -238,11 +239,11 @@ export function GroupContextPanel({
                 </div>
                 <div className={styles.planCardStat}>
                   <strong>{estimate.total > 0 ? `${estimate.total}` : "—"}</strong>
-                  <span>BYN</span>
+                  <span>{estimate.currency}</span>
                 </div>
                 {estimate.total > 0 && (
                   <p className={styles.planCardMeta}>
-                    {t("groupsMessenger.perPerson")}: {estimate.perPerson} BYN
+                    {t("groupsMessenger.perPerson")}: {estimate.perPerson} {estimate.currency}
                   </p>
                 )}
                 {estimate.total > 0 && (
@@ -308,6 +309,7 @@ export function GroupContextPanel({
           <div className={styles.section}>
             <div className={cn(styles.embeddedManagement, styles.groupSection)}>
               <GroupManagement
+                key={trip.id}
                 groupId={trip.id}
                 groupName={trip.name}
                 layout="embedded"

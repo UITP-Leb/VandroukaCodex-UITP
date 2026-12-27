@@ -1,21 +1,41 @@
 "use client";
 
-import { useEffect, useState, Suspense, type FormEvent } from "react";
+import { useEffect, useRef, useState, Suspense, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { CheckCircle, AlertCircle, MailCheck } from "lucide-react";
 import { Button, Input, Loader } from "./ui";
 import { AuthExperienceShell, authPageStyles } from "@/components/auth/AuthPageShell";
 import formStyles from "@/components/auth/AuthFormShared.module.scss";
-import { postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
+import { currentPath, postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
 import { useAuthStore } from "@/store/authStore";
-import { getAccessToken } from "@/lib/apiClient";
+import { getAccessToken, tryRefreshTokens } from "@/lib/apiClient";
+import { authErrorMessage } from "@/lib/authErrorMessage";
+import { finishRegistration, registrationIdFor } from "@/lib/registrationRef";
 
 type State = "idle" | "loading" | "success" | "error";
 
 function authHeaders(): HeadersInit {
   const token = getAccessToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function requestLink(token: string) {
+  const res = await fetch(`/api/auth/verify-email?token=${encodeURIComponent(token)}`, { headers: authHeaders() });
+  return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+}
+
+/** The link works once, while the page may render anew before the answer: one request per link. */
+const openedLinks = new Map<string, ReturnType<typeof requestLink>>();
+
+function openLink(token: string) {
+  const opened = openedLinks.get(token) ?? requestLink(token).then(async (reply) =>
+    // Only the account itself may confirm its new address: restore the session first.
+    reply.status === 401 && await tryRefreshTokens() ? requestLink(token) : reply);
+  openedLinks.set(token, opened);
+  // A link that was not accepted may be tried again, for example after signing in.
+  opened.then((reply) => { if (!reply.ok) openedLinks.delete(token); }, () => openedLinks.delete(token));
+  return opened;
 }
 
 function VerifyEmailInner() {
@@ -39,25 +59,30 @@ function VerifyEmailInner() {
     if (!queryEmail && user?.email) setEmail(user.email);
   }, [queryEmail, user?.email]);
 
+  const openedToken = useRef("");
   useEffect(() => {
-    if (!token) return;
+    // The effect also runs again when the texts change.
+    if (!token || openedToken.current === token) return;
+    openedToken.current = token;
 
     setState("loading");
-    fetch(`/api/auth/verify-email?token=${encodeURIComponent(token)}`, {
-      headers: authHeaders(),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
+    openLink(token)
+      .then(({ ok, data }) => {
+        if (data.code === "SIGN_IN_REQUIRED") {
+          router.replace(`/auth?redirect=${encodeURIComponent(currentPath())}`);
+          return;
+        }
+        if (!ok) throw new Error(data.error ?? t("auth.verifyError"));
         loginWithOAuth(data);
+        finishRegistration(data, t);
         setNextPath(postAuthPath(data.user, redirect));
         setState("success");
       })
       .catch((err) => {
-        setErrorMsg(err instanceof Error ? err.message : t("auth.verifyError"));
+        setErrorMsg(authErrorMessage(err, t, "auth.verifyError"));
         setState("error");
       });
-  }, [token, loginWithOAuth, redirect, t]);
+  }, [token, loginWithOAuth, redirect, router, t]);
 
   const handleVerifyCode = async (event: FormEvent) => {
     event.preventDefault();
@@ -73,15 +98,16 @@ function VerifyEmailInner() {
           "Content-Type": "application/json",
           ...authHeaders(),
         },
-        body: JSON.stringify({ email: email || undefined, code }),
+        body: JSON.stringify({ email: email || undefined, code, registrationId: registrationIdFor(email) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
       loginWithOAuth(data);
+      finishRegistration(data, t);
       setNextPath(postAuthPath(data.user, redirect));
       setState("success");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t("auth.verifyError"));
+      setErrorMsg(authErrorMessage(err, t, "auth.verifyError"));
       setState("error");
     }
   };
@@ -97,13 +123,13 @@ function VerifyEmailInner() {
           "Content-Type": "application/json",
           ...authHeaders(),
         },
-        body: JSON.stringify({ email: email || undefined }),
+        body: JSON.stringify({ email: email || undefined, registrationId: registrationIdFor(email) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
       setSendAgainMsg(t("auth.verifyCodeSent"));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t("auth.verifyError"));
+      setErrorMsg(authErrorMessage(err, t, "auth.verifyError"));
       setState("error");
     } finally {
       setSendingAgain(false);

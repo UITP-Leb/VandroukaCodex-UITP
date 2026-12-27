@@ -10,9 +10,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useTripBudget, useTripRoute } from "@/hooks/useTripWorkspaceSections";
 import { loadPlaceNames } from "@/lib/placeDirectory";
-import { buildTripSummaryCardModel, plannedStopIds } from "@/lib/tripSummarySystemMessage";
+import { knownTripStops } from "@/lib/tripPlan";
+import { buildTripSummaryCardModel, shownStopIds, type CurrentTripPlan } from "@/lib/tripSummarySystemMessage";
+import { useAuthStore } from "@/store/authStore";
 import type { Trip } from "@/store/tripsStore";
+import type { RouteStop } from "@/types/tripRoute";
 import styles from "./TripSummarySystemCard.module.scss";
 
 interface TripSummarySystemCardProps {
@@ -32,7 +36,15 @@ const ROW_ICONS: Record<string, ReactNode> = {
 export function TripSummarySystemCard({ trip }: TripSummarySystemCardProps) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "tripWorkspace.chat.tripSummary" });
   const { t: tRoot } = useTranslation();
-  const stopIds = plannedStopIds(trip).join(",");
+  // The route and the budget change on their own pages, the trip in the store keeps older copies.
+  const isGuest = useAuthStore((state) => state.isGuest);
+  const { data: route } = useTripRoute(isGuest ? "" : trip.id);
+  const { data: budget } = useTripBudget(isGuest ? "" : trip.id);
+  const current: CurrentTripPlan = {
+    stops: route ? (route.stops as RouteStop[]).map((stop) => ({ id: stop.placeId, name: stop.name })) : undefined,
+    budget: budget ? { amount: Number(budget.total_budget ?? 0), currency: String(budget.currency ?? "BYN") } : undefined,
+  };
+  const stopIds = shownStopIds(current.stops ?? knownTripStops(trip)).join(",");
   const [, setNamedStops] = useState("");
   useEffect(() => {
     if (!stopIds) return;
@@ -42,7 +54,7 @@ export function TripSummarySystemCard({ trip }: TripSummarySystemCardProps) {
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [stopIds]);
-  const model = buildTripSummaryCardModel(trip, t, tRoot, i18n.language);
+  const model = buildTripSummaryCardModel(trip, t, tRoot, i18n.language, current);
 
   return (
     <div className={styles.content} aria-label={model.title}>

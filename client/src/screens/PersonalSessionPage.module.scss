@@ -473,10 +473,6 @@
   strong {
     font-size: 22px;
   }
-
-  @media (max-width: $bp-lg) {
-    display: none;
-  }
 }
 
 .createIcon {
@@ -765,6 +761,11 @@
   border-radius: 10px;
   background: var(--c-plum-surface);
 
+  &:focus-within {
+    border-color: var(--c-brand);
+    box-shadow: 0 0 0 3px var(--c-brand-ring);
+  }
+
   input {
     width: 100%;
     border: 0;
@@ -804,6 +805,15 @@
     color: var(--c-plum-text-muted);
     font-size: 12px;
   }
+}
+
+// A list of friends or news without entries; the friends grid must not squeeze it into one column.
+.emptyState {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--c-plum-text-muted);
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .friendGrid {
@@ -932,6 +942,9 @@
 }
 
 .newsCard {
+  // A button centers its content: in a row of cards the photo of a shorter one would hang below the edge.
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border-radius: 18px;
   background: var(--c-plum-surface);
@@ -1308,6 +1321,11 @@
     outline: 0;
     background: var(--c-plum-bg);
     color: var(--c-plum-text);
+
+    &:focus {
+      border-color: var(--c-brand);
+      box-shadow: 0 0 0 3px var(--c-brand-ring);
+    }
   }
 }
 
@@ -1445,6 +1463,19 @@
       position: absolute;
       top: -2px;
       right: -2px;
+    }
+  }
+
+  .mobileActions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .profileAvatar {
+      width: 38px;
+      height: 38px;
+      flex-basis: 38px;
+      font-size: 14px;
     }
   }
 

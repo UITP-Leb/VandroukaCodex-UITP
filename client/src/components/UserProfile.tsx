@@ -2,7 +2,7 @@
 
 import { motion, AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState } from "react";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import { useRouter, usePathname } from "next/navigation";
 import {
   Camera,
@@ -24,6 +24,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { Card, Button, SafeImage } from "./ui";
 import { Badge } from "./ui";
+import { convertCurrency } from "../lib/currencyRates";
+import { authErrorMessage } from "../lib/authErrorMessage";
 import { showToast } from "../lib/toast";
 import { useAuthStore, type User } from "../store/authStore";
 import { useTripsStore } from "../store/tripsStore";
@@ -47,6 +49,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const profileDialogRef = useRef<HTMLDivElement>(null);
   useAccessibleOverlay({ open: isOpen, containerRef: profileDialogRef, onClose });
+  const overlayClick = useOverlayClick(onClose);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const activeTripId = useTripsStore((s) => s.activeTrip);
   const trips = useTripsStore((s) => s.trips);
@@ -58,8 +61,9 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
 
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(user?.name ?? "");
+  const [savingName, setSavingName] = useState(false);
   const totalBudget = useMemo(
-    () => trips.reduce((s, tr) => s + (tr.totalBudget ?? 0), 0),
+    () => Math.round(trips.reduce((s, tr) => s + convertCurrency(tr.totalBudget ?? 0, tr.currency ?? "BYN", "BYN"), 0)),
     [trips]
   );
   const totalMembers = useMemo(
@@ -108,11 +112,18 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
     [trips]
   );
 
-  const handleSave = () => {
-    if (!editName.trim()) return;
-    updateProfile({ name: editName });
-    setIsEditing(false);
-    showToast.success(t("profile.updated"));
+  const handleSave = async () => {
+    if (!editName.trim() || savingName) return;
+    setSavingName(true);
+    try {
+      await updateProfile({ name: editName.trim() });
+      setIsEditing(false);
+      showToast.success(t("profile.updated"));
+    } catch {
+      showToast.error(t("common.saveFailed"));
+    } finally {
+      setSavingName(false);
+    }
   };
 
   const handleStartEdit = () => {
@@ -133,7 +144,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className={styles.overlay}
-          onClick={onClose}
+          {...overlayClick}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
@@ -165,7 +176,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
               <div className={styles.avatarWrapper}>
                 <SafeImage
                   variant="avatar"
-                  src={user?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.email ?? "user"}`}
+                  src={user?.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.id ?? "user"}`}
                   name={user?.name}
                   alt={user?.name ?? t("auth.profile")}
                   className={styles.avatar}
@@ -205,7 +216,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                       await uploadAvatar(file);
                       showToast.success(t("profile.avatarUpdated"));
                     } catch (err: any) {
-                      showToast.error(err?.message || t("profile.avatarUploadError"));
+                      showToast.error(authErrorMessage(err, t, "profile.avatarUploadError"));
                     } finally {
                       setUploadingAvatar(false);
                       e.target.value = "";
@@ -254,6 +265,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                         <input
                           type="text"
                           value={editName}
+                          maxLength={80}
                           onChange={(e) => setEditName(e.target.value)}
                           className={styles.nameInput}
                           aria-label={t("auth.name")}
@@ -277,7 +289,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                   </div>
                   {isEditing ? (
                     <div className={styles.editActions}>
-                      <Button size="sm" onClick={handleSave}>
+                      <Button size="sm" disabled={savingName} onClick={() => void handleSave()}>
                         <Save size={16} /> {t("common.save")}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setIsEditing(false)}>
@@ -375,7 +387,7 @@ export function UserProfile({ isOpen, onClose }: UserProfileProps) {
                 ) : (
                   <div className={styles.groupList}>
                     {tripsWithGroups.map((trip) => {
-                      const memberCount = (trip.members?.length ?? 0) + 1;
+                      const memberCount = trip.members?.length ?? 0;
                       const hasRoute = !!trip.route;
                       return (
                         <button

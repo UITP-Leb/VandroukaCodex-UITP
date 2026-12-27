@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { changeAppLanguage } from "@/i18n/config";
@@ -10,6 +10,7 @@ import { Button, Input, Select, Textarea } from "@/components/ui";
 import { api } from "@/lib/apiClient";
 import { authErrorMessage } from "@/lib/authErrorMessage";
 import { postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
+import { finishRegistration, registrationIdFor, rememberRegistration } from "@/lib/registrationRef";
 import { getTimezoneOptions } from "@/lib/timezones";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ import styles from "./ProfileRegistrationFlow.module.scss";
 import {
   LOCALE_LABELS,
   getBrowserLocale,
+  getLocaleFromPath,
   isSupportedLocale,
   persistLocale,
   withLocale,
@@ -47,8 +49,10 @@ function browserTimezone() {
   }
 }
 
+/** The language of the open page comes first: the person has already chosen it. */
 function browserLanguage(): AppLocale {
-  return getBrowserLocale() ?? "ru";
+  const pageLocale = typeof window === "undefined" ? null : getLocaleFromPath(window.location.pathname);
+  return pageLocale ?? getBrowserLocale() ?? "ru";
 }
 
 function readFileAsDataUrl(file: File) {
@@ -91,7 +95,6 @@ export function ProfileRegistrationFlow() {
   const [account, setAccount] = useState({ email: "", password: "", confirm: "" });
   const [verificationPending, setVerificationPending] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState("");
-  const [registrationId, setRegistrationId] = useState<string>();
   const [verificationCode, setVerificationCode] = useState("");
   const [verificationMessage, setVerificationMessage] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -104,6 +107,14 @@ export function ProfileRegistrationFlow() {
     timezone: profile.timezone || browserTimezone(),
     language: profile.language || browserLanguage(),
   }));
+  // What was typed here stays when the profile is loaded again, for example after a new picture.
+  const typed = useRef<Partial<ProfileData>>({});
+  const editIdentity = (change: Partial<ProfileData>) => {
+    typed.current = { ...typed.current, ...change };
+    setIdentity((current) => ({ ...current, ...change }));
+  };
+  // From here on the server counts the profile as complete, but the last steps are still ahead.
+  const identitySaved = useRef(false);
   const [notify, setNotify] = useState<NotificationSettings>(notifications);
   const [privacyDraft, setPrivacyDraft] = useState<PrivacySettings>(privacy);
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -112,6 +123,7 @@ export function ProfileRegistrationFlow() {
   useEffect(() => {
     if (!isAuthenticated || isGuest) return;
     void loadRemoteProfile().then(() => {
+      if (identitySaved.current) return;
       const state = useProfileStore.getState();
       setIdentity((current) => ({
         ...current,
@@ -121,14 +133,20 @@ export function ProfileRegistrationFlow() {
         avatar: state.profile.avatar || user?.avatar || current.avatar,
         timezone: state.profile.timezone || browserTimezone(),
         language: state.profile.language || browserLanguage(),
+        ...typed.current,
       }));
       setNotify(state.notifications);
       setPrivacyDraft(state.privacy);
     });
   }, [isAuthenticated, isGuest, loadRemoteProfile, user?.avatar, user?.email, user?.name]);
 
+  // The session may be restored when the account form is already on screen.
   useEffect(() => {
-    if (!isHydratedRedirect()) return;
+    if (isAuthenticated && !isGuest && user?.profileComplete === false) setStep((current) => Math.max(current, 2));
+  }, [isAuthenticated, isGuest, user?.profileComplete]);
+
+  useEffect(() => {
+    if (!isHydratedRedirect() || identitySaved.current) return;
     if (isAuthenticated && !isGuest && user?.profileComplete) {
       router.replace(redirect ?? "/dashboard/trips");
     }
@@ -171,6 +189,8 @@ export function ProfileRegistrationFlow() {
       profile: { ...state.profile, ...saved },
       deletedAt: null,
     }));
+    typed.current = {};
+    identitySaved.current = true;
     setIdentity(saved);
     if (isSupportedLocale(saved.language)) {
       persistLocale(saved.language);
@@ -201,7 +221,7 @@ export function ProfileRegistrationFlow() {
       setIdentity((current) => ({ ...current, avatar }));
     } catch (err) {
       setIdentity((current) => ({ ...current, avatar: previous }));
-      setError(err instanceof Error ? err.message : t("profile.avatarUploadError"));
+      setError(authErrorMessage(err, t, "profile.avatarUploadError"));
     } finally {
       setAvatarUploading(false);
       event.target.value = "";
@@ -256,14 +276,14 @@ export function ProfileRegistrationFlow() {
       return;
     }
     try {
-      const result = await register(account.email.trim(), account.password, account.email.split("@")[0] || "Traveler");
+      const result = await register(account.email.trim(), account.password, account.email.split("@")[0]?.slice(0, 80) || "Traveler");
       if (result.verificationRequired) {
         const nextEmail = result.email ?? account.email.trim().toLowerCase();
         setVerificationEmail(nextEmail);
-        setRegistrationId(result.registrationId);
+        rememberRegistration(nextEmail, result.registrationId);
         setVerificationCode("");
         setVerificationPending(true);
-        setVerificationMessage(result.message ?? t("auth.verifyCodeSent"));
+        setVerificationMessage(result.temporaryVerification ? result.message : t("auth.verifyCodeSent"));
         setAccount((current) => ({ ...current, email: nextEmail }));
         return;
       }
@@ -290,16 +310,18 @@ export function ProfileRegistrationFlow() {
     }
 
     setVerifying(true);
+    const codeEmail = verificationEmail || account.email.trim();
     try {
       const res = await fetch("/api/auth/verify-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ email: verificationEmail || account.email.trim(), code: verificationCode, registrationId }),
+        body: JSON.stringify({ email: codeEmail, code: verificationCode, registrationId: registrationIdFor(codeEmail) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
       loginWithOAuth(data);
+      finishRegistration(data, t);
       const verifiedEmail = data.user?.email ?? verificationEmail ?? account.email.trim();
       setIdentity((current) => ({
         ...current,
@@ -312,7 +334,7 @@ export function ProfileRegistrationFlow() {
       setStep(next);
       await persistOnboardingStep(next);
     } catch (err) {
-      setError((err as Error).message || t("auth.verifyError"));
+      setError(authErrorMessage(err, t, "auth.verifyError"));
     } finally {
       setVerifying(false);
     }
@@ -322,19 +344,20 @@ export function ProfileRegistrationFlow() {
     setError("");
     setVerificationMessage("");
     setSendingCodeAgain(true);
+    const codeEmail = verificationEmail || account.email.trim();
     try {
       const res = await fetch("/api/auth/verification-code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ email: verificationEmail || account.email.trim() }),
+        body: JSON.stringify({ email: codeEmail, registrationId: registrationIdFor(codeEmail) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
-      setVerificationMessage(data.message ?? t("auth.verifyCodeSent"));
+      setVerificationMessage(data.temporaryVerification ? data.message : t("auth.verifyCodeSent"));
       setVerificationCode("");
     } catch (err) {
-      setError((err as Error).message || t("auth.verifyError"));
+      setError(authErrorMessage(err, t, "auth.verifyError"));
     } finally {
       setSendingCodeAgain(false);
     }
@@ -354,7 +377,7 @@ export function ProfileRegistrationFlow() {
       setStep(next);
       await persistOnboardingStep(next);
     } catch (err) {
-      setError((err as Error).message || t("auth.errorGeneric"));
+      setError(authErrorMessage(err, t));
     }
   }
 
@@ -533,28 +556,29 @@ export function ProfileRegistrationFlow() {
             <Input
               label={t("auth.name")}
               value={identity.name}
-              onChange={(event) => setIdentity({ ...identity, name: event.target.value })}
+              maxLength={80}
+              onChange={(event) => editIdentity({ name: event.target.value })}
             />
             <Input
               label={t("auth.email")}
               type="email"
               value={identity.email}
-              onChange={(event) => setIdentity({ ...identity, email: event.target.value })}
+              onChange={(event) => editIdentity({ email: event.target.value })}
               readOnly={Boolean(account.email.trim() || user?.email)}
               disabled={Boolean(account.email.trim() || user?.email)}
             />
             <Input
               label={t("registration.homeCity")}
               value={identity.homeCity}
-              onChange={(event) => setIdentity({ ...identity, homeCity: event.target.value })}
+              maxLength={120}
+              onChange={(event) => editIdentity({ homeCity: event.target.value })}
               placeholder={t("registration.homeCityPlaceholder")}
             />
             <Select
               label={t("registration.language")}
               value={identity.language}
               onChange={(event) =>
-                setIdentity({
-                  ...identity,
+                editIdentity({
                   language: isSupportedLocale(event.target.value)
                     ? event.target.value
                     : "",
@@ -569,7 +593,7 @@ export function ProfileRegistrationFlow() {
               <Select
                 label={t("registration.timezone")}
                 value={identity.timezone}
-                onChange={(event) => setIdentity({ ...identity, timezone: event.target.value })}
+                onChange={(event) => editIdentity({ timezone: event.target.value })}
               >
                 {timezoneOptions.map((timezone) => (
                   <option key={timezone} value={timezone}>{timezone}</option>
@@ -580,7 +604,8 @@ export function ProfileRegistrationFlow() {
               <Textarea
                 label={t("registration.bio")}
                 value={identity.bio}
-                onChange={(event) => setIdentity({ ...identity, bio: event.target.value })}
+                maxLength={2000}
+                onChange={(event) => editIdentity({ bio: event.target.value })}
                 rows={3}
               />
             </div>

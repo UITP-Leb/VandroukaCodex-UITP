@@ -7,6 +7,7 @@
     "qa:gate": "node qa/run-production-static.mjs",
     "qa:bundle": "node qa/bundle-budget.mjs",
     "qa:db": "node qa/db.mjs",
+    "qa:deploy": "node qa/deploy.mjs",
     "qa:api": "node qa/api.mjs",
     "qa:budget": "node qa/verify-personal-budget-api.mjs",
     "qa:catalog": "node qa/catalog.mjs",

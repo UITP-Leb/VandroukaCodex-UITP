@@ -1,23 +1,37 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
 import { DEFAULT_CMS_SITE_SETTINGS } from "@/lib/cmsSiteContent";
-import { hasCmsBody, hasCmsBlocks, useCmsPage } from "@/lib/useCmsPage";
+import { hasCmsBody, useCmsPage } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 import styles from "./PublicPage.module.scss";
 import { PaymentMarks } from "@/components/PaymentMarks";
+import { api } from "@/lib/apiClient";
+import { subscriptionTierName } from "@/lib/subscriptionI18n";
+import type { BillingPlan } from "@/types/billing";
 
 const SECTIONS = ["methods", "order", "activation", "service", "refund", "receipt"] as const;
+
+/** The seller gave the foreign sums for this price only: with another price they are not shown. */
+const NONRESIDENT_REFERENCE = { amount: 33, text: "1000 RUB · 10 EUR · 13 USD" };
 
 export function PaymentInfoContent() {
   const { t } = useTranslation();
   const { settings } = useCmsSiteContent();
   const cmsPage = useCmsPage("payment-info");
   const cmsBodyEnabled = hasCmsBody(cmsPage);
-  const cmsBlocksEnabled = hasCmsBlocks(cmsPage);
+  const [plans, setPlans] = useState<BillingPlan[]>([]);
+
+  useEffect(() => {
+    void api.get<{ items: BillingPlan[] }>("/billing/plans", { skipAuth: true })
+      .then((data) => setPlans(Array.isArray(data.items) ? data.items.filter((plan) => plan.period === "monthly") : []))
+      .catch(() => undefined);
+  }, []);
+  const samplePlan = plans[plans.length - 1];
 
   const sellerName = settings.companyLegalName || DEFAULT_CMS_SITE_SETTINGS.companyLegalName;
   const sellerUnp = settings.unp || DEFAULT_CMS_SITE_SETTINGS.unp;
@@ -43,13 +57,12 @@ export function PaymentInfoContent() {
         <p className={styles.heroSubtitle}>{cmsPage?.subtitle || t("paymentInfo.subtitle")}</p>
       </div>
 
-      {cmsBlocksEnabled ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : cmsBodyEnabled ? (
+      {cmsBodyEnabled && (
         <div className={styles.prose}>
           <CmsRichText value={cmsPage?.body} />
         </div>
-      ) : null}
+      )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
 
       <div className={styles.paymentPartnerCard}>
         <PaymentMarks />
@@ -70,10 +83,16 @@ export function PaymentInfoContent() {
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>{t("paymentInfo.priceTitle")}</h2>
           <p className={styles.sectionText}>{t("paymentInfo.priceText")}</p>
-          <div className={styles.priceReference}>
-            <strong>33 BYN</strong>
-            <span>{t("paymentInfo.nonresidentReference")}: 1000 RUB · 10 EUR · 13 USD</span>
-          </div>
+          {plans.map((plan) => (
+            <div className={styles.priceReference} key={plan.tier}>
+              <strong>
+                {subscriptionTierName(t, plan.tier)}: {Number.isInteger(plan.amount) ? plan.amount : plan.amount.toFixed(2)} {plan.currency}{t("pricing.perMonth")}
+              </strong>
+              {plan.amount === NONRESIDENT_REFERENCE.amount && (
+                <span>{t("paymentInfo.nonresidentReference")}: {NONRESIDENT_REFERENCE.text}</span>
+              )}
+            </div>
+          ))}
         </section>
 
         <section className={styles.section}>
@@ -104,7 +123,7 @@ export function PaymentInfoContent() {
               <div><dt>{t("paymentInfo.sampleUnp")}</dt><dd>{sellerUnp}</dd></div>
               <div><dt>{t("paymentInfo.sampleOrder")}</dt><dd>BT-EXAMPLE-0001</dd></div>
               <div><dt>{t("paymentInfo.sampleService")}</dt><dd>{t("paymentInfo.sampleServiceValue")}</dd></div>
-              <div><dt>{t("paymentInfo.sampleAmount")}</dt><dd>33.00 BYN</dd></div>
+              <div><dt>{t("paymentInfo.sampleAmount")}</dt><dd>{samplePlan ? `${samplePlan.amount.toFixed(2)} ${samplePlan.currency}` : "—"}</dd></div>
               <div><dt>{t("paymentInfo.sampleMethod")}</dt><dd>WebPay · {t("paymentInfo.sampleCard")}</dd></div>
               <div><dt>{t("paymentInfo.sampleStatus")}</dt><dd>{t("paymentInfo.samplePaid")}</dd></div>
             </dl>

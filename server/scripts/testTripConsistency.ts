@@ -3,6 +3,7 @@
  * simultaneous edits of one trip do not lose each other.
  * Needs DATABASE_URL of a migrated, disposable database.
  */
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
@@ -88,6 +89,96 @@ try {
     await query("INSERT INTO trip_members (trip_id, user_id, role, status) VALUES ($1, $2, 'member', 'ready')", [tripId, id]);
   }
 
+  await check("a trip id that belongs to somebody else creates nothing", async () => {
+    const tripsOf = (user: string) => query("SELECT id FROM trips WHERE owner_id = $1", [user]);
+    const create = (user: string) => fetch(base, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${signAccess({ sub: user, email: `${user}@example.test` } as Parameters<typeof signAccess>[0])}`,
+      },
+      body: JSON.stringify({ id: tripId, name: "copy" }),
+    });
+    const refused = await create(users[1]!);
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json()).code, "TRIP_ID_TAKEN");
+    assert.equal((await tripsOf(users[1]!)).length, 0);
+    // The owner repeating the request gets the trip that is there.
+    const repeated = await create(owner);
+    assert.equal(repeated.status, 200);
+    assert.equal((await repeated.json()).name, "consistency");
+    assert.equal((await tripsOf(owner)).length, 2);
+  });
+
+  await check("one creation request sent several times at once makes one trip", async () => {
+    const id = randomUUID();
+    const create = (user: string, body: unknown) => call(user, "POST", "", body, "");
+    try {
+      const replies = await Promise.all(Array.from({ length: 5 }, () => create(owner, { id, name: "twice" })));
+      assert.deepEqual(replies.map((reply) => [reply.status, reply.body.id]), replies.map(() => [200, id]));
+      assert.equal((await query("SELECT 1 FROM trip_members WHERE trip_id = $1", [id])).length, 1);
+    } finally {
+      await query("DELETE FROM trips WHERE id = $1", [id]);
+    }
+    const unreadable = await create(owner, { name: "zero\0byte" });
+    assert.deepEqual([unreadable.status, unreadable.body.code], [400, "INVALID_REQUEST"]);
+  });
+
+  await check("a page that still links a deleted booking can save its changes", async () => {
+    const gone = (await call(owner, "POST", "/bookings", booking("Gone", 20))).body.id as string;
+    const kept = (await call(owner, "POST", "/bookings", booking("Kept", 20))).body.id as string;
+    assert.equal((await call(owner, "DELETE", `/bookings/${gone}`)).status, 204);
+    const event = (booking_id: string) => ({ date: "2027-05-11", type: "hotel", title: "Check-in", booking_id });
+    const single = await call(owner, "PUT", "/calendar/events", event(gone));
+    assert.equal(single.status, 200, JSON.stringify(single.body));
+    const batch = await call(owner, "PUT", "/calendar/events/batch", { events: [event(gone), event(kept)] });
+    assert.equal(batch.status, 200, JSON.stringify(batch.body));
+    const linked = await query<{ booking_id: string | null }>(
+      "SELECT booking_id FROM calendar_events WHERE trip_id = $1 AND title = 'Check-in' ORDER BY booking_id NULLS FIRST",
+      [tripId]
+    );
+    assert.deepEqual(linked.map((row) => row.booking_id), [null, null, kept]);
+
+    const stop = (id: string, lat: number) => ({ id, day: 1, time: "10:00", name: id, coordinates: [lat, 27.5] });
+    const leg = (from: string, to: string, bookedBookingId: string) => ({
+      fromStopId: from, toStopId: to, mode: "drive", duration: "1 h", distance: "50 km", bookedBookingId,
+    });
+    const route = await call(owner, "PUT", "/route", {
+      stops: [stop("a", 53.9), stop("b", 53.5), stop("c", 53.1)],
+      legs: [leg("a", "b", gone), leg("b", "c", kept)],
+    });
+    assert.equal(route.status, 200, JSON.stringify(route.body));
+    assert.deepEqual(route.body.legs.map((item: any) => item.booked_booking_id), [null, kept]);
+
+    const expense = { title: "zero\0byte", amount: 5, currency: "BYN", category_id: "food" };
+    const refused = await call(owner, "POST", "/budget/expenses", expense);
+    assert.deepEqual([refused.status, refused.body.code], [400, "INVALID_REQUEST"], JSON.stringify(refused.body));
+    await query("DELETE FROM calendar_events WHERE trip_id = $1", [tripId]);
+    await query("DELETE FROM route_stops WHERE trip_id = $1", [tripId]);
+    assert.equal((await call(owner, "DELETE", `/bookings/${kept}`)).status, 204);
+  });
+
+  await check("a failure of the server keeps the message of the section in the language of the page", async () => {
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT id FROM trips WHERE id = $1 FOR UPDATE", [tripId]);
+      const saving = call(owner, "POST", "/budget/expenses", { title: "Lunch", amount: 5, currency: "BYN", category_id: "food" });
+      let waiting: { pid: number }[] = [];
+      for (let attempt = 0; attempt < 100 && waiting.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        waiting = await query<{ pid: number }>("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+      }
+      assert.equal(waiting.length, 1);
+      await query("SELECT pg_terminate_backend($1)", [waiting[0]!.pid]);
+      const failed = await saving;
+      assert.deepEqual([failed.status, failed.body], [500, { error: "Не удалось обновить бюджет", code: "BUDGET_UPDATE_FAILED" }]);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+  });
+
   await check("a booking is mirrored through its whole life", async () => {
     const created = await call(owner, "POST", "/bookings", booking("Hotel", 100, "pending"));
     assert.equal(created.status, 201, JSON.stringify(created.body));
@@ -104,6 +195,14 @@ try {
     assert.deepEqual(await mirror(id), { booking: "cancelled 140", budget: [], calendar: 0 });
 
     assert.equal((await call(owner, "PATCH", `/bookings/${id}`, { status: "confirmed" })).status, 200);
+    assert.equal((await call(owner, "DELETE", `/bookings/${id}`)).status, 204);
+    assert.deepEqual(await mirror(id), { booking: null, budget: [], calendar: 0 });
+  });
+
+  await check("a recorded payment reaches the budget but not the calendar", async () => {
+    const payment = { ...booking("Groceries", 30), type: "other", category: "food", details: { kind: "payment" } };
+    const id = (await call(owner, "POST", "/bookings", payment)).body.id as string;
+    assert.deepEqual(await mirror(id), { booking: "confirmed 30", budget: [30], calendar: 0 });
     assert.equal((await call(owner, "DELETE", `/bookings/${id}`)).status, 204);
     assert.deepEqual(await mirror(id), { booking: null, budget: [], calendar: 0 });
   });
@@ -206,6 +305,47 @@ try {
       await query("DELETE FROM budget_expenses WHERE source_id = $1", [placeId]);
       await query("DELETE FROM location_catalog WHERE id = $1", [placeId]);
     }
+  });
+
+  await check("the budget entered while creating the trip stays the organizer's own", async () => {
+    await query("UPDATE trips SET creation_state_json = NULL WHERE id = $1", [neighbourTripId]);
+    const plan = { total_budget: 3500, currency: "BYN", categories: [{ id: "food", limit: 700 }] };
+    assert.equal((await call(owner, "PATCH", "/budget", plan, neighbourTripId)).status, 200);
+    const read = async () => {
+      const { body } = await call(owner, "GET", "/budget", undefined, neighbourTripId);
+      return [body.total_budget, body.categories.find((item: { id: string }) => item.id === "food")?.limit];
+    };
+    assert.deepEqual(await read(), [3500, 700]);
+    const own = { total_budget: 900, categories: [{ id: "food", limit: 100 }] };
+    assert.equal((await call(owner, "PATCH", "/budget/personal", own, neighbourTripId)).status, 200);
+    assert.deepEqual(await read(), [900, 100]);
+    assert.equal((await call(owner, "PATCH", "/budget", { total_budget: 1200 }, neighbourTripId)).status, 200);
+    assert.deepEqual(await read(), [1200, 100]);
+  });
+
+  await check("the wizard answers belong to the organizer and close with the wizard", async () => {
+    const member = users[1]!;
+    const creation = async () => (await call(owner, "GET", "/creation")).body;
+    await query("UPDATE trips SET creation_state_json = NULL WHERE id = $1", [tripId]);
+    assert.equal((await call(owner, "PATCH", "/creation", { tripType: "friends", onboardingCompleted: false })).status, 200);
+
+    const foreign = await call(member, "PATCH", "/creation", { step: "budget", onboardingCompleted: true });
+    assert.deepEqual([foreign.status, foreign.body.code], [403, "ORGANIZER_REQUIRED"]);
+    assert.equal((await call(member, "PUT", "/creation", await creation())).status, 403);
+    assert.equal((await creation()).onboardingCompleted, false);
+    // A member hides a suggestion for everybody on the route page and changes nothing else.
+    const hidden = { routePlanning: { selectedRouteStops: ["x"], dismissedSuggestedPlaceIds: ["place-1"] } };
+    assert.equal((await call(member, "PATCH", "/creation", hidden)).status, 200);
+    const planning = (await creation()).routePlanning;
+    assert.deepEqual([planning.selectedRouteStops, planning.dismissedSuggestedPlaceIds], [[], ["place-1"]]);
+
+    assert.equal((await call(owner, "PATCH", "/creation", { onboardingCompleted: true })).status, 200);
+    const late = await call(owner, "PATCH", "/creation", { step: "dates", budgetAmount: 1, onboardingCompleted: false });
+    assert.deepEqual([late.status, late.body.code], [409, "ONBOARDING_ALREADY_COMPLETED"]);
+    const finished = await creation();
+    assert.equal((await call(owner, "PUT", "/creation", { ...finished, onboardingCompleted: false })).status, 409);
+    assert.equal((await creation()).budgetAmount, finished.budgetAmount);
+    assert.equal((await call(owner, "PATCH", "/creation", { customTripGoal: "lakes" })).body.onboardingCompleted, true);
   });
 
   await check("a nested failure can be handled without losing the outer transaction", async () => {

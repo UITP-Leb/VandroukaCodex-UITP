@@ -75,9 +75,9 @@ const httpServer = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/v1/embeddings") {
       const body = await parseJson(req);
       state.openrouter.push({ model: body.model || null, kind: "embeddings" }); persist();
-      return sendJson(res, 200, {
-        data: [{ index: 0, embedding: Array.from({ length: 1536 }, (_, index) => (index % 4) / 4) }],
-      });
+      const inputs = Array.isArray(body.input) ? body.input : [body.input];
+      const embedding = Array.from({ length: 1536 }, (_, index) => (index % 4) / 4);
+      return sendJson(res, 200, { data: inputs.map((_input, index) => ({ index, embedding })) });
     }
     if (req.method === "GET" && url.pathname === "/search") {
       const query = url.searchParams.get("q") || "";
@@ -149,7 +149,7 @@ const smtpServer = net.createServer((socket) => {
           state.mail.push({
             recipient: recipients[0] || "",
             subjectKey: headerValue(raw, "X-QA-Subject-Key") || "application-generated",
-            hasLocalLink: /http:\/\/(?:127\.0\.0\.1|localhost):3100[\s\S]{0,80}(?:verify-email|auth)/i.test(searchable),
+            hasLocalLink: /http:\/\/(?:127\.0\.0\.1|localhost):3100[\s\S]{0,80}(?:verify-email|reset-password|auth)/i.test(searchable),
           });
           persist();
           dataMode = false; dataLines = []; recipients = [];

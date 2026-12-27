@@ -317,6 +317,10 @@
   }
 }
 
+/* A card without a photo keeps its text below the buttons in its corners. */
+.eventDelete + .eventBody { padding-top: 34px; }
+.eventDragHandle + .eventBody { padding-top: 44px; }
+
 .eventFlight {
   background: color-mix(in srgb, var(--c-info-soft) 70%, var(--c-surface));
   border-color: color-mix(in srgb, var(--c-info) 26%, var(--c-border));
@@ -388,6 +392,18 @@
   line-height: $lh-snug;
   color: var(--c-text);
   word-break: break-word;
+
+  // Looks and wraps like the plain title.
+  .eventTitleButton {
+    display: block;
+    width: 100%;
+    letter-spacing: inherit;
+    text-align: inherit;
+    cursor: inherit;
+    will-change: auto;
+
+    &:active { transform: none; }
+  }
 }
 
 .eventLine {
@@ -405,9 +421,15 @@
     opacity $dur-base $ease-out,
     transform $dur-base $ease-out;
 
-  .dropPlaceholder:hover & {
+  .dropPlaceholder:hover &,
+  .dropPlaceholder:focus-visible & {
     opacity: 1;
     transform: translateY(0);
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -470,9 +492,15 @@
     opacity $dur-base $ease-out,
     transform $dur-base $ease-out;
 
-  .dropPlaceholder:hover & {
+  .dropPlaceholder:hover &,
+  .dropPlaceholder:focus-visible & {
     opacity: 1;
     transform: translateY(0);
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -710,6 +738,8 @@
   .dayColumn { scroll-snap-align: start; }
   .dayHeader { min-height: 54px; }
   .eventDelete { width: 44px; height: 44px; opacity: 1; }
+  .eventDelete + .eventBody,
+  .eventDragHandle + .eventBody { padding-top: 50px; }
   .eventCard { min-width: 0; overflow-wrap: anywhere; }
   .addEventBtn, .alesyaPill, .dropPlaceholder { min-height: 44px; }
   .eventTypeSelect { min-height: 44px; font-size: 16px; }
@@ -728,14 +758,12 @@
 }
 
 /* Drag only from the explicit grip; dragging the card no longer intercepts scrolling. */
-.eventCardWrap { touch-action: pan-y; cursor: auto; }
+.eventCardWrap { touch-action: pan-x pan-y; cursor: auto; }
 .eventDragHandle { opacity: 1; width: 38px; height: 38px; touch-action: none; cursor: grab; border: 0; }
 .eventDragHandle:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
 .addEventSaveButton { background: var(--c-brand) !important; color: var(--c-text-inverse) !important; }
 .addEventSaveButton:hover { background: var(--c-brand-hover) !important; }
 @media (max-width: 480px) {
-  .headerActions { display: none; }
-  .eventCardWrap { touch-action: pan-y; }
   .eventDragHandle { opacity: 1; width: 44px; height: 44px; }
-  .dayDropArea { touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+  .dayDropArea { touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
 }

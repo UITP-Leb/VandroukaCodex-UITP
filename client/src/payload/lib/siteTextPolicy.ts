@@ -98,3 +98,48 @@ export function isCmsEditableSiteTextKey(key: string) {
 export function hiddenSiteTextKeysForAccess(): string[] {
   return [...INTERNAL_SITE_TEXT_KEYS];
 }
+
+/**
+ * A row without an editor is still a copy of the bundled text of some release. It
+ * follows the bundled text; the row of an editor is never replaced.
+ */
+export function isOutdatedBundledCopy(row: Record<string, unknown>, bundled: Record<string, string>): boolean {
+  if (row.updated_by) return false;
+  return Object.entries(bundled).some(([field, text]) => String(row[field] ?? "") !== text);
+}
+
+/** Names that earlier releases gave to one document. A seeded link keeps its copy of such a name. */
+const RETIRED_LINK_LABELS: Record<string, Record<string, readonly string[]>> = {
+  "/privacy": {
+    label_be: ["Палітыка прыватнасці"],
+  },
+  "/terms": {
+    label_ru: ["Правила пользования", "Пользовательское соглашение"],
+    label_be: ["Правілы карыстання"],
+    label_en: ["Terms of Use"],
+    label_zh: ["服务条款"],
+  },
+};
+
+/** The present names for a link that still has a name of an earlier release; the name of an editor stays. */
+export function renamedLinkLabels(row: Record<string, unknown>, bundled: Record<string, string>): Record<string, string> {
+  const retired = RETIRED_LINK_LABELS[String(row.href)] ?? {};
+  return Object.fromEntries(
+    Object.entries(bundled).filter(([field, label]) => {
+      const current = String(row[field] ?? "").trim();
+      return Boolean(label) && label !== current && Boolean(retired[field]?.includes(current));
+    }),
+  );
+}
+
+/** The note that `admin:sync-site-content` leaves on the rows it creates. */
+export const BUNDLED_TEXT_DESCRIPTION = "Синхронизировано из встроенных переводов BELTRIP.";
+
+/**
+ * A copy of a text that the release no longer has. The site lays every published row
+ * over the bundled texts, so a removed list item would come back from its old copy.
+ */
+export function isRetiredBundledCopy(row: Record<string, unknown>, bundledKeys: ReadonlySet<string>): boolean {
+  if (row.updated_by || row.description !== BUNDLED_TEXT_DESCRIPTION) return false;
+  return !bundledKeys.has(String(row.key));
+}

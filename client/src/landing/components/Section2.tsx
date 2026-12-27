@@ -81,11 +81,11 @@ function Section2() {
               className="beltrip-place-card flex-none w-full md:w-1/2 lg:w-1/3 h-[52svh] min-h-[360px] max-h-[700px] md:h-[60vh] md:min-h-[400px] relative group border-r border-black/5 overflow-hidden block"
             >
               <img
-                src={place.id === "braslav-lakes" ? "/braslavozera.jpg" : cmsMediaForSlot(media, `landing.place.${place.id}`, place.image)}
+                src={cmsMediaForSlot(media, `landing.place.${place.id}`, place.image)}
                 className="absolute inset-0 w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105 z-0"
                 alt={slot?.alt || place.title}
               />
-              {place.id !== "braslav-lakes" && slot?.attribution && (
+              {slot?.attribution && (
                 <span className="absolute right-3 bottom-3 z-30 max-w-[75%] rounded bg-black/55 px-2 py-1 text-[10px] leading-tight text-white/85">
                   {slot.attribution}
                 </span>
@@ -109,7 +109,7 @@ function Section2() {
       <div className="flex items-center justify-center gap-6 mt-10 md:mt-16 px-6 z-10">
         <button
           onClick={prev}
-          aria-label={t("publicUi.previousDate")}
+          aria-label={t("publicUi.previousPlace")}
           disabled={currentIndex === 0}
           className="w-16 h-16 rounded-full border border-black/10 flex items-center justify-center text-black hover:bg-black hover:text-white transition-all duration-300 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-black shrink-0 cursor-pointer"
         >
@@ -117,7 +117,7 @@ function Section2() {
         </button>
         <button
           onClick={next}
-          aria-label={t("publicUi.nextDate")}
+          aria-label={t("publicUi.nextPlace")}
           disabled={currentIndex >= maxIndex}
           className="w-16 h-16 rounded-full border border-black/10 flex items-center justify-center text-black hover:bg-black hover:text-white transition-all duration-300 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-black shrink-0 cursor-pointer"
         >

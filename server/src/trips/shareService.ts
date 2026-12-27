@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { query, queryOne } from "../db.js";
+import { query, queryOne, type DbClient } from "../db.js";
 import { uuid } from "../lib/ids.js";
 
 const SHARE_TTL_DAYS = 30;
@@ -31,6 +31,27 @@ export async function createTripReadonlyShareLink(tripId: string, actorId: strin
   };
 }
 
+/** Public links end with the membership of the person who made them. Without a trip: in every trip. */
+export async function revokeShareLinksOfMemberInTx(
+  client: DbClient,
+  userId: string,
+  tripId: string | null = null
+): Promise<void> {
+  await client.query(
+    `UPDATE trip_readonly_share_links SET revoked_at = now()
+     WHERE created_by = $1 AND revoked_at IS NULL AND ($2::text IS NULL OR trip_id::text = $2::text)`,
+    [userId, tripId]
+  );
+}
+
+/** A closed group is no longer shown to anybody outside it. */
+export async function revokeShareLinksOfTripInTx(client: DbClient, tripId: string): Promise<void> {
+  await client.query(
+    "UPDATE trip_readonly_share_links SET revoked_at = now() WHERE trip_id = $1 AND revoked_at IS NULL",
+    [tripId]
+  );
+}
+
 type SharedLinkRow = {
   id: string;
   trip_id: string;
@@ -41,12 +62,16 @@ export async function loadReadonlyTripShare(rawToken: string) {
   const token = rawToken.trim();
   if (!token || token.length > 256) return null;
 
+  // Whoever left before the release that revokes links with the membership may still have open ones.
   const link = await queryOne<SharedLinkRow>(
-    `SELECT id, trip_id, expires_at
-     FROM trip_readonly_share_links
-     WHERE token_hash = $1
-       AND revoked_at IS NULL
-       AND expires_at > now()`,
+    `SELECT l.id, l.trip_id, l.expires_at
+     FROM trip_readonly_share_links l
+     JOIN trips t ON t.id = l.trip_id
+     WHERE l.token_hash = $1
+       AND l.revoked_at IS NULL
+       AND l.expires_at > now()
+       AND (t.owner_id = l.created_by
+         OR EXISTS (SELECT 1 FROM trip_members tm WHERE tm.trip_id = l.trip_id AND tm.user_id = l.created_by))`,
     [hashShareToken(token)]
   );
   if (!link) return null;
@@ -59,7 +84,7 @@ export async function loadReadonlyTripShare(rawToken: string) {
     end_date: string | null;
     updated_at: string;
   }>(
-    `SELECT id, name, description, start_date, end_date, updated_at
+    `SELECT id, name, description, start_date::text AS start_date, end_date::text AS end_date, updated_at
      FROM trips WHERE id = $1`,
     [link.trip_id]
   );
@@ -83,7 +108,8 @@ export async function loadReadonlyTripShare(rawToken: string) {
       `SELECT id, day, time, name, description, lat, lng, stop_type, city, region,
               estimated_duration_minutes, position
        FROM route_stops
-       WHERE trip_id = $1
+       -- Placeholders of older routes are hidden here as on the route page itself.
+       WHERE trip_id = $1 AND stop_type <> 'free-day' AND requires_user_choice = false
        ORDER BY position ASC, day ASC, time ASC`,
       [link.trip_id]
     ),
@@ -112,10 +138,12 @@ export async function loadReadonlyTripShare(rawToken: string) {
       `SELECT date::text, type, title, start_time::text, position
        FROM calendar_events
        WHERE trip_id = $1
-       ORDER BY date ASC, position ASC`,
+       ORDER BY date ASC, start_time ASC NULLS LAST, position ASC`,
       [link.trip_id]
     ),
   ]);
+
+  const shown = new Set(stops.map((stop) => stop.id));
 
   await query(
     `UPDATE trip_readonly_share_links SET last_accessed_at = now() WHERE id = $1`,
@@ -146,7 +174,7 @@ export async function loadReadonlyTripShare(rawToken: string) {
         region: stop.region,
         estimatedDurationMinutes: stop.estimated_duration_minutes,
       })),
-      legs: legs.map((leg) => ({
+      legs: legs.filter((leg) => shown.has(leg.from_stop_id) && shown.has(leg.to_stop_id)).map((leg) => ({
         fromStopId: leg.from_stop_id,
         toStopId: leg.to_stop_id,
         mode: leg.mode,

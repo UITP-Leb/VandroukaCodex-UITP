@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { SetStepNav } from "@payloadcms/ui";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
@@ -9,6 +10,8 @@ import { formatVisitDuration, visitMinutes } from "@/lib/catalogVisit";
 import AdminRelationshipGroups from "./AdminRelationshipGroups";
 import AdminMessageGroups from "./AdminMessageGroups";
 import AdminAuditGroups from "./AdminAuditGroups";
+import { categoryLabels, tripModeLabels } from "../lib/adminLabels";
+import { uploadFailureText } from "../lib/uploadFailureText";
 import { AdminToast, useAdminToast } from "./AdminToast";
 
 const resources: Record<string, { title: string; description: string }> = {
@@ -302,8 +305,15 @@ function prepareEditingRow(resource: string, row: Row): Row {
     for (const key of dateKeys) prepared[key] = toDateTimeInput(row[key]);
     return prepared;
   }
-  if (resource !== "users" || !looksLikeCorruptedText(row.name)) return { ...row };
-  return { ...row, name: "", _corruptedName: true };
+  if (resource === "trips") return {
+    ...row,
+    start_date: adminTripDate(row.start_date) ?? "",
+    end_date: adminTripDate(row.end_date) ?? "",
+    _opened: row,
+  };
+  if (resource !== "users") return { ...row };
+  if (!looksLikeCorruptedText(row.name)) return { ...row, _opened: row };
+  return { ...row, name: "", _corruptedName: true, _opened: row };
 }
 
 function render(value: unknown) {
@@ -322,8 +332,6 @@ function render(value: unknown) {
   }
   return text.length > 140 ? `${text.slice(0, 140)}…` : text;
 }
-
-const categoryLabels: Record<string, string> = { culture: "Культура", food: "Еда", nature: "Природа", entertainment: "Развлечения" };
 
 const EMPTY_CATALOG_FILTERS: CatalogFilters = {
   category: "",
@@ -369,7 +377,7 @@ const statusLabels: Record<string, string> = {
   rejected: "Отклонено", archived: "Архив", verified: "Проверено", "needs-review": "Нужно проверить",
   historical: "Архив 2024", new: "Новая", processing: "В работе", done: "Выполнена", closed: "Закрыта",
   active: "Активна", cancelled: "Отменена", paid: "Оплачено", refunded: "Возвращено",
-  indexed: "В индексе", error: "Ошибка", solo: "Личная", group: "Групповая", planning: "Planning",
+  indexed: "В индексе", error: "Ошибка", planning: "Planning", ...tripModeLabels,
 };
 
 function statusTone(value: string): string {
@@ -441,6 +449,7 @@ function patchBody(resource: string, row: Row, isNew = false) {
     position: Number(row.position), isPublished: Boolean(row.is_published),
   };
   if (resource === "catalog") {
+    // The rights of the photo are not a part of the form: the upload writes them.
     const base = {
       name: String(row.name ?? "").trim(),
       nameRu: nullText(row.name_ru),
@@ -493,12 +502,6 @@ function patchBody(resource: string, row: Row, isNew = false) {
       sourceVerifiedAt: toIsoOrNull(row.source_verified_at),
       lastVerifiedAt: toIsoOrNull(row.last_verified_at),
       staleAfter: toIsoOrNull(row.stale_after),
-      photoSourceUrl: nullText(row.photo_source_url),
-      photoAttribution: nullText(row.photo_attribution),
-      photoLicenseCode: nullText(row.photo_license_code),
-      photoLicenseUrl: nullText(row.photo_license_url),
-      photoVerifiedAt: toIsoOrNull(row.photo_verified_at),
-      photoApproved: Boolean(row.photo_approved),
       lat: Number(row.lat),
       lng: Number(row.lng),
     };
@@ -537,6 +540,12 @@ function patchBody(resource: string, row: Row, isNew = false) {
   return {};
 }
 
+/** The owner can change the same trip or account while the form is open: the fields left alone are not sent. */
+function changesBody(resource: string, row: Row) {
+  const opened = patchBody(resource, row._opened as Row) as Row;
+  return Object.fromEntries(Object.entries(patchBody(resource, row)).filter(([key, value]) => value !== opened[key]));
+}
+
 function DetailsPanel({ title, data, onClose }: { title: string; data: unknown; onClose: () => void }) {
   const drawerRef = useRef<HTMLElement>(null);
   useAccessibleOverlay({ open: true, containerRef: drawerRef, onClose });
@@ -549,9 +558,14 @@ function DetailsPanel({ title, data, onClose }: { title: string; data: unknown; 
   </aside></div>, document.body);
 }
 
-function CatalogCurrentPhoto({ row, file, preview, onSelect, onRemove }: { row: Row; file: File | null; preview: string; onSelect: (file: File | null) => void; onRemove: () => void }) {
+/** Every save of a card changes the address, so that a new photo is shown at once. */
+function storedPhotoUrl(row: Row): string {
   const id = String(row.id ?? "").trim();
-  const image = !row._new && Boolean(row.has_photo) && id ? catalogPhotoApiUrl(id) : "";
+  return row.has_photo && id ? `${catalogPhotoApiUrl(id)}?v=${encodeURIComponent(String(row.moderated_at ?? ""))}` : "";
+}
+
+function CatalogCurrentPhoto({ row, file, preview, onSelect, onRemove }: { row: Row; file: File | null; preview: string; onSelect: (file: File | null) => void; onRemove: () => void }) {
+  const image = row._new ? "" : storedPhotoUrl(row);
   return <section className="vandrouka-current-photo" aria-label="Фотография карточки">
     <div className="vandrouka-editor-section-heading"><h3>Фотография</h3><p>Текущее изображение и загрузка нового фото с компьютера. JPG, PNG или WebP, до 15 МБ.</p></div>
     <div className="vandrouka-photo-editor-preview">
@@ -566,10 +580,15 @@ function CatalogCurrentPhoto({ row, file, preview, onSelect, onRemove }: { row: 
   </section>;
 }
 
-function EditorFieldControl({ field, editing, setEditing, onError }: { field: EditorField; editing: Row; setEditing: (row: Row) => void; onError: (message: string) => void }) {
+function EditorFieldControl({ field, editing, setEditing, onError }: { field: EditorField; editing: Row; setEditing: Dispatch<SetStateAction<Row | null>>; onError: (message: string) => void }) {
   const value = editing[field.key];
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   async function uploadFieldFile() {
     if (!uploadFile || !field.uploadKind) return;
@@ -579,8 +598,9 @@ function EditorFieldControl({ field, editing, setEditing, onError }: { field: Ed
       body.set("file", uploadFile);
       const response = await fetch("/api/admin/content/media-upload", { method: "POST", body });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error ?? "Не удалось загрузить файл");
-      setEditing({ ...editing, [field.key]: String(payload.url ?? "") });
+      if (!response.ok) throw new Error(payload.error ?? uploadFailureText(response.status));
+      // While the file was on its way, other fields were typed in or the editor was closed.
+      if (mounted.current) setEditing((current) => current && { ...current, [field.key]: String(payload.url ?? "") });
       setUploadFile(null);
     } catch (caught) {
       onError(caught instanceof Error ? caught.message : "Не удалось загрузить файл");
@@ -715,7 +735,15 @@ export default function ResourceBrowser() {
   const [catalogPhotoPreview, setCatalogPhotoPreview] = useState("");
   const editorDrawerRef = useRef<HTMLElement>(null);
   const closeEditor = () => { setEditing(null); setCatalogPhotoFile(null); };
-  useAccessibleOverlay({ open: Boolean(editing), containerRef: editorDrawerRef, onClose: closeEditor });
+  const editorOpen = Boolean(editing);
+  useAccessibleOverlay({ open: editorOpen, containerRef: editorDrawerRef, onClose: closeEditor });
+  // Counts the closed editors: the answer to a save must not reach a record that was opened after it.
+  const closedEditors = useRef(0);
+  useEffect(() => {
+    if (editorOpen) return;
+    closedEditors.current += 1;
+    setCatalogPhotoFile(null);
+  }, [editorOpen]);
 
   useEffect(() => {
     if (!catalogPhotoFile) {
@@ -748,7 +776,7 @@ export default function ResourceBrowser() {
   }, [resource, page, submitted, catalogFilters]);
 
   const exportHref = useMemo(() => {
-    const search = new URLSearchParams({ format: "csv", limit: "5000", q: submitted });
+    const search = new URLSearchParams({ format: "csv", q: submitted });
     if (resource === "catalog") {
       Object.entries(catalogFilters).forEach(([key, value]) => {
         if (value) search.set(key, String(value));
@@ -812,7 +840,9 @@ export default function ResourceBrowser() {
       if (!response.ok) throw new Error(payload.error ?? "Не удалось сохранить");
       setNotice(payload.rag === "pending" ? `${success} Обновление RAG ожидает повторного запуска.` : success);
       setPendingRagId(payload.rag === "pending" ? String(payload.row?.id ?? "") : "");
-      setEditing(null); setReload((value) => value + 1);
+      // A form opened meanwhile stays; only a form of the changed record itself is out of date.
+      setEditing((current) => current?.id && current.id === payload.row?.id ? null : current);
+      setReload((value) => value + 1);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Не удалось сохранить");
     } finally { setBusy(""); }
@@ -854,17 +884,51 @@ export default function ResourceBrowser() {
         return;
       }
     }
+    const uploadCatalogPhoto = async (placeId: string) => {
+      const form = new FormData();
+      form.set("photo", catalogPhotoFile!);
+      const response = await fetch(`/api/admin/content/catalog/${encodeURIComponent(placeId)}/photo`, { method: "POST", body: form });
+      const payload = await response.json().catch(() => ({}));
+      return response.ok ? "" : `Фото не загрузилось: ${payload.error ?? uploadFailureText(response.status)}`;
+    };
+
+    const body = editing._opened ? changesBody(resource, editing) : patchBody(resource, editing, isNewRecord);
+    if (editing._opened && Object.keys(body).length === 0) {
+      setNotice(success);
+      closeEditor();
+      return;
+    }
+
+    const savedEditor = closedEditors.current;
+    const sameEditor = () => closedEditors.current === savedEditor;
+
     setBusy(path);
     setError("");
     setNotice("");
+    let photoStored = false;
+    let createdDraftId = "";
     try {
+      // A place is published only with a stored photo, so the chosen file goes before the card.
+      if (resource === "catalog" && catalogPhotoFile && !isNewRecord) {
+        const photoError = await uploadCatalogPhoto(id);
+        if (photoError) throw new Error(`Изменения не сохранены. ${photoError}`);
+        photoStored = true;
+        if (sameEditor()) {
+          setCatalogPhotoFile(null);
+          setEditing((current) => current && { ...current, has_photo: true, moderated_at: new Date().toISOString() });
+        }
+      }
+
       const response = await fetch(path, {
         method: isNewRecord ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patchBody(resource, editing, isNewRecord)),
+        body: JSON.stringify(body),
       });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error ?? "Не удалось сохранить");
+      if (!response.ok) {
+        const reason = payload.error ?? "Не удалось сохранить";
+        throw new Error(photoStored ? `Фото загружено, но остальные изменения не сохранились: ${reason}` : reason);
+      }
 
       let noticeText = payload.rag === "pending"
         ? `${success} Обновление RAG ожидает повторного запуска.`
@@ -872,6 +936,7 @@ export default function ResourceBrowser() {
       const createdId = String(payload.row?.id ?? id);
 
       if (resource === "catalog" && isNewRecord && createdId) {
+        createdDraftId = createdId;
         const metadataResponse = await fetch(`/api/admin/content/catalog/${encodeURIComponent(createdId)}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -883,30 +948,28 @@ export default function ResourceBrowser() {
         }
       }
 
-      if (resource === "catalog" && catalogPhotoFile && createdId) {
-        const form = new FormData();
-        form.set("photo", catalogPhotoFile);
-        const photoResponse = await fetch(`/api/admin/content/catalog/${encodeURIComponent(createdId)}/photo`, {
-          method: "POST",
-          body: form,
-        });
-        const photoPayload = await photoResponse.json();
-        if (!photoResponse.ok) {
-          setError(`${success} Фото не загрузилось: ${photoPayload.error ?? "ошибка загрузки"}`);
-          setPendingRagId(payload.rag === "pending" ? createdId : "");
-          if (isNewRecord) { setEditing(null); setCatalogPhotoFile(null); }
+      if (resource === "catalog" && catalogPhotoFile && isNewRecord && createdId) {
+        const photoError = await uploadCatalogPhoto(createdId);
+        if (photoError) {
+          setError(`${success} ${photoError}`);
+          if (sameEditor()) closeEditor();
           setReload((value) => value + 1);
           return;
         }
-        noticeText = `${success} Фото загружено.`;
+        photoStored = true;
       }
+      if (photoStored) noticeText = `${success} Фото загружено.`;
 
       setNotice(noticeText);
       setPendingRagId(payload.rag === "pending" ? createdId : "");
-      setEditing(null);
-      setCatalogPhotoFile(null);
+      if (sameEditor()) closeEditor();
       setReload((value) => value + 1);
     } catch (caught) {
+      if (createdDraftId) {
+        // The next attempt has to change this draft, not to create a second one.
+        if (sameEditor()) setEditing((current) => current && { ...current, _new: false, id: createdDraftId });
+        setReload((value) => value + 1);
+      }
       showToast(caught instanceof Error ? caught.message : "Не удалось сохранить");
     } finally {
       setBusy("");
@@ -944,11 +1007,7 @@ export default function ResourceBrowser() {
 
   function actions(row: Row) {
     const id = String(row.id ?? "");
-    if (resource === "trips") return <div className="vandrouka-action-group"><button className="vandrouka-button is-secondary is-small" type="button" disabled={busy === id} onClick={() => openTrip(id)}>JSON</button><button className="vandrouka-button is-primary is-small" type="button" onClick={() => setEditing({
-      ...row,
-      start_date: adminTripDate(row.start_date) ?? "",
-      end_date: adminTripDate(row.end_date) ?? "",
-    })}>Изменить</button></div>;
+    if (resource === "trips") return <div className="vandrouka-action-group"><button className="vandrouka-button is-secondary is-small" type="button" aria-disabled={busy === id} onClick={() => { if (busy !== id) void openTrip(id); }}>JSON</button><button className="vandrouka-button is-primary is-small" type="button" onClick={() => setEditing(prepareEditingRow(resource, row))}>Изменить</button></div>;
     if (resource === "messages") return <button className={`vandrouka-button ${row.is_deleted ? "is-secondary" : "is-danger-ghost"} is-small`} type="button" disabled={Boolean(busy)} onClick={() => mutate(`/api/admin/moderation/messages/${encodeURIComponent(id)}`, { isDeleted: !row.is_deleted }, row.is_deleted ? "Сообщение восстановлено." : "Сообщение скрыто.")}>{row.is_deleted ? "Восстановить" : "Скрыть"}</button>;
     if (resource === "escort-requests") return <select className="vandrouka-inline-select" value={String(row.status)} disabled={Boolean(busy)} onChange={(event) => mutate(`/api/admin/operations/escort-requests/${encodeURIComponent(id)}`, { status: event.target.value }, "Статус заявки обновлён.")}><option value="new">Новая</option><option value="processing">В работе</option><option value="done">Выполнена</option><option value="closed">Закрыта</option></select>;
     if (resource === "partner-requests") return <div className="vandrouka-action-group"><button className="vandrouka-button is-secondary is-small" type="button" onClick={() => showRowDetails(row)}>JSON</button><select className="vandrouka-inline-select" value={String(row.status)} disabled={Boolean(busy)} onChange={(event) => mutate(`/api/admin/operations/partner-requests/${encodeURIComponent(id)}`, { status: event.target.value }, "Статус партнёрской заявки обновлён.")}><option value="new">Новая</option><option value="processing">В работе</option><option value="approved">Одобрена</option><option value="rejected">Отклонена</option><option value="closed">Закрыта</option></select></div>;
@@ -970,11 +1029,12 @@ export default function ResourceBrowser() {
     const location = [city, region].filter(Boolean).join(" · ") || address || "Местоположение не указано";
     const description = String(row.description ?? "").trim();
     const publication = String(row.content_status ?? "draft");
-    const rag = String(row.rag_status ?? "").trim();
+    // Alesya's index takes only published, active places that are open to her.
+    const rag = publication === "published" && row.is_active && row.alesya_enabled ? String(row.rag_status ?? "").trim() : "none";
     const storedUnesco = String(row.unesco_status ?? "").trim();
     const tags = csvValues(row.theme_tags);
     const unesco = tags.includes(`unesco-${storedUnesco}`) ? storedUnesco : "";
-    const image = Boolean(row.has_photo) && id ? catalogPhotoApiUrl(id) : "";
+    const image = storedPhotoUrl(row);
 
     const openEditor = () => {
       setCatalogPhotoFile(null);
@@ -1009,7 +1069,7 @@ export default function ResourceBrowser() {
         <div className="vandrouka-catalog-card-title-row">
           <h2>{name}</h2>
           <div className="vandrouka-catalog-card-statuses">
-            {rag && <span className={`vandrouka-status-pill ${statusTone(rag)}`}>RAG · {statusLabels[rag] ?? rag}</span>}
+            {rag && <span className={`vandrouka-status-pill ${statusTone(rag)}`}>RAG · {rag === "none" ? "Не участвует" : statusLabels[rag] ?? rag}</span>}
             <span className={`vandrouka-status-pill ${statusTone(publication)}`}>{statusLabels[publication] ?? publication}</span>
           </div>
         </div>
@@ -1029,6 +1089,7 @@ export default function ResourceBrowser() {
   const activeEditorFields = editing ? (editorFields[resource] ?? []).filter((field) => !(isNew && field.hideOnCreate)) : [];
 
   return <main className="vandrouka-admin-page">
+    <SetStepNav nav={[{ label: meta.title }]} />
     <header className="vandrouka-admin-heading">
       <div><h1>{meta.title}</h1><p>{meta.description}</p></div>
       <div className="vandrouka-admin-heading-actions">
@@ -1081,7 +1142,7 @@ export default function ResourceBrowser() {
         <CatalogFilterSelect label="Фото" value={catalogFilters.photo} onChange={(value) => updateCatalogFilter("photo", value)} options={[{ label: "Есть", value: "yes" }, { label: "Нет", value: "no" }]} />
         <CatalogFilterSelect label="Кандидаты фото" value={catalogFilters.candidates} onChange={(value) => updateCatalogFilter("candidates", value)} options={[{ label: "Есть кандидаты", value: "yes" }, { label: "Нет кандидатов", value: "no" }]} />
         <CatalogFilterSelect label="RAG" value={catalogFilters.rag} onChange={(value) => updateCatalogFilter("rag", value)} options={[
-          { label: "Не задан", value: "none" },
+          { label: "Не участвует", value: "none" },
           ...(filterOptions?.ragStatuses ?? []).map((value) => ({ label: statusLabels[value] ?? value, value })),
         ]} />
       </div>

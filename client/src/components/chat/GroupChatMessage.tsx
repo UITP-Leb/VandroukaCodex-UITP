@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ALESYA_NAME } from "../../lib/alesyaMentions";
 import { normalizeAppLocale } from "../../lib/dateUtils";
 import { groupLifecycleCopy } from "../../lib/groupLifecycleCopy";
-import { isTripSummarySystemMessage } from "../../lib/tripSummarySystemMessage";
+import { isTripSummarySystemMessage, systemNoticeText } from "../../lib/tripSummarySystemMessage";
 import { cn } from "../../lib/utils";
 import type { GroupMessage } from "../../store/tripsStore";
 import { PollMessage } from "../PollMessage";
@@ -20,6 +20,7 @@ import {
   formatMessageDay,
   formatMessageTime,
   formatReplyPreview,
+  splitMessageText,
 } from "./groupChatFormat";
 import type { GroupChatRoom } from "./useGroupChatRoom";
 import type { MessageActions } from "./useMessageActions";
@@ -34,6 +35,7 @@ interface GroupChatMessageProps {
   actions: MessageActions;
   delivered: boolean;
   onReply: (message: GroupMessage) => void;
+  onShowMessage: (messageId: string) => void;
   onAlesyaPrompt: (prompt: string) => void;
   onCardAction: (label: string) => void;
 }
@@ -54,13 +56,13 @@ export function GroupChatMessage(props: GroupChatMessageProps) {
   if (message.type === "system" && !isSummary && message.text) {
     return (
       <SystemNotice {...props} sender={t("groupChatExtra.systemSender")}>
-        <SystemEventText message={message} />
+        <span>{systemNoticeText(message, t)}</span>
       </SystemNotice>
     );
   }
   if (isSummary && room.trip) {
     return (
-      <SystemNotice {...props} sender={message.userName ?? t("groupChatExtra.systemSender")} showFullTime>
+      <SystemNotice {...props} sender={t("groupChatExtra.systemSender")} showFullTime>
         <TripSummarySystemCard trip={room.trip} />
       </SystemNotice>
     );
@@ -81,19 +83,6 @@ function DayDivider({
   const day = dayOf(message);
   if (previousMessage && dayOf(previousMessage) === day) return null;
   return <div className={styles.dayDivider}>{day}</div>;
-}
-
-function SystemEventText({ message }: { message: GroupMessage }) {
-  const { t } = useTranslation();
-  const event = message.attachments?.find((attachment) => attachment.type === "system-event");
-  if (event?.type !== "system-event") return <span>{message.text}</span>;
-  return (
-    <span>
-      {event.event === "member-left"
-        ? t("groupChatExtra.memberLeftSystem", { name: event.actorName })
-        : t("groupChatExtra.memberRemovedSystem", { name: event.actorName })}
-    </span>
-  );
 }
 
 function SystemNotice({
@@ -134,16 +123,25 @@ function SystemNotice({
   );
 }
 
-function MentionedText({ text }: { text: string }) {
-  return text.split(/(@[\p{L}\p{N}_-]+)/gu).map((part, index) =>
-    part.startsWith("@") ? (
-      <span key={`${part}-${index}`} className={styles.mention}>
-        {part}
+/** The text with its web addresses as links and "@name" marked, but not inside an address. */
+function MessageText({ text }: { text: string }) {
+  return splitMessageText(text).map((part, index) => {
+    const key = `${part.text}-${index}`;
+    if (part.type === "link") {
+      return (
+        <a key={key} href={part.text} target="_blank" rel="noopener noreferrer" className={styles.messageLink}>
+          {part.text}
+        </a>
+      );
+    }
+    return part.type === "mention" ? (
+      <span key={key} className={styles.mention}>
+        {part.text}
       </span>
     ) : (
-      part
-    ),
-  );
+      part.text
+    );
+  });
 }
 
 function MessageButtons({
@@ -219,6 +217,7 @@ function PersonMessage({
   actions,
   delivered,
   onReply,
+  onShowMessage,
   onAlesyaPrompt,
   onCardAction,
 }: GroupChatMessageProps) {
@@ -255,7 +254,7 @@ function PersonMessage({
             <div className={styles.aiAvatar}>{alesyaBranding ? <Sparkles size={16} /> : <Bot size={16} />}</div>
           ) : (
             <Avatar
-              src={message.userAvatar ?? participant?.avatar}
+              src={participant ? participant.avatar : message.userAvatar}
               name={participantName}
               size="sm"
               presence={onlineUsers.some((onlineUser) => onlineUser.userId === message.userId) ? "online" : null}
@@ -281,11 +280,7 @@ function PersonMessage({
                   <button
                     type="button"
                     className={styles.replyPreview}
-                    onClick={() =>
-                      document
-                        .getElementById(`message-${replyMessage.id}`)
-                        ?.scrollIntoView({ behavior: "smooth", block: "center" })
-                    }
+                    onClick={() => onShowMessage(replyMessage.id)}
                   >
                     <span className={styles.replyLine} />
                     <span className={styles.replyContent}>
@@ -298,6 +293,7 @@ function PersonMessage({
                 )}
                 {message.type === "poll" && message.poll ? (
                   <PollMessage
+                    id={`message-${message.id}`}
                     poll={message.poll}
                     currentUserId={currentUserId}
                     variant={isOwn ? "own" : "other"}
@@ -332,7 +328,7 @@ function PersonMessage({
                   </div>
                 ) : (
                   <span id={`message-${message.id}`}>
-                    <MentionedText text={message.text} />
+                    <MessageText text={message.text} />
                   </span>
                 )}
                 {message.reactions && message.reactions.length > 0 && (
@@ -397,7 +393,7 @@ function PersonMessage({
         </div>
         {isOwn && (
           <Avatar
-            src={message.userAvatar ?? participant?.avatar}
+            src={participant ? participant.avatar : message.userAvatar}
             name={participantName}
             size="sm"
             className={styles.avatar}

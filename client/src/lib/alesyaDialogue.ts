@@ -9,6 +9,7 @@ import { ANNUAL_EVENT_GUIDELINES } from "@/lib/eventGuidelines";
 import i18n from "@/i18n/config";
 import { buildAlesyaBudgetPromptBlock } from "@/lib/alesyaBudgetGuard";
 import { estimateAlesyaTripBudget } from "@/lib/alesyaBudgetGuard";
+import { knownTripStopNames, tripBudget, tripGoals, wizardAnswers } from "@/lib/tripPlan";
 
 export type AlesyaIntent =
   | "greeting"
@@ -168,11 +169,12 @@ export function buildWidgetAttachment(kind: AlesyaWidgetKind, trip: Trip): ChatA
     case "budget-split":
       {
         const budget = estimateAlesyaTripBudget(trip);
+        const total = budget.totalBudgetByn ?? budget.totalEstimateByn;
         return {
           type: "budget-split",
           currency: "BYN",
-          total: `${budget.totalBudgetByn} BYN`,
-          perPerson: `${Math.round(budget.totalBudgetByn / budget.travelerCount)} BYN`,
+          total: `${total} BYN`,
+          perPerson: `${Math.round(total / budget.travelerCount)} BYN`,
           lines: [
             { id: "transport", label: i18n.t("tripWorkspace.budget.categories.transport"), amount: `${budget.transportByn} BYN`, share: "estimate" },
             { id: "stay", label: i18n.t("tripWorkspace.budget.categories.accommodation"), amount: `${budget.accommodationByn} BYN`, share: "estimate" },
@@ -184,7 +186,7 @@ export function buildWidgetAttachment(kind: AlesyaWidgetKind, trip: Trip): ChatA
     case "route-update":
       return buildRouteUpdateCard(trip.name, {
         destination: trip.route?.destination ?? trip.name,
-        description: `Маршрут «${trip.name}»`,
+        description: trip.name,
         totalDuration: "",
         points: (trip.route?.points ?? []).map((p) => ({
           name: p.name,
@@ -203,7 +205,7 @@ export function buildWidgetAttachment(kind: AlesyaWidgetKind, trip: Trip): ChatA
         items: (trip.route?.points ?? []).slice(0, 4).map((point, index) => ({
           id: `route-${index}`,
           title: point.name,
-          duration: point.estimatedTime ?? "время уточнить",
+          duration: point.estimatedTime ?? "",
           price: point.estimatedCost != null ? `${point.estimatedCost} BYN` : "стоимость уточнить",
           tag: point.category,
         })),
@@ -388,6 +390,9 @@ export function buildConversationalFallback(
 
 export function buildDialogueAiContext(trip: Trip, messages: GroupMessage[], currentUserId?: string) {
   const baseTripBrief = buildTripBriefForAlesya(trip);
+  const answers = wizardAnswers(trip);
+  // The route and the budget here are spares for the case that the server cannot read the trip.
+  const budget = tripBudget(trip);
   // Only the guidelines: the trusted Next.js API retrieves the event cards itself.
   const eventKnowledge = ANNUAL_EVENT_GUIDELINES.join("\n");
   const tripBrief = `${baseTripBrief}\n\n${eventKnowledge}`;
@@ -403,16 +408,16 @@ export function buildDialogueAiContext(trip: Trip, messages: GroupMessage[], cur
     startDate: trip.startDate ?? trip.creationState?.travelDates?.departureDate,
     endDate: trip.endDate ?? trip.creationState?.travelDates?.returnDate,
     destination: trip.route?.destination,
-    departure: trip.creationState?.departureLocation?.label,
-    departureLat: trip.creationState?.departureLocation?.lat,
-    departureLng: trip.creationState?.departureLocation?.lng,
-    tripGoal: trip.creationState?.selectedTripGoal,
-    customTripGoal: trip.creationState?.customTripGoal,
-    budgetPlanned: trip.creationState?.budgetAmount ?? trip.totalBudget,
-    budgetCurrency: trip.creationState?.budgetCurrency ?? trip.currency ?? "BYN",
-    budgetAllocation: trip.creationState?.budgetAllocation,
-    preferredTransport: trip.creationState?.transport?.preferredTransport,
-    places: collectPlacesForContext(trip),
+    departure: answers?.departureLocation?.label,
+    departureLat: answers?.departureLocation?.lat,
+    departureLng: answers?.departureLocation?.lng,
+    tripGoal: tripGoals(trip).join(", ") || undefined,
+    customTripGoal: answers?.customTripGoal,
+    budgetPlanned: budget?.amount,
+    budgetCurrency: budget?.currency,
+    budgetAllocation: budget ? answers?.budgetAllocation : undefined,
+    preferredTransport: answers?.transport?.preferredTransport,
+    places: knownTripStopNames(trip).slice(0, 12),
     bookingsCount: trip.bookings?.length ?? 0,
     tripBrief,
     eventKnowledge,
@@ -422,24 +427,6 @@ export function buildDialogueAiContext(trip: Trip, messages: GroupMessage[], cur
     currentLng: currentLocation?.lng,
     locale: typeof document !== "undefined" ? document.documentElement.lang : "ru",
   };
-}
-
-function collectPlacesForContext(trip: Trip): string[] {
-  const names: string[] = [];
-  for (const p of trip.route?.points ?? []) {
-    if (p.name?.trim()) names.push(p.name.trim());
-  }
-  for (const p of trip.routePoints ?? []) {
-    if (p.name?.trim() && !names.includes(p.name.trim())) names.push(p.name.trim());
-  }
-  for (const stop of trip.creationState?.routePlanning?.selectedRouteStops ?? []) {
-    if (stop && typeof stop === "object") {
-      const s = stop as { name?: string; title?: string };
-      const n = s.name ?? s.title;
-      if (n?.trim() && !names.includes(n.trim())) names.push(n.trim());
-    }
-  }
-  return names.slice(0, 12);
 }
 
 export async function mergeAiReplyWithWidgets(

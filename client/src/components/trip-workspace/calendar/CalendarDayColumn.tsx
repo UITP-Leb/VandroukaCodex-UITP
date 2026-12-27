@@ -46,6 +46,7 @@ export function CalendarDayColumn({
 
   return (
     <section
+      data-date={day.date}
       className={cn(
         styles.dayColumn,
         day.isHighlighted && styles.dayColumnHighlighted,

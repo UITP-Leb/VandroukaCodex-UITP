@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/utils";
 import styles from "./Modal.module.scss";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 
 export interface ModalProps {
   open: boolean;
@@ -51,12 +51,14 @@ export function Modal({
   const titleId = useId();
   useAccessibleOverlay({ open, onClose, closeOnEscape, containerRef: modalRef });
 
+  const overlayClick = useOverlayClick(onClose);
+
   if (!open) return null;
 
   return createPortal(
     <div
       className={styles.overlay}
-      onClick={closeOnOverlay ? onClose : undefined}
+      {...(closeOnOverlay ? overlayClick : undefined)}
       role="presentation"
     >
       <div
@@ -65,7 +67,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        aria-label={!title ? "BELTRIP dialog" : undefined}
+        aria-label={!title ? "BELTRIP" : undefined}
         className={cn(styles.modal, styles[`size-${size}`], className)}
         onClick={(e) => e.stopPropagation()}
       >

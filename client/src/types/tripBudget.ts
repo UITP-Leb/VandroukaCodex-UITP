@@ -10,7 +10,7 @@ import {
   Ticket,
   UtensilsCrossed,
 } from "lucide-react";
-import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { numberLocale } from "@/i18n/locales";
 
 export type BudgetCategoryId =
   | "transport"
@@ -100,7 +100,7 @@ const BUDGET_CATEGORY_DEFINITIONS: Omit<BudgetCategory, "spent" | "limit">[] = [
 
 export function createEmptyBudget(): TripBudgetSnapshot {
   return {
-    currency: "USD",
+    currency: "BYN",
     totalBudget: 0,
     totalSpent: 0,
     travelerCount: 1,
@@ -111,16 +111,17 @@ export function createEmptyBudget(): TripBudgetSnapshot {
 
 export function formatBudgetAmount(value: number, currency = "USD", locale?: string): string {
   const abs = Math.abs(value);
+  const sign = value < 0 ? "-" : "";
   const activeLocale =
     locale ??
     (typeof document !== "undefined" ? document.documentElement.lang : undefined);
-  const formatted = abs.toLocaleString(BROWSER_LOCALE_TAGS[normalizeAppLocale(activeLocale)], {
+  const formatted = abs.toLocaleString(numberLocale(activeLocale), {
     minimumFractionDigits: abs % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   });
 
-  if (currency === "USD") return `$${formatted}`;
-  if (currency === "EUR") return `€${formatted}`;
-  if (currency === "BYN") return `${formatted} BYN`;
-  return `${formatted} ${currency}`;
+  if (currency === "USD") return `${sign}$${formatted}`;
+  if (currency === "EUR") return `${sign}€${formatted}`;
+  if (currency === "BYN") return `${sign}${formatted} BYN`;
+  return `${sign}${formatted} ${currency}`;
 }

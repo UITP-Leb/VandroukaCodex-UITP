@@ -139,6 +139,17 @@ async function defaultMembershipForActor(
   return result.rows[0]?.membership_id ? [result.rows[0].membership_id] : [];
 }
 
+/** Without the people who have left the trip: their marks bind nobody. */
+async function activeMembershipIds(client: DbClient, tripId: string, membershipIds: string[]): Promise<string[]> {
+  if (membershipIds.length === 0) return [];
+  const rows = await client.query<{ membership_id: string }>(
+    "SELECT membership_id FROM trip_members WHERE trip_id = $1 AND membership_id = ANY($2::text[])",
+    [tripId, membershipIds]
+  );
+  const active = new Set(rows.rows.map((row) => row.membership_id));
+  return membershipIds.filter((id) => active.has(id));
+}
+
 async function validateAssignedMemberships(
   client: DbClient,
   tripId: string,
@@ -240,6 +251,27 @@ export async function listActivitySelectionsInTx(
   return result.rows;
 }
 
+/** The stops PUT /route counts for the plan, without the new place: own points stay beside it and count too. */
+async function otherRoutePoints(client: DbClient, tripId: string, catalogLocationId: string): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM route_stops
+     WHERE trip_id = $1 AND stop_type IN ('attraction', 'custom') AND requires_user_choice = false
+       AND place_id IS DISTINCT FROM $2`,
+    [tripId, catalogLocationId]
+  );
+  return result.rows[0]?.count ?? 0;
+}
+
+/** Points the travellers have put on the map themselves. No list of catalog places changes them. */
+async function ownRoutePoints(client: DbClient, tripId: string): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM route_stops
+     WHERE trip_id = $1 AND stop_type = 'custom' AND requires_user_choice = false`,
+    [tripId]
+  );
+  return result.rows[0]?.count ?? 0;
+}
+
 export async function applyActivitySelectionDiffInTx(
   client: DbClient,
   input: {
@@ -254,17 +286,22 @@ export async function applyActivitySelectionDiffInTx(
   if (ids.length > 80) {
     throw new ActivitySelectionError(400, "ACTIVITY_SELECTION_LIMIT", "At most 80 activities are allowed");
   }
-  if (typeof input.maxSelections === "number" && ids.length > input.maxSelections) {
-    throw new ActivitySelectionError(
-      402,
-      "ROUTE_POINT_LIMIT",
-      `The free plan allows up to ${input.maxSelections} route points`
-    );
-  }
   await lockTrip(client, input.tripId);
-  const catalog = await loadCatalogRows(client, ids);
   const existing = await listActivitySelectionsInTx(client, input.tripId, true);
   const existingByCatalog = new Map(existing.map((row) => [row.catalog_location_id, row]));
+  if (typeof input.maxSelections === "number") {
+    const isExtended = ids.some((id) => !existingByCatalog.has(id));
+    const ownPoints = isExtended ? await ownRoutePoints(client, input.tripId) : 0;
+    if (ids.length + ownPoints > input.maxSelections) {
+      throw new ActivitySelectionError(
+        402,
+        "ROUTE_POINT_LIMIT",
+        `The free plan allows up to ${input.maxSelections} route points`
+      );
+    }
+  }
+  // Only new places have to be published: a place chosen earlier may have left the catalog since.
+  const catalog = await loadCatalogRows(client, ids.filter((id) => !existingByCatalog.has(id)));
   const desired = new Set(ids);
   let changed = false;
 
@@ -348,16 +385,20 @@ export async function addActivitySelectionInTx(
 ): Promise<ActivitySelectionRow> {
   await lockTrip(client, input.tripId);
   const existing = await listActivitySelectionsInTx(client, input.tripId, true);
-  if (typeof input.maxSelections === "number" && existing.length >= input.maxSelections) {
+  if (existing.some((row) => row.catalog_location_id === input.catalogLocationId)) {
+    throw new ActivitySelectionError(409, "ACTIVITY_DUPLICATE", "Activity is already selected");
+  }
+  if (
+    typeof input.maxSelections === "number"
+    && Math.max(existing.length, await otherRoutePoints(client, input.tripId, input.catalogLocationId))
+      >= input.maxSelections
+  ) {
     throw new ActivitySelectionError(
       402,
       "ROUTE_POINT_LIMIT",
       `The free plan allows up to ${input.maxSelections} route points`,
       existing
     );
-  }
-  if (existing.some((row) => row.catalog_location_id === input.catalogLocationId)) {
-    throw new ActivitySelectionError(409, "ACTIVITY_DUPLICATE", "Activity is already selected");
   }
   const catalog = await loadCatalogRows(client, [input.catalogLocationId]);
   const place = catalog.get(input.catalogLocationId)!;
@@ -371,9 +412,11 @@ export async function addActivitySelectionInTx(
     assignedMembershipIds: assignments,
   });
   const attribution = resolveActivityAttribution(input.actorUserId, input.source);
+  // Saved positions may have gaps after a removal, so the end is behind the last one.
+  const endPosition = Math.max(-1, ...existing.map((row) => row.position)) + 1;
   const insertionPosition = Number.isInteger(input.position)
-    ? Math.max(0, Math.min(existing.length, input.position!))
-    : existing.length;
+    ? existing[Math.max(0, input.position!)]?.position ?? endPosition
+    : endPosition;
 
   // Route-corridor recommendations can belong in the middle of an itinerary.
   // Shift later selections transactionally so the persisted selection order,
@@ -453,15 +496,22 @@ export async function updateActivitySelectionInTx(
     dayProvided: input.day !== undefined,
     startTimeProvided: input.startTime !== undefined,
   });
+  const currentAssignments = await activeMembershipIds(client, input.tripId, current.assigned_membership_ids);
+  // An opened page may still send a person who has left since; anybody else unknown is an error.
+  const departed = new Set(current.assigned_membership_ids.filter((id) => !currentAssignments.includes(id)));
   const assignments = input.assignedMembershipIds === undefined
-    ? current.assigned_membership_ids
-    : await validateAssignedMemberships(client, input.tripId, input.assignedMembershipIds);
+    ? currentAssignments
+    : await validateAssignedMemberships(
+        client,
+        input.tripId,
+        input.assignedMembershipIds.filter((id) => !departed.has(id))
+      );
   if (input.assignedMembershipIds !== undefined) {
     const actorMembershipId = (await defaultMembershipForActor(client, input.tripId, input.actorUserId))[0] ?? null;
     assertActivityAssignmentMutationScope({
       actorRole: input.actorRole,
       actorMembershipId,
-      currentMembershipIds: current.assigned_membership_ids,
+      currentMembershipIds: currentAssignments,
       nextMembershipIds: assignments,
     });
   }
@@ -520,7 +570,7 @@ export async function removeActivitySelectionInTx(
   assertActivityDeleteScope({
     actorRole: input.actorRole,
     actorMembershipId,
-    assignedMembershipIds: current.assigned_membership_ids,
+    assignedMembershipIds: await activeMembershipIds(client, input.tripId, current.assigned_membership_ids),
     addedBy: current.added_by,
     actorUserId: input.actorUserId,
   });
@@ -529,4 +579,45 @@ export async function removeActivitySelectionInTx(
     "DELETE FROM trip_location_selections WHERE trip_id = $1 AND selection_id = $2 AND revision = $3",
     [input.tripId, input.selectionId, input.revision]
   );
+}
+
+/**
+ * Takes a person who leaves the trip out of its places. A place that nobody else has chosen goes
+ * with them: otherwise the rest would pay for a visit none of them planned.
+ */
+export async function releaseMemberSelectionsInTx(
+  client: DbClient,
+  input: { tripId: string; membershipId: string; actorUserId: string | null }
+): Promise<boolean> {
+  const actorKind = input.actorUserId ? "user" : "system";
+  const affected = (await listActivitySelectionsInTx(client, input.tripId, true)).filter((row) =>
+    row.assigned_membership_ids.includes(input.membershipId)
+  );
+  for (const row of affected) {
+    const remaining = await activeMembershipIds(
+      client,
+      input.tripId,
+      row.assigned_membership_ids.filter((id) => id !== input.membershipId)
+    );
+    if (remaining.length === 0) {
+      await appendAudit(client, row, input.actorUserId, actorKind, "remove");
+      await client.query("DELETE FROM trip_location_selections WHERE trip_id = $1 AND selection_id = $2", [
+        input.tripId,
+        row.selection_id,
+      ]);
+      continue;
+    }
+    const updated = await client.query<ActivitySelectionRow>(
+      `UPDATE trip_location_selections
+       SET assigned_membership_ids = $1, updated_by = $2, updated_at = now(), revision = revision + 1
+       WHERE trip_id = $3 AND selection_id = $4
+       RETURNING selection_id, trip_id::text, catalog_location_id, added_by::text,
+                 added_by_kind, added_at, updated_by::text, updated_at, source,
+                 status, day, start_time, assigned_membership_ids, revision,
+                 position, lat, lng, name, description, estimated_time`,
+      [remaining, input.actorUserId, input.tripId, row.selection_id]
+    );
+    await appendAudit(client, updated.rows[0]!, input.actorUserId, actorKind, "update");
+  }
+  return affected.length > 0;
 }

@@ -4,7 +4,7 @@ import { PUBLIC_TOURIST_CANONICAL_SQL } from "../catalog/publicPolicy.js";
 import {
   buildAttractionRagMetadata,
 } from "../seeds/attractionCatalogNormalization.js";
-import { contentHash, embedText, embedTexts, isEmbeddingConfigured, vectorLiteral } from "./embeddings.js";
+import { contentHash, embeddingBatchSize, embedTexts, isEmbeddingConfigured, vectorLiteral } from "./embeddings.js";
 import { allGuideChunks } from "./knowledgeArticles.js";
 import type { IndexableChunk } from "./types.js";
 
@@ -146,24 +146,6 @@ async function writeChunk(chunk: IndexableChunk, vector: number[] | null): Promi
   );
 }
 
-async function upsertChunk(chunk: IndexableChunk): Promise<boolean> {
-  const hash = contentHash(`${chunk.title}\n${chunk.content}`);
-  const shouldEmbed = isEmbeddingConfigured();
-  const existing = await query<ChunkState>(
-    `SELECT id, content_hash, (embedding IS NOT NULL) AS has_embedding
-     FROM knowledge_chunks WHERE id = $1`,
-    [chunk.id]
-  );
-
-  if (existing[0]?.content_hash === hash && (!shouldEmbed || existing[0]?.has_embedding)) {
-    return false;
-  }
-
-  const vector = shouldEmbed ? await embedText(`${chunk.title}\n\n${chunk.content}`) : null;
-  await writeChunk(chunk, vector);
-  return true;
-}
-
 async function collectLocationChunks(): Promise<IndexableChunk[]> {
   const rows = await query<LocationRow>(
     `SELECT id, name, description, category, rating::text, price, duration, image, lat, lng,
@@ -214,18 +196,20 @@ async function indexChunks(chunks: IndexableChunk[]): Promise<{ indexed: number;
     return !state || state.content_hash !== hash || (embeddingConfigured && !state.has_embedding);
   });
 
-  const vectors = embeddingConfigured
-    ? await embedTexts(pending.map((chunk) => `${chunk.title}\n\n${chunk.content}`))
-    : pending.map(() => null);
-
+  // Every portion is stored before the next one is requested: a provider failure keeps the finished part.
   let embedded = 0;
-  for (let index = 0; index < pending.length; index += 1) {
-    const vector = vectors[index] ?? null;
-    if (vector) embedded += 1;
-    await writeChunk(pending[index]!, vector);
-    if ((index + 1) % 100 === 0 || index + 1 === pending.length) {
-      console.log(`[rag] indexed ${index + 1}/${pending.length} changed chunks`);
+  const portion = embeddingBatchSize();
+  for (let start = 0; start < pending.length; start += portion) {
+    const batch = pending.slice(start, start + portion);
+    const vectors = embeddingConfigured
+      ? await embedTexts(batch.map((chunk) => `${chunk.title}\n\n${chunk.content}`))
+      : [];
+    for (const [index, chunk] of batch.entries()) {
+      const vector = vectors[index] ?? null;
+      if (vector) embedded += 1;
+      await writeChunk(chunk, vector);
     }
+    console.log(`[rag] indexed ${start + batch.length}/${pending.length} changed chunks`);
   }
 
   return {
@@ -235,40 +219,36 @@ async function indexChunks(chunks: IndexableChunk[]): Promise<{ indexed: number;
   };
 }
 
-export async function indexKnowledgeBase(): Promise<{ indexed: number; skipped: number; removed: number }> {
+/** `missing` counts the texts that a configured provider gave no vector for: the word search finds them, the search by meaning does not. */
+export type KnowledgeIndexResult = { indexed: number; skipped: number; removed: number; missing: number };
+
+export async function indexKnowledgeBase(): Promise<KnowledgeIndexResult> {
   const locationChunks = await collectLocationChunks();
   const activeSourceIds = locationChunks.map((chunk) => chunk.sourceId).filter(Boolean) as string[];
   const removed = await purgeStaleLocationChunks(activeSourceIds);
   const chunks = [...locationChunks, ...allGuideChunks()];
   const result = await indexChunks(chunks);
+  const embeddingConfigured = isEmbeddingConfigured();
+  const missing = embeddingConfigured ? result.indexed - result.embedded : 0;
 
+  // The status follows the index: a place that has left it, or waits for its vector, is not reported as indexed.
   await query(
-    `UPDATE location_catalog
-     SET rag_status = 'indexed', rag_indexed_at = now()
-     WHERE is_active = true AND content_status = 'published' AND alesya_enabled = true`
+    `WITH ready AS (
+       SELECT source_id AS id FROM knowledge_chunks
+       WHERE source = 'location_catalog' AND (embedding IS NOT NULL OR NOT $1::boolean)
+     )
+     UPDATE location_catalog
+     SET rag_status = CASE WHEN id IN (SELECT id FROM ready) THEN 'indexed' ELSE 'pending' END,
+         rag_indexed_at = CASE WHEN id IN (SELECT id FROM ready) THEN now() END
+     WHERE id IN (SELECT id FROM ready) OR rag_status = 'indexed'`,
+    [embeddingConfigured]
   );
 
   console.log(
     `[rag] knowledge index: ${result.indexed} updated, ${result.skipped} unchanged, ${removed} removed ` +
-    `(${chunks.length} total chunks, embeddings=${isEmbeddingConfigured()}, embedded=${result.embedded}, locationEmbeddings=true, store=pgvector)`
+    `(${chunks.length} total chunks, embeddings=${embeddingConfigured}, embedded=${result.embedded}, locationEmbeddings=true, store=pgvector)`
   );
+  if (missing > 0) console.warn(`[rag] ${missing} chunks have no vector yet`);
 
-  return { indexed: result.indexed, skipped: result.skipped, removed };
-}
-
-export async function cacheWebChunk(
-  queryText: string,
-  title: string,
-  content: string,
-  url?: string
-): Promise<void> {
-  const id = `web:${contentHash(queryText + title).slice(0, 24)}`;
-  await upsertChunk({
-    id,
-    source: "web_cache",
-    sourceId: url,
-    title,
-    content,
-    metadata: { query: queryText, url },
-  });
+  return { indexed: result.indexed, skipped: result.skipped, removed, missing };
 }

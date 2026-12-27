@@ -3,6 +3,7 @@ import type { WsClient } from "./hub.js";
 import { hub } from "./hub.js";
 import { AI_GUIDE_USER_ID, AI_GUIDE_USER_NAME } from "../constants/aiGuide.js";
 import { isTripMember } from "../trips/access.js";
+import { getEffectiveBillingAccess } from "../billing/service.js";
 
 function positiveInterval(name: string, fallback: number): number {
   const parsed = Number(process.env[name] ?? fallback);
@@ -11,22 +12,28 @@ function positiveInterval(name: string, fallback: number): number {
 
 const MEMBERSHIP_RECHECK_MS = positiveInterval("WS_MEMBERSHIP_RECHECK_MS", 30_000);
 
+/** These only withdraw something or keep the connection alive, so they work without the database too. */
+const HANDLED_WITHOUT_CHECK = new Set<unknown>(["ping", "stop_typing", "ai_stop_typing", "location_off"]);
+
+/** The rule of `GET /trips/:tripId/messages`. */
+export async function hasPaidChat(tripId: string, userId: string): Promise<boolean> {
+  return (await getEffectiveBillingAccess(userId, tripId)).tier !== "FREE";
+}
+
 export function attachHandlers(ws: WebSocket, client: WsClient) {
   hub.join(client);
 
-  const accessTimer = setInterval(() => {
-    void isTripMember(client.tripId, client.userId).then((allowed) => {
-      if (!allowed) hub.disconnectUser(client.tripId, client.userId, "Trip access revoked");
-    }).catch(() => undefined);
-  }, MEMBERSHIP_RECHECK_MS);
-  accessTimer.unref();
-
-  const handleMessage = async (raw: RawData) => {
-    if (!(await isTripMember(client.tripId, client.userId).catch(() => false))) {
+  const recheckAccess = async () => {
+    if (!(await isTripMember(client.tripId, client.userId))) {
       hub.disconnectUser(client.tripId, client.userId, "Trip access revoked");
       return;
     }
+    client.canReadChat = await hasPaidChat(client.tripId, client.userId);
+  };
+  const accessTimer = setInterval(() => void recheckAccess().catch(() => undefined), MEMBERSHIP_RECHECK_MS);
+  accessTimer.unref();
 
+  const handleMessage = async (raw: RawData) => {
     let msg: unknown;
     try {
       msg = JSON.parse(raw.toString());
@@ -35,6 +42,16 @@ export function attachHandlers(ws: WebSocket, client: WsClient) {
     }
     if (!msg || typeof msg !== "object") return;
     const body = msg as Record<string, unknown>;
+
+    // A failed query says nothing about the membership: only a clear refusal ends the connection.
+    const allowed = await isTripMember(client.tripId, client.userId).catch(() => null);
+    if (allowed === false) {
+      hub.disconnectUser(client.tripId, client.userId, "Trip access revoked");
+      return;
+    }
+    if (allowed === null && !HANDLED_WITHOUT_CHECK.has(body.type)) return;
+    // The connection may have ended during the check.
+    if (ws.readyState !== ws.OPEN) return;
 
     switch (body.type) {
       case "ping":
@@ -57,6 +74,7 @@ export function attachHandlers(ws: WebSocket, client: WsClient) {
         );
         break;
       case "ai_typing":
+        client.awaitsAlesya = true;
         hub.broadcast(
           client.tripId,
           {
@@ -68,6 +86,7 @@ export function attachHandlers(ws: WebSocket, client: WsClient) {
         );
         break;
       case "ai_stop_typing":
+        client.awaitsAlesya = false;
         hub.broadcast(
           client.tripId,
           {
@@ -94,8 +113,10 @@ export function attachHandlers(ws: WebSocket, client: WsClient) {
     }
   };
 
+  // One after another: "stop sharing" must not overtake the point that was sent before it.
+  let queue = Promise.resolve();
   ws.on("message", (raw: RawData) => {
-    void handleMessage(raw).catch((err) => {
+    queue = queue.then(() => handleMessage(raw)).catch((err) => {
       console.warn("[ws] message handling failed:", err instanceof Error ? err.message : err);
     });
   });

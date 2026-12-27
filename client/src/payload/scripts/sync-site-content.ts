@@ -6,7 +6,14 @@ import ru from "../../i18n/locales/ru/translation.json";
 import be from "../../i18n/locales/be/translation.json";
 import en from "../../i18n/locales/en/translation.json";
 import zh from "../../i18n/locales/zh/translation.json";
-import { isCmsEditableSiteTextKey } from "../lib/siteTextPolicy";
+import {
+  BUNDLED_TEXT_DESCRIPTION,
+  isCmsEditableSiteTextKey,
+  isOutdatedBundledCopy,
+  isRetiredBundledCopy,
+  renamedLinkLabels,
+} from "../lib/siteTextPolicy";
+import { openContentSeedLog } from "../lib/contentSeedLog";
 
 const envLocalPath = path.resolve(process.cwd(), ".env.local");
 if (existsSync(envLocalPath)) {
@@ -89,7 +96,10 @@ function tagText(value: unknown): string {
   return Array.isArray(value) ? value.map(String).filter(Boolean).join(", ") : String(value ?? "");
 }
 
-async function syncLegacyBlog(payload: Awaited<ReturnType<typeof getPayload>>) {
+async function syncLegacyBlog(
+  payload: Awaited<ReturnType<typeof getPayload>>,
+  seedLog: Awaited<ReturnType<typeof openContentSeedLog>>,
+) {
   const connectionString = process.env.DATABASE_URL?.trim();
   if (!connectionString) return { source: 0, created: 0, skipped: 0, available: false };
 
@@ -115,15 +125,10 @@ async function syncLegacyBlog(payload: Awaited<ReturnType<typeof getPayload>>) {
         where: { slug: { equals: post.slug } },
         limit: 1,
       });
-      if (existing.totalDocs > 0) {
-        skipped += 1;
-        continue;
-      }
-
       const allowedCategory = ["routes", "tips", "culture", "nature", "food", "history"].includes(post.category)
         ? post.category
         : "tips";
-      await payload.create({
+      const imported = await seedLog.offer(`blog-post:${post.slug}`, existing.totalDocs > 0, () => payload.create({
         collection: "blog-posts",
         overrideAccess: true,
         data: {
@@ -145,8 +150,9 @@ async function syncLegacyBlog(payload: Awaited<ReturnType<typeof getPayload>>) {
           published_at: post.published_at?.toISOString() ?? null,
           rejection_reason: post.rejection_reason ?? undefined,
         },
-      });
-      created += 1;
+      }));
+      if (imported) created += 1;
+      else skipped += 1;
     }
     return { source: legacy.rowCount ?? legacy.rows.length, created, skipped, available: true };
   } finally {
@@ -163,6 +169,8 @@ const defaultLinks = [
   ["landing-legal", "/privacy", "footer.privacy"],
   ["landing-legal", "/terms", "footer.terms"],
   ["landing-legal", "/cooperation", "footer.cooperation"],
+  ["landing-legal", "/faq", "publicLayout.faq"],
+  ["landing-legal", "/contacts", "appShell.footerContacts"],
   ["app-footer", "/about", "appShell.footerAbout"],
   ["app-footer", "/privacy", "appShell.footerPrivacy"],
   ["app-footer", "/terms", "appShell.footerTerms"],
@@ -177,13 +185,15 @@ async function run() {
 
   const { default: config } = await import("../payload.config");
   const payload = await getPayload({ config });
+  const seedLog = await openContentSeedLog(payload);
   const flattened = {
     ru: flatten(ru),
     be: flatten(be),
     en: flatten(en),
     zh: flatten(zh),
   };
-  const allKeys = Array.from(new Set(Object.values(flattened).flatMap((locale) => Object.keys(locale))))
+  const bundledKeys = new Set(Object.values(flattened).flatMap((locale) => Object.keys(locale)));
+  const allKeys = Array.from(bundledKeys)
     .filter(isCmsEditableSiteTextKey)
     .sort();
 
@@ -213,12 +223,12 @@ async function run() {
           status: "published",
           key,
           area: areaForKey(key),
-          description: "Синхронизировано из встроенных переводов BELTRIP.",
+          description: BUNDLED_TEXT_DESCRIPTION,
           ...values,
         },
       });
       createdTexts += 1;
-    } else if (overwrite) {
+    } else if (overwrite || isOutdatedBundledCopy(existing, values)) {
       await payload.update({
         collection: "site-texts",
         id: existing.id,
@@ -230,6 +240,13 @@ async function run() {
     if ((createdTexts + updatedTexts) % 250 === 0 && createdTexts + updatedTexts > 0) {
       console.log(`[cms] texts processed: ${createdTexts + updatedTexts}`);
     }
+  }
+
+  let removedTexts = 0;
+  for (const doc of existingTexts.docs) {
+    if (!isRetiredBundledCopy(doc as any, bundledKeys)) continue;
+    await payload.delete({ collection: "site-texts", id: doc.id, overrideAccess: true });
+    removedTexts += 1;
   }
 
   const settings = await payload.find({
@@ -319,8 +336,8 @@ async function run() {
   }
   let createdMedia = 0;
   for (const item of mediaSeeds) {
-    if (!item.url || mediaSlots.has(item.slot_key)) continue;
-    await payload.create({
+    if (!item.url) continue;
+    const created = await seedLog.offer(`media:${item.slot_key}`, mediaSlots.has(item.slot_key), () => payload.create({
       collection: "site-media",
       overrideAccess: true,
       data: {
@@ -332,8 +349,8 @@ async function run() {
         url: item.url,
         alt_ru: item.alt_ru,
       },
-    });
-    createdMedia += 1;
+    }));
+    if (created) createdMedia += 1;
   }
 
   const pageSeeds = [
@@ -344,16 +361,15 @@ async function run() {
   const pageKeys = new Set(existingPages.docs.map((doc) => `${String((doc as any).slug)}:${String((doc as any).locale || "ru")}`));
   let createdPages = 0;
   for (const [slug, title] of pageSeeds) {
-    if (pageKeys.has(`${slug}:ru`)) continue;
-    await payload.create({
+    const created = await seedLog.offer(`page:${slug}:ru`, pageKeys.has(`${slug}:ru`), () => payload.create({
       collection: "pages",
       overrideAccess: true,
       data: { page_key: `${slug}:ru`, slug, locale: "ru", status: "draft", title },
-    });
-    createdPages += 1;
+    }));
+    if (created) createdPages += 1;
   }
 
-  const legacyBlog = await syncLegacyBlog(payload);
+  const legacyBlog = await syncLegacyBlog(payload, seedLog);
 
   const existingLinks = await payload.find({
     collection: "site-links",
@@ -363,10 +379,16 @@ async function run() {
   });
   const linkKeys = new Set(existingLinks.docs.map((doc) => `${(doc as any).zone}:${(doc as any).href}`));
   let createdLinks = 0;
+  let renamedLinks = 0;
   for (const [zone, href, labelKey] of defaultLinks) {
-    if (linkKeys.has(`${zone}:${href}`)) continue;
+    const labels = {
+      label_ru: getNestedString(ru as TranslationTree, labelKey) || href,
+      label_be: getNestedString(be as TranslationTree, labelKey),
+      label_en: getNestedString(en as TranslationTree, labelKey),
+      label_zh: getNestedString(zh as TranslationTree, labelKey),
+    };
     const position = defaultLinks.filter(([candidateZone]) => candidateZone === zone).findIndex(([, candidateHref]) => candidateHref === href);
-    await payload.create({
+    const created = await seedLog.offer(`link:${zone}:${href}`, linkKeys.has(`${zone}:${href}`), () => payload.create({
       collection: "site-links",
       overrideAccess: true,
       data: {
@@ -375,17 +397,21 @@ async function run() {
         href,
         external: false,
         position,
-        label_ru: getNestedString(ru as TranslationTree, labelKey) || href,
-        label_be: getNestedString(be as TranslationTree, labelKey),
-        label_en: getNestedString(en as TranslationTree, labelKey),
-        label_zh: getNestedString(zh as TranslationTree, labelKey),
+        ...labels,
       },
-    });
-    createdLinks += 1;
+    }));
+    if (created) createdLinks += 1;
+    for (const doc of existingLinks.docs as any[]) {
+      if (doc.zone !== zone || doc.href !== href) continue;
+      const renamed = renamedLinkLabels(doc, labels);
+      if (Object.keys(renamed).length === 0) continue;
+      await payload.update({ collection: "site-links", id: doc.id, overrideAccess: true, data: renamed });
+      renamedLinks += 1;
+    }
   }
 
   console.log(
-    `[cms] done: texts created=${createdTexts}, texts updated=${updatedTexts}, links created=${createdLinks}, settings=${settings.docs.length ? "kept" : "created"}, media created=${createdMedia}, media updated=${updatedMedia}, page drafts created=${createdPages}`,
+    `[cms] done: texts created=${createdTexts}, texts updated=${updatedTexts}, texts removed=${removedTexts}, links created=${createdLinks}, links renamed=${renamedLinks}, settings=${settings.docs.length ? "kept" : "created"}, media created=${createdMedia}, media updated=${updatedMedia}, page drafts created=${createdPages}`,
   );
   console.log(
     legacyBlog.available

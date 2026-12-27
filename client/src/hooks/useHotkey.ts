@@ -6,6 +6,11 @@ interface HotkeyOptions {
   ignoreInInputs?: boolean;
 }
 
+/** A Cyrillic layout types "л" on the K key: outside the Latin alphabet the place of the key decides. */
+export function pressedKey({ key, code }: Pick<KeyboardEvent, "key" | "code">): string {
+  return /^[^\x00-\x7f]$/.test(key) && /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase() : key.toLowerCase();
+}
+
 /**
  * useHotkey — tiny keyboard binding helper.
  *
@@ -63,7 +68,7 @@ export function useHotkey(
       if (required.meta && !e.metaKey) return;
       if (required.alt !== e.altKey && (required.alt || e.altKey)) return;
       if (required.shift !== e.shiftKey && (required.shift || e.shiftKey)) return;
-      if (required.key && e.key.toLowerCase() !== required.key) return;
+      if (required.key && pressedKey(e) !== required.key) return;
 
       if (preventDefault) e.preventDefault();
       handler(e);

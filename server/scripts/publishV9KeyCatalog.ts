@@ -1,4 +1,5 @@
 import "../src/env.js";
+import { hiddenByEditorSql } from "../src/catalog/contracts.js";
 import { query } from "../src/db.js";
 
 const apply = process.argv.includes("--apply");
@@ -52,15 +53,17 @@ async function main(): Promise<void> {
   });
   if (blockers.length) throw new Error(`V9 key catalog blockers: ${blockers.join(", ")}`);
 
+  let published: string[] = [];
   if (apply) {
-    await query(
-      `UPDATE public.location_catalog
+    published = (await query<{ id: string }>(
+      `UPDATE public.location_catalog AS lc
        SET content_status='published',is_active=true,last_verified_at=now(),rag_status='pending',rag_indexed_at=NULL
-       WHERE id = ANY($1::text[])`,
+       WHERE id = ANY($1::text[]) AND NOT ${hiddenByEditorSql("lc")}
+       RETURNING id`,
       [[...TARGET_IDS]],
-    );
+    )).map((row) => row.id);
   }
-  console.log(JSON.stringify({ mode: apply ? "apply" : "preview", ready: [...TARGET_IDS] }, null, 2));
+  console.log(JSON.stringify({ mode: apply ? "apply" : "preview", ready: [...TARGET_IDS], published }, null, 2));
 }
 
 main().catch((error) => {

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 const LOCALES_DIR = path.join(process.cwd(), "src", "i18n", "locales");
 const LANGUAGES = ["ru", "en", "be", "zh"];
@@ -8,7 +9,7 @@ const BASE_LANGUAGE = "en";
 function flatten(value, prefix = "") {
   return Object.entries(value).flatMap(([key, child]) => {
     const nextKey = prefix ? `${prefix}.${key}` : key;
-    if (child && typeof child === "object" && !Array.isArray(child)) {
+    if (child && typeof child === "object") {
       return flatten(child, nextKey);
     }
     return [[nextKey, child]];
@@ -135,7 +136,8 @@ for (const language of LANGUAGES) {
   }
 
   for (const [key, value] of flatten(parsed.get(language))) {
-    if (typeof value === "string" && (!value.trim() || /\?{2,}/.test(value))) {
+    // A question mark that stands alone is a dash or a letter that an editor could not save.
+    if (typeof value === "string" && (!value.trim() || /\?{2,}|(^|\s)[?？](\s|$)/.test(value))) {
       failed = true;
       console.error(`[i18n] ${language}.${key}: empty or corrupted value`);
     }
@@ -149,6 +151,9 @@ function placeholders(value) {
     .sort();
 }
 
+/** Tags in a text are the links and line breaks of <Trans>: a language without them loses the link. */
+const tags = (value) => typeof value === "string" ? [...value.matchAll(/<\/?(\w+)\s*\/?>/g)].map((match) => match[0]).sort() : [];
+
 const baseFlat = new Map(flatten(parsed.get(BASE_LANGUAGE)));
 for (const language of LANGUAGES) {
   const localized = new Map(flatten(parsed.get(language)));
@@ -159,7 +164,79 @@ for (const language of LANGUAGES) {
       failed = true;
       console.error(`[i18n] ${language}.${key}: placeholders ${actual.join(",")} != ${expected.join(",")}`);
     }
+    const [expectedTags, actualTags] = [baseValue, localized.get(key)].map((value) => tags(value).join(""));
+    if (expectedTags !== actualTags) {
+      failed = true;
+      console.error(`[i18n] ${language}.${key}: tags ${actualTags || "none"} != ${expectedTags || "none"}`);
+    }
   }
+}
+
+// A key that is asked for but not written, or a value without its parameter, shows a code to the visitor.
+const PLURAL_FORMS = ["one", "few", "many", "other"];
+const isWritten = (key) => baseKeySet.has(key) || baseKeys.some((item) => item.startsWith(`${key}.`));
+const SECTIONS = new Set(Object.keys(parsed.get(BASE_LANGUAGE)));
+// Literals that look like keys of a section and are none: names of CMS pictures.
+const OTHER_NAMES = new Set(["auth.hero.background", "payment.webpay-logo"]);
+// Keys built from parts start with one of these inside a part of the dictionary that the caller has chosen.
+const RELATIVE_PREFIXES = ["transportModes."];
+
+function checkUsedKeys(file) {
+  // The CMS and its API name their actions the same way ("catalog.update") and have texts of their own.
+  const isCms = /src[\\/](payload|app[\\/]api)[\\/]/.test(file);
+  const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const reported = new Set();
+  const report = (node, message) => {
+    failed = true;
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+    reported.add(`[i18n] ${path.relative(process.cwd(), file)}:${line + 1}: ${message}`);
+  };
+  const literals = (node) => ts.isStringLiteralLike(node) ? [node.text]
+    : ts.isConditionalExpression(node) ? [...literals(node.whenTrue), ...literals(node.whenFalse)] : [];
+  const visit = (node) => {
+    ts.forEachChild(node, visit);
+    // Keys reach t() through page titles, tables and properties too.
+    if (!isCms && ts.isStringLiteralLike(node) && /^\w+(\.[\w-]+)+$/.test(node.text) && !OTHER_NAMES.has(node.text)
+      && SECTIONS.has(node.text.split(".")[0]) && !isWritten(node.text) && !isWritten(`${node.text}_other`)) {
+      report(node, `no text for "${node.text}"`);
+    }
+    if (!ts.isCallExpression(node) || !/^(t|tRoot|i18n(ext)?\.t)$/.test(node.expression.getText())) return;
+    const start = node.arguments[0] && ts.isTemplateExpression(node.arguments[0]) ? node.arguments[0].head.text : "";
+    if (/^\w+\./.test(start) && !RELATIVE_PREFIXES.includes(start) && !baseKeys.some((key) => key.startsWith(start))) {
+      report(node, `no text starts with "${start}"`);
+    }
+    const given = node.arguments.find((argument) => ts.isObjectLiteralExpression(argument))?.properties ?? [];
+    const names = given.map((property) => ts.isSpreadAssignment(property) ? "..." : property.name.getText());
+    for (const key of node.arguments[0] ? literals(node.arguments[0]) : []) {
+      // Keys without a section belong to a part of the dictionary that the caller has chosen.
+      if (!/^\w+(\.[\w-]+)+$/.test(key)) continue;
+      const hasForms = names.includes("count") && PLURAL_FORMS.every((form) => baseKeySet.has(`${key}_${form}`));
+      if (!hasForms && !isWritten(key)) {
+        report(node, `no text for "${key}"`);
+        continue;
+      }
+      const missing = placeholders(baseFlat.get(hasForms ? `${key}_other` : key)).filter((name) => !names.includes(name));
+      if (missing.length > 0 && !names.includes("...") && !names.includes("returnObjects")) {
+        report(node, `"${key}" gets no ${missing.join(", ")}`);
+      }
+    }
+  };
+  visit(source);
+  for (const problem of reported) console.error(problem);
+}
+
+// "Â·" and "Ð²": UTF-8 that an editor has opened in a one-byte encoding and saved again.
+const WRONG_ENCODING = /[ÂÃÐÑâ][\u0080-\u00bf\u02c6\u02dc\u2013-\u2122]/;
+
+for (const entry of fs.readdirSync(path.join(process.cwd(), "src"), { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile() || !/\.(tsx?|json)$/.test(entry.name)) continue;
+  const file = path.join(entry.parentPath, entry.name);
+  fs.readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+    if (!WRONG_ENCODING.test(line)) return;
+    failed = true;
+    console.error(`[i18n] ${path.relative(process.cwd(), file)}:${index + 1}: characters in a wrong encoding`);
+  });
+  if (/\.tsx?$/.test(entry.name)) checkUsedKeys(file);
 }
 
 for (const language of ["ru", "be", "zh"]) {
@@ -168,7 +245,7 @@ for (const language of ["ru", "be", "zh"]) {
   const suspicious = base
     .filter(([key, value]) => typeof value === "string" && /[A-Za-z]/.test(value))
     .filter(([key, value]) => localized.get(key) === value)
-    .filter(([, value]) => !/^(Vandrouka|BELTRIP|Alesya|@Alesya|AI|PDF|FAQ|BYN|USD|EUR|RUB|CNY|ERIP|Google|Google Maps|Apple Maps|Yandex|OpenStreetMap|OSM|CARTO|ESC|VT|NF|Email)$/.test(value))
+    .filter(([, value]) => !/^(Vandrouka|BELTRIP|TIC Belarus|Alesya|@Alesya|AI|PDF|FAQ|BYN|USD|EUR|RUB|CNY|ERIP|Google|Google Maps|Apple Maps|Yandex|OpenStreetMap|OSM|CARTO|ESC|VT|NF|Email)$/.test(value))
     .filter(([, value]) => !/^[\w.+-]+@[\w.-]+$/.test(value))
     .filter(([, value]) => /[A-Za-z]/.test(value.replace(/\{\{[^}]+\}\}/g, "")));
   if (suspicious.length > 0) {
@@ -197,8 +274,8 @@ if (traditionalChineseValues.length > 0) {
 
 // Articles and events are separate files, loaded only by the pages that show them.
 const CONTENT_COUNTS = {
-  articles: { articles: 7, places: 8, blog: 8 },
-  events: { archive: 96, calendar: 179 },
+  articles: { articles: 7, places: 8 },
+  events: { calendar: 179 },
 };
 for (const language of LANGUAGES) {
   for (const [name, expectedCounts] of Object.entries(CONTENT_COUNTS)) {

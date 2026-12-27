@@ -88,8 +88,7 @@ export interface PublicTransportOption {
   departureTime: string | null;
   arrivalTime: string | null;
   durationMinutes: number;
-  price: number | null;
-  currency: "BYN";
+  price: { amount: number; currency: string; estimated: boolean } | null;
   carrier: string | null;
   number: string | null;
   sourceUrl: string | null;
@@ -114,7 +113,7 @@ function toRouteAlternative(route: RouteResult, index: number, mode: TransportMo
   return {
     ...route,
     id: `route-${letter.toLowerCase()}`,
-    label: `Route ${letter}`,
+    label: letter,
     color: ROUTE_ALTERNATIVE_COLORS[index % ROUTE_ALTERNATIVE_COLORS.length],
     mode,
     estimatedCost: calculateTransportCost(route.distance),
@@ -200,7 +199,8 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
   }
 }
 
-const osrmRouteCache = new Map<string, RouteResult>();
+/** Every route the service offered for a pair of points, the best one first. */
+const osrmRouteCache = new Map<string, RouteResult[]>();
 const legSegmentRouteCache = new Map<string, RouteResult>();
 
 function osrmRouteCacheKey(profile: OsrmProfile, start: Coordinates, end: Coordinates): string {
@@ -216,7 +216,7 @@ export function getCachedOsrmRoute(
   start: Coordinates,
   end: Coordinates
 ): RouteResult | null {
-  return osrmRouteCache.get(osrmRouteCacheKey(profile, start, end)) ?? null;
+  return osrmRouteCache.get(osrmRouteCacheKey(profile, start, end))?.[0] ?? null;
 }
 
 export function getCachedDrivingRoute(start: Coordinates, end: Coordinates): RouteResult | null {
@@ -238,11 +238,10 @@ function cacheLegSegmentRoute(
   route: RouteResult
 ): void {
   legSegmentRouteCache.set(legSegmentRouteCacheKey(mode, start, end), route);
-  if (mode === "drive" || mode === "bus") {
-    osrmRouteCache.set(osrmRouteCacheKey("driving", start, end), route);
-  } else if (mode === "walk") {
-    osrmRouteCache.set(osrmRouteCacheKey("foot", start, end), route);
-  }
+  const profile = mode === "drive" || mode === "bus" ? "driving" : mode === "walk" ? "foot" : null;
+  if (!profile) return;
+  const key = osrmRouteCacheKey(profile, start, end);
+  if (!osrmRouteCache.has(key)) osrmRouteCache.set(key, [route]);
 }
 
 function buildStraightLineRoute(start: Coordinates, end: Coordinates): RouteResult {
@@ -270,7 +269,7 @@ async function calculateOsrmRouteAlternatives(
   const cacheKey = osrmRouteCacheKey(profile, start, end);
   const cached = osrmRouteCache.get(cacheKey);
   if (cached && !fallback) {
-    return [cached];
+    return cached;
   }
 
   const instructionType = profile === "foot" ? ("walk" as const) : ("drive" as const);
@@ -284,7 +283,7 @@ async function calculateOsrmRouteAlternatives(
     if (!response.ok) throw new Error("Routing failed");
     const data = await response.json();
     if (!data.routes || data.routes.length === 0) return [];
-    return (data.routes as OsrmRoute[]).slice(0, 3).flatMap((route) => {
+    const routes = (data.routes as OsrmRoute[]).slice(0, 3).flatMap((route) => {
       const geometry: [number, number][] = route.geometry.coordinates.map((coord: [number, number]) => [coord[1], coord[0]]);
       if (isCoordInBelarus(start.lat, start.lon) && isCoordInBelarus(end.lat, end.lon) && !isRouteWithinBelarus(geometry)) {
         console.warn(`[mapApi] ${profile} route goes outside Belarus bounds, rejecting`);
@@ -307,11 +306,10 @@ async function calculateOsrmRouteAlternatives(
         fallback,
         fallbackReason,
       };
-      if (!fallback) {
-        osrmRouteCache.set(cacheKey, result);
-      }
       return [result];
     });
+    if (!fallback && routes.length > 0) osrmRouteCache.set(cacheKey, routes);
+    return routes;
   } catch (error) {
     console.error(`${profile} routing error:`, error);
     return [];

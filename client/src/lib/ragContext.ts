@@ -35,6 +35,8 @@ function backendOrigin(): string {
 export interface AlesyaTripSnapshot {
   context: string;
   currentCity: string | null;
+  /** What the asking person sees on the budget page; `null` without a limit. */
+  budget?: { amount: number; currency: string } | null;
   routeStops?: Array<{ id: string; name: string; day: number; time: string | null }>;
   routeStopsComplete?: boolean;
 }
@@ -67,10 +69,18 @@ export async function fetchAlesyaTripSnapshot(
   }
 }
 
+interface RagRequestOptions {
+  allowLiveTransport?: boolean;
+  forceWebSearch?: boolean;
+  accessToken?: string;
+  /** `false` when the prompt already describes the trip. */
+  includeTripContext?: boolean;
+}
+
 export async function fetchRagContext(
   query: string,
   tripId?: string,
-  options: { allowLiveTransport?: boolean; forceWebSearch?: boolean; accessToken?: string } = {}
+  options: RagRequestOptions = {}
 ): Promise<RagContextPayload | null> {
   const token = process.env.SERVICE_TOKEN;
   if (!token) {
@@ -94,6 +104,7 @@ export async function fetchRagContext(
         tripId,
         allowLiveTransport: options.allowLiveTransport,
         forceWebSearch: options.forceWebSearch,
+        includeTripContext: options.includeTripContext,
       }),
       signal: AbortSignal.timeout(12000),
     });
@@ -131,7 +142,7 @@ export async function appendRagToSystemPromptWithMeta(
   basePrompt: string,
   userMessage: string,
   tripId?: string,
-  options: { allowLiveTransport?: boolean; forceWebSearch?: boolean; accessToken?: string } = {}
+  options: RagRequestOptions = {}
 ): Promise<RagPromptResult> {
   const rag = await fetchRagContext(userMessage, tripId, options);
   if (!rag || rag.ragSkipped) {

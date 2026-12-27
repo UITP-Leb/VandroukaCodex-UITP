@@ -35,11 +35,6 @@ function fallbackLink(id: string, zone: CmsSiteLink["zone"], label: string, href
   return { id, zone, label, href, position, external: false };
 }
 
-function legalNameAsIp(value?: string | null) {
-  if (!value) return "";
-  return value.replace(/^\s*самозанятый\s+/iu, "ИП ");
-}
-
 export function PublicLayout({ children }: PublicLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -93,8 +88,9 @@ export function PublicLayout({ children }: PublicLayoutProps) {
         fallbackLink("privacy", "landing-legal", t("footer.privacy"), "/privacy", 0),
         fallbackLink("terms", "landing-legal", t("footer.terms"), "/terms", 1),
         fallbackLink("cooperation", "landing-legal", t("footer.cooperation"), "/cooperation", 2),
+        fallbackLink("faq", "landing-legal", t("publicLayout.faq"), "/faq", 3),
+        fallbackLink("contacts", "landing-legal", t("appShell.footerContacts"), "/contacts", 4),
       ];
-  const companyName = legalNameAsIp(settings.companyLegalName);
   const webpayLogoUrl = cmsMediaForSlot(media, "payment.webpay-logo", "/payments/webpay.webp");
   const paymentSchemesUrl = "/payments/payment-schemes-approved.webp";
 
@@ -204,7 +200,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
             </nav>
 
             <div className={styles.footerRequisites}>
-              {companyName && <strong>{companyName}</strong>}
+              {settings.companyLegalName && <strong>{settings.companyLegalName}</strong>}
               {settings.unp && <span>{t("contacts.unp")} {settings.unp}</span>}
               {settings.phone && <a href={`tel:${settings.phone.replace(/\s+/g, "")}`}>{settings.phone}</a>}
               {(settings.legalAddress || settings.address) && <span>{settings.legalAddress || settings.address}</span>}

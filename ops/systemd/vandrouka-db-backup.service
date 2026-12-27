@@ -2,14 +2,16 @@
 Description=Vandrouka PostgreSQL backup (public + cms, excluding RAG data)
 After=network-online.target
 Wants=network-online.target
+OnFailure=vandrouka-db-backup-failed.service
 
 [Service]
 Type=oneshot
 WorkingDirectory=__SERVER_DIR__
 Environment=NODE_ENV=production
 Environment=APP_ENV=production
-EnvironmentFile=-__SERVER_DIR__/.env.production
-EnvironmentFile=-__SERVER_DIR__/.env
+# The knowledge index is built again from the catalog. A dump before a release keeps it.
+Environment=DB_BACKUP_EXCLUDE_TABLE_DATA=public.knowledge_chunks
+# No EnvironmentFile: the program reads the settings file of the server itself, by the same rule as the server.
 ExecStart=__NPM_BIN__ run backup:db
 UMask=0077
 Nice=10

@@ -1,4 +1,5 @@
 @use '../styles/tokens' as *;
+@use '../styles/mixins' as *;
 
 .root {
   display: flex;
@@ -129,6 +130,7 @@
   color: var(--c-text);
   font: inherit;
   font-size: $fs-14;
+  @include phone-field-text;
   outline: 0;
 
   &:focus {
@@ -154,7 +156,7 @@
 .addConfirm {
   background: var(--c-brand);
   border-color: transparent;
-  color: #fff;
+  color: var(--c-text-inverse);
 
   &:disabled {
     opacity: 0.4;
@@ -237,7 +239,7 @@
   &.checked {
     background: var(--c-brand);
     border-color: var(--c-brand);
-    color: #fff;
+    color: var(--c-text-inverse);
   }
 }
 
@@ -247,9 +249,7 @@
   font-size: $fs-14;
   color: var(--c-text);
   line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   transition: color $dur-fast $ease-out;
 }
 

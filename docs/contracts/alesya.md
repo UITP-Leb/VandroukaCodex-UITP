@@ -21,7 +21,8 @@ Critical invariants:
 - Canonical BELTRIP catalog/RAG is the source of tourist POI recommendations. Web is a fact-enrichment fallback only. Never invent prices, hours, schedules, availability, coordinates, or places.
 - Group-chat Alesya replies persist server-side and broadcast. Dedicated trip-guide replies use the same semantic/scope logic but are not required by the base TZ to persist as group-chat history.
 - OpenRouter remains the only model API. Chat/classification use the configured exact model/provider policy; provider failure must not mutate data.
-- `INTERNAL_AI_USER_ID` must remain a valid UUID for persisted group-chat Alesya messages.
+- Every route under `/api/ai` that calls a model or a search provider needs a signed-in person (`requireSession`, or the paid check of the chat and the wizard). The middleware also allows 20 requests a minute from one visitor address.
+- `INTERNAL_AI_USER_ID` must remain a valid UUID for persisted group-chat Alesya messages and equal the id of the stored account `alesya@internal.vandrouka`; the worker reports a difference at its start. It is a service account without a password: nobody signs in to it.
 
 Read `docs/ALESYA_GUARDRAILS.md` before touching any related file.
 

@@ -1,18 +1,10 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent } from "./contentAccess";
 import { validateCmsPublicAssetUrl, validateOptionalHttpHttpsCmsUrl } from "@/lib/cmsUrl";
-
-
-function normalizeSlug(value: unknown) {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/ё/g, "е")
-    .replace(/[^a-zа-я0-9]+/gi, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 100);
-}
+import { contentSlug } from "@/lib/contentSlug";
 
 export const LandingEvents: CollectionConfig = {
   slug: "events",
@@ -275,7 +267,7 @@ export const LandingEvents: CollectionConfig = {
         if (!data) return data;
         const merged = { ...(originalDoc ?? {}), ...data } as Record<string, unknown>;
         const title = String(merged.title ?? "");
-        const slug = String(merged.slug ?? "").trim() || normalizeSlug(title);
+        const slug = String(merged.slug ?? "").trim() || contentSlug(title, 100);
         const eventDate = String(merged.event_date ?? "");
         const calendarMonth = eventDate.match(/^\d{4}-(\d{2})-/)?.[1];
         const parsedMonth = calendarMonth ? Number(calendarMonth) - 1 : Number.NaN;
@@ -285,37 +277,37 @@ export const LandingEvents: CollectionConfig = {
         const start = eventDate ? new Date(eventDate) : null;
         const end = merged.event_end_date ? new Date(String(merged.event_end_date)) : null;
         if (start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end.getTime() < start.getTime()) {
-          throw new Error("Дата окончания не может быть раньше даты начала");
+          throw editorError("Дата окончания не может быть раньше даты начала");
         }
 
         if (String(merged.status ?? "draft") === "published") {
           if (String(merged.verification_status ?? "needs-review") !== "verified") {
-            throw new Error("Перед публикацией событие должно иметь статус «Проверено»");
+            throw editorError("Перед публикацией событие должно иметь статус «Проверено»");
           }
           if (!eventDate || !String(merged.location ?? "").trim()) {
-            throw new Error("Для публикации события укажите точную дату начала и место проведения");
+            throw editorError("Для публикации события укажите точную дату начала и место проведения");
           }
           if (!String(merged.image ?? "").trim()) {
-            throw new Error("Для публикации события требуется фотография");
+            throw editorError("Для публикации события требуется фотография");
           }
           const photoType = String(merged.photo_source_type ?? "manual");
           const photoVerified = String(merged.photo_verified_at ?? "").trim();
-          if (!photoVerified) throw new Error("Перед публикацией подтвердите права на фотографию");
+          if (!photoVerified) throw editorError("Перед публикацией подтвердите права на фотографию");
           if (photoType === "catalog" && !String(merged.photo_catalog_id ?? "").trim()) {
-            throw new Error("Для фото из каталога должна быть указана карточка-источник");
+            throw editorError("Для фото из каталога должна быть указана карточка-источник");
           }
           if (photoType === "owned") {
             if (!String(merged.photo_attribution ?? "").trim()) {
-              throw new Error("Для собственного фото укажите правообладателя / атрибуцию");
+              throw editorError("Для собственного фото укажите правообладателя / атрибуцию");
             }
           }
           if (photoType === "wikimedia" || photoType === "manual") {
             if (!String(merged.photo_source_url ?? "").trim() || !String(merged.photo_license_code ?? "").trim() || !String(merged.photo_attribution ?? "").trim()) {
-              throw new Error("Для внешней фотографии укажите источник, лицензию и атрибуцию");
+              throw editorError("Для внешней фотографии укажите источник, лицензию и атрибуцию");
             }
           }
           if (photoType === "beltrip-fallback") {
-            throw new Error("BELTRIP fallback предназначен для архива; для публикации выберите подтверждённую фотографию");
+            throw editorError("BELTRIP fallback предназначен для архива; для публикации выберите подтверждённую фотографию");
           }
         }
 

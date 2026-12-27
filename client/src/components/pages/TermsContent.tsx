@@ -1,9 +1,10 @@
 "use client";
 
 import { Trans, useTranslation } from "react-i18next";
-import { useCmsPage, hasCmsBody, hasCmsBlocks } from "@/lib/useCmsPage";
+import { useCmsPage, hasCmsBody } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
+import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
 import styles from "./PublicPage.module.scss";
 
 const ACCOUNT_ITEMS = ["s3Item1", "s3Item2", "s3Item3"] as const;
@@ -13,8 +14,8 @@ export function TermsContent() {
   const { t } = useTranslation();
   const cmsPage = useCmsPage("terms");
   const cmsBodyEnabled = hasCmsBody(cmsPage);
-  const cmsBlocksEnabled = hasCmsBlocks(cmsPage);
-  const legalEmail = t("legal.emailLegal");
+  const { settings } = useCmsSiteContent();
+  const legalEmail = settings.legalEmail || t("legal.emailLegal");
 
   return (
     <div className={styles.page}>
@@ -24,9 +25,7 @@ export function TermsContent() {
         <p className={styles.heroMeta}>{t("legal.lastUpdated", { date: t("legal.dateValue") })}</p>
       </div>
 
-      {cmsBlocksEnabled ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : cmsBodyEnabled ? (
+      {cmsBodyEnabled ? (
         <div className={styles.prose}>
           {cmsPage?.subtitle && <p className={styles.heroSubtitle}>{cmsPage.subtitle}</p>}
           <CmsRichText value={cmsPage?.body} />
@@ -90,6 +89,7 @@ export function TermsContent() {
         </div>
       </div>
       )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
     </div>
   );
 }

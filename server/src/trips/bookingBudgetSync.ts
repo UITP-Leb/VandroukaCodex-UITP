@@ -1,4 +1,6 @@
 import { query, queryOne } from "../db.js";
+import { conversionStamp, convertCurrency } from "../lib/currency.js";
+import { inBudgetCurrency } from "./budgetCurrency.js";
 
 const BUDGET_CATEGORY_MAP: Record<string, string> = {
   transport: "transport",
@@ -47,6 +49,20 @@ type BookingBudgetRow = {
   status: string;
 };
 
+async function addToCategorySpent(
+  tripId: string,
+  categoryId: string,
+  expense: Parameters<typeof inBudgetCurrency>[0],
+  sign: 1 | -1
+): Promise<void> {
+  const trip = await queryOne<{ currency: string }>("SELECT currency FROM trips WHERE id = $1", [tripId]);
+  await query(
+    `UPDATE budget_categories SET spent_amount = GREATEST(0, spent_amount + $1)
+     WHERE trip_id = $2 AND id = $3`,
+    [sign * inBudgetCurrency(expense, trip?.currency ?? "BYN"), tripId, categoryId]
+  );
+}
+
 /** Idempotent: confirmed booking → budget_expenses + category spent. */
 export async function syncConfirmedBookingToBudget(
   tripId: string,
@@ -67,9 +83,13 @@ export async function syncConfirmedBookingToBudget(
   const categoryId = resolveBudgetCategory(booking.category, booking.type);
 
   await ensureBudgetCategory(tripId, categoryId);
+  const conversion = conversionStamp();
+  const normalizedAmountByn = convertCurrency(amount, booking.currency, "BYN");
   await query(
-    `INSERT INTO budget_expenses (id, trip_id, category_id, title, amount, currency, paid_by, split_with)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    `INSERT INTO budget_expenses (
+       id, trip_id, category_id, title, amount, currency, paid_by, split_with,
+       normalized_amount_byn, conversion_source, conversion_date
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       expenseId,
       tripId,
@@ -79,29 +99,34 @@ export async function syncConfirmedBookingToBudget(
       booking.currency,
       booking.paid_by,
       booking.split_with ?? [],
+      normalizedAmountByn,
+      conversion.source,
+      conversion.date,
     ]
   );
-  await query(
-    `UPDATE budget_categories SET spent_amount = spent_amount + $1
-     WHERE trip_id = $2 AND id = $3`,
-    [amount, tripId, categoryId]
+  await addToCategorySpent(
+    tripId,
+    categoryId,
+    { amount, currency: booking.currency, normalized_amount_byn: normalizedAmountByn },
+    1
   );
 }
 
 export async function removeBookingBudgetExpense(tripId: string, bookingId: string): Promise<void> {
   const expenseId = bookingBudgetExpenseId(bookingId);
-  const expense = await queryOne<{ amount: string; category_id: string }>(
-    "SELECT amount, category_id FROM budget_expenses WHERE id = $1 AND trip_id = $2",
+  const expense = await queryOne<{
+    amount: string;
+    currency: string;
+    normalized_amount_byn: string | null;
+    category_id: string;
+  }>(
+    "SELECT amount, currency, normalized_amount_byn, category_id FROM budget_expenses WHERE id = $1 AND trip_id = $2",
     [expenseId, tripId]
   );
   if (!expense) return;
 
   await query("DELETE FROM budget_expenses WHERE id = $1", [expenseId]);
-  await query(
-    `UPDATE budget_categories SET spent_amount = GREATEST(0, spent_amount - $1)
-     WHERE trip_id = $2 AND id = $3`,
-    [Number(expense.amount), tripId, expense.category_id]
-  );
+  await addToCategorySpent(tripId, expense.category_id, expense, -1);
 }
 
 /** Backfill expenses for tickets bought before budget sync existed. */

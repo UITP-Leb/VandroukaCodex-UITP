@@ -297,7 +297,7 @@
 
   &.active {
     background: var(--c-brand);
-    color: white;
+    color: var(--c-text-inverse);
   }
 
   svg {
@@ -542,7 +542,7 @@
   border-radius: $radius-lg;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-13;
   font-weight: $fw-semibold;
   cursor: pointer;
@@ -586,8 +586,11 @@
 .eyeBtn {
   position: absolute;
   right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
+  /* Not centred with a transform: the pressed state of every button sets its own. */
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  margin-block: auto;
   background: none;
   border: none;
   cursor: pointer;
@@ -644,7 +647,7 @@
   padding: $space-6 $space-16;
   border-radius: $radius-lg;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-13;
   font-weight: $fw-semibold;
   border: none;

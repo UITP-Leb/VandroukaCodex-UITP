@@ -18,14 +18,9 @@
   --theme-error-500: #ef4444;
   --theme-warning-50: #fffbeb;
   --theme-warning-500: #f59e0b;
-}
 
-/* Акцентный цвет — акцент BELTRIP */
-.payload-admin {
-  --theme-text: #0f172a;
+  /* Hints, dates and explanations; Payload has no such variable */
   --theme-text-dim: #64748b;
-  --theme-bg: #ffffff;
-  --theme-border-color: #e2e8f0;
 }
 
 /* Кнопки */
@@ -141,7 +136,9 @@
 .vandrouka-admin-logo-wrap span { padding-left: 9px; border-left: 1px solid var(--theme-elevation-200); color: var(--theme-text-dim); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .vandrouka-admin-icon { display: block; width: 28px; height: 28px; object-fit: contain; }
 
-.vandrouka-login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: linear-gradient(145deg, #eff6ff, #f8fafc 55%, #f5f3ff); }
+/* The sign-in page has a layout of its own, without the styles of Payload: it repeats their font. */
+.vandrouka-login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: linear-gradient(145deg, #eff6ff, #f8fafc 55%, #f5f3ff); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+.vandrouka-login :is(input, button) { font-family: inherit; }
 .vandrouka-login-card { width: min(100%, 410px); padding: 34px; border-radius: 20px; background: white; box-shadow: 0 24px 70px rgba(15, 23, 42, .14); color: #0f172a; }
 .vandrouka-login-logo { display: block; width: min(180px, 58%); height: auto; margin-bottom: 24px; object-fit: contain; }
 .vandrouka-login-card h1 { margin: 0 0 7px; font-size: 27px; }
@@ -305,7 +302,8 @@
   outline: 3px solid rgb(37 99 235 / 22%);
   outline-offset: 2px;
 }
-.vandrouka-button:disabled { opacity: .48; cursor: default; transform: none; }
+.vandrouka-button:disabled,
+.vandrouka-button[aria-disabled="true"] { opacity: .48; cursor: default; transform: none; }
 .vandrouka-button.is-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 .vandrouka-button.is-primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
 .vandrouka-button.is-secondary { background: var(--theme-elevation-0); border-color: var(--theme-elevation-200); color: var(--theme-text); }
@@ -700,8 +698,9 @@
   border: 1px solid var(--theme-elevation-150);
   border-radius: 12px;
   background: var(--theme-elevation-0);
-  overflow: auto;
 }
+/* Only the table scrolls: the menus of the filters open past the edge of a short list. */
+.collection-list .table-wrap { overflow: auto; }
 .collection-list table {
   border-collapse: separate;
   border-spacing: 0;
@@ -737,17 +736,13 @@
 .document-fields {
   background: var(--theme-bg);
 }
-.collection-edit .doc-header,
-.collection-edit .document-controls {
-  position: sticky;
-  top: 0;
-  z-index: 12;
-  backdrop-filter: blur(10px);
+/* The header stays on top of a scrolled page, so the save bar and the sidebar stop below it.
+ * A form in a drawer has no header above it and keeps the positions of Payload. */
+.template-default {
+  --sidebar-wrap-top: calc(var(--app-header-height) + var(--doc-controls-height));
+  --sidebar-wrap-height: calc(100vh - var(--app-header-height) - var(--doc-controls-height));
 }
-.collection-edit .doc-header {
-  background: color-mix(in srgb, var(--theme-bg) 94%, transparent);
-  border-bottom: 1px solid var(--theme-elevation-150);
-}
+.template-default .doc-controls { top: var(--app-header-height); }
 
 /* Main content width/readability roughly matches the custom drawer editor. */
 .collection-edit .document-fields__main,
@@ -1141,6 +1136,11 @@
   .vandrouka-catalog-photo-upload-preview img { height: 210px; }
   .vandrouka-catalog-photo-upload-preview > div { padding: 0 14px 14px; }
 }
+@media (min-width: 681px) {
+  /* A card beside the menu is narrow: the statuses move below a name that would get a few letters per line. */
+  .vandrouka-catalog-card-title-row { flex-wrap: wrap; }
+  .vandrouka-catalog-card-title-row h2 { flex: 1 1 110px; }
+}
 
 /* ── BELTRIP brand V7: readable logo contained inside Payload header ─────── */
 /* Keep the full wordmark visible without letting it spill below the app header. */
@@ -1431,6 +1431,11 @@ header *:has(> .vandrouka-admin-icon-wrap) {
 
 /* Wave 4 — administrative app shell and user profile */
 .app-header { position: sticky !important; top: 0; z-index: 90; background: var(--theme-bg) !important; overflow: visible !important; }
+/* On a phone the names in the path of a record give way, so that the account button stays on the screen. */
+.app-header .app-header__step-nav-wrapper,
+.app-header .step-nav,
+.app-header .step-nav > a { min-width: 0; }
+.app-header .step-nav > span:not(.step-nav__last) { flex-shrink: 0; }
 .vandrouka-admin-wordmark { display: inline-flex; align-items: center; min-height: 32px; color: var(--theme-text); font-size: 14px; font-weight: 750; letter-spacing: -0.02em; white-space: nowrap; }
 .app-header a[href*="/account"], .app-header a[href*="/admin/account"] { display: inline-flex !important; align-items: center; padding: 7px 12px !important; border: 1px solid var(--theme-elevation-200); border-radius: 999px; background: var(--theme-elevation-50); text-decoration: none !important; gap: 8px; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s; }
 .app-header a[href*="/account"]::after { content: "Мой аккаунт"; font-size: 12px; font-weight: 750; color: var(--theme-text); }
@@ -1759,6 +1764,10 @@ header *:has(> .vandrouka-admin-icon-wrap) {
   .collection-edit .doc-controls__controls-right { flex-wrap: wrap; min-width: 0; }
   .collection-list .table-wrap { overflow-x: auto; }
   .collection-list table { min-width: max-content; }
+}
+@media (max-width: 520px) {
+  /* The buttons stand in a column here, where a flex basis would be their height. */
+  .vandrouka-editor-actions .vandrouka-button { flex: 0 0 auto; }
 }
 @media (max-width: 700px) {
   .vandrouka-admin-page { padding: 16px 12px calc(20px + env(safe-area-inset-bottom, 0px)); }

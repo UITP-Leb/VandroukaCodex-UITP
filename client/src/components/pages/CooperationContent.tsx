@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { Building2, CalendarDays, CheckCircle2, Handshake, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { hasCmsBody, hasCmsBlocks, useCmsPage } from "@/lib/useCmsPage";
+import { authErrorMessage } from "@/lib/authErrorMessage";
+import { hasCmsBody, useCmsPage } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 
@@ -59,7 +60,7 @@ export function CooperationContent() {
         setEvent(emptyEvent);
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("cooperation.error"));
+      setError(authErrorMessage(caught, t, "cooperation.error"));
     } finally {
       setSubmitting(false);
     }
@@ -90,13 +91,12 @@ export function CooperationContent() {
         <p>{cmsPage?.subtitle || t("cooperation.subtitle")}</p>
       </header>
 
-      {hasCmsBlocks(cmsPage) ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : hasCmsBody(cmsPage) && (
+      {hasCmsBody(cmsPage) && (
         <div className={styles.cmsBody}>
           <CmsRichText value={cmsPage?.body} />
         </div>
       )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
 
       <div className={styles.tabs} role="tablist" aria-label={t("cooperation.title")}>
         <button type="button" className={tab === "catalog" ? styles.activeTab : ""} onClick={() => { setTab("catalog"); setSent(null); setError(""); }}>
@@ -117,18 +117,18 @@ export function CooperationContent() {
       ) : tab === "catalog" ? (
         <form className={styles.form} onSubmit={submitCatalog}>
           <div className={styles.formIntro}><h2>{t("cooperation.catalogTitle")}</h2><p>{t("cooperation.catalogHint")}</p></div>
-          <Field label={t("cooperation.objectName")}><input required value={catalog.objectName} onChange={(e) => setCatalog({ ...catalog, objectName: e.target.value })} /></Field>
+          <Field label={t("cooperation.objectName")}><input required minLength={2} maxLength={160} value={catalog.objectName} onChange={(e) => setCatalog({ ...catalog, objectName: e.target.value })} /></Field>
           <Field label={t("cooperation.objectCategory")}>
             <select required value={catalog.category} onChange={(e) => setCatalog({ ...catalog, category: e.target.value })}>
               <option value="lodging">{t("cooperation.categoryLodging")}</option>
               <option value="food">{t("cooperation.categoryFood")}</option>
             </select>
           </Field>
-          <Field label={t("cooperation.address")} wide><input required value={catalog.address} onChange={(e) => setCatalog({ ...catalog, address: e.target.value })} /></Field>
-          <Field label={t("cooperation.contactName")}><input required value={catalog.contactName} onChange={(e) => setCatalog({ ...catalog, contactName: e.target.value })} /></Field>
-          <Field label={t("cooperation.phone")}><input required type="tel" value={catalog.phone} onChange={(e) => setCatalog({ ...catalog, phone: e.target.value })} /></Field>
-          <Field label={t("cooperation.email")}><input required type="email" value={catalog.email} onChange={(e) => setCatalog({ ...catalog, email: e.target.value })} /></Field>
-          <Field label={t("cooperation.description")} wide><textarea required rows={5} value={catalog.description} onChange={(e) => setCatalog({ ...catalog, description: e.target.value })} /></Field>
+          <Field label={t("cooperation.address")} wide><input required minLength={3} maxLength={240} value={catalog.address} onChange={(e) => setCatalog({ ...catalog, address: e.target.value })} /></Field>
+          <Field label={t("cooperation.contactName")}><input required minLength={2} maxLength={120} value={catalog.contactName} onChange={(e) => setCatalog({ ...catalog, contactName: e.target.value })} /></Field>
+          <Field label={t("cooperation.phone")}><input required type="tel" minLength={5} maxLength={60} value={catalog.phone} onChange={(e) => setCatalog({ ...catalog, phone: e.target.value })} /></Field>
+          <Field label={t("cooperation.email")}><input required type="email" maxLength={254} value={catalog.email} onChange={(e) => setCatalog({ ...catalog, email: e.target.value })} /></Field>
+          <Field label={t("cooperation.description")} wide><textarea required minLength={10} maxLength={3000} rows={5} value={catalog.description} onChange={(e) => setCatalog({ ...catalog, description: e.target.value })} /></Field>
           <Field label={t("cooperation.photo")} wide>
             <label className={styles.fileInput}><Upload size={18} /><span>{photo?.name || t("cooperation.photoChoose")}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} /></label>
             <small>{t("cooperation.photoHint")}</small>
@@ -139,15 +139,15 @@ export function CooperationContent() {
       ) : (
         <form className={styles.form} onSubmit={submitEvent}>
           <div className={styles.formIntro}><h2>{t("cooperation.eventTitle")}</h2><p>{t("cooperation.eventHint")}</p></div>
-          <Field label={t("cooperation.eventName")}><input required value={event.eventName} onChange={(e) => setEvent({ ...event, eventName: e.target.value })} /></Field>
+          <Field label={t("cooperation.eventName")}><input required minLength={2} maxLength={180} value={event.eventName} onChange={(e) => setEvent({ ...event, eventName: e.target.value })} /></Field>
           <Field label={t("cooperation.eventDateTime")}><input required type="datetime-local" value={event.eventDateTime} onChange={(e) => setEvent({ ...event, eventDateTime: e.target.value })} /></Field>
-          <Field label={t("cooperation.venue")} wide><input required value={event.venue} onChange={(e) => setEvent({ ...event, venue: e.target.value })} /></Field>
-          <Field label={t("cooperation.eventCategory")}><input required value={event.category} onChange={(e) => setEvent({ ...event, category: e.target.value })} /></Field>
-          <Field label={t("cooperation.participationCost")}><input value={event.participationCost} onChange={(e) => setEvent({ ...event, participationCost: e.target.value })} placeholder={t("cooperation.costPlaceholder")} /></Field>
-          <Field label={t("cooperation.contactName")}><input required value={event.contactName} onChange={(e) => setEvent({ ...event, contactName: e.target.value })} /></Field>
-          <Field label={t("cooperation.email")}><input required type="email" value={event.email} onChange={(e) => setEvent({ ...event, email: e.target.value })} /></Field>
-          <Field label={t("cooperation.description")} wide><textarea required rows={5} value={event.description} onChange={(e) => setEvent({ ...event, description: e.target.value })} /></Field>
-          <Field label={t("cooperation.officialUrl")} wide><input type="url" value={event.officialUrl} onChange={(e) => setEvent({ ...event, officialUrl: e.target.value })} placeholder="https://" /></Field>
+          <Field label={t("cooperation.venue")} wide><input required minLength={2} maxLength={240} value={event.venue} onChange={(e) => setEvent({ ...event, venue: e.target.value })} /></Field>
+          <Field label={t("cooperation.eventCategory")}><input required minLength={2} maxLength={120} value={event.category} onChange={(e) => setEvent({ ...event, category: e.target.value })} /></Field>
+          <Field label={t("cooperation.participationCost")}><input maxLength={120} value={event.participationCost} onChange={(e) => setEvent({ ...event, participationCost: e.target.value })} placeholder={t("cooperation.costPlaceholder")} /></Field>
+          <Field label={t("cooperation.contactName")}><input required minLength={2} maxLength={120} value={event.contactName} onChange={(e) => setEvent({ ...event, contactName: e.target.value })} /></Field>
+          <Field label={t("cooperation.email")}><input required type="email" maxLength={254} value={event.email} onChange={(e) => setEvent({ ...event, email: e.target.value })} /></Field>
+          <Field label={t("cooperation.description")} wide><textarea required minLength={10} maxLength={3000} rows={5} value={event.description} onChange={(e) => setEvent({ ...event, description: e.target.value })} /></Field>
+          <Field label={t("cooperation.officialUrl")} wide><input type="url" maxLength={500} value={event.officialUrl} onChange={(e) => setEvent({ ...event, officialUrl: e.target.value })} placeholder="https://" /></Field>
           {error && <p className={styles.error}>{error}</p>}
           <button className={styles.submit} type="submit" disabled={submitting}>{submitting ? t("cooperation.sending") : t("cooperation.submit")}</button>
         </form>

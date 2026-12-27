@@ -8,8 +8,10 @@ import {
 } from "@/lib/alesyaCardAssets";
 import type { ApiRoutePlace } from "@/lib/catalogLocations";
 import { apiRoutePlaceToCatalog, catalogDisplayName } from "@/lib/catalogLocations";
+import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import i18n from "@/i18n/config";
+import { numberLocale } from "@/i18n/locales";
 import { estimateAlesyaTripBudget } from "@/lib/alesyaBudgetGuard";
 import { detectAlesyaLanguage, localizeAlesyaLabel } from "@/lib/alesyaLocalization";
 import { collectAlesyaRouteStops, fetchLiveServices, yandexServiceSearchUrl } from "@/lib/alesyaLiveServices";
@@ -190,7 +192,7 @@ export async function buildFoodAlongRoute(
       id: `${stop}-${pick.id}`,
       title: `${stop} → ${foodName}`,
       image: resolveCatalogImageSrc(cat),
-      duration: pick.duration || t("notSpecified"),
+      duration: catalogLocalizedMeta(cat, "duration", locale) || t("notSpecified"),
       price: catalogPriceLabel(pick),
       tag: t("tripWorkspace.budget.categories.food"),
     });
@@ -383,7 +385,7 @@ export async function buildDynamicWidgetAttachment(
               id: p.id,
               title: catalogDisplayName(cat, locale),
               image: resolveCatalogImageSrc(cat),
-              duration: p.duration || t("notSpecified"),
+              duration: catalogLocalizedMeta(cat, "duration", locale) || t("notSpecified"),
               price: catalogPriceLabel(p),
               tag: p.category,
             };
@@ -394,7 +396,7 @@ export async function buildDynamicWidgetAttachment(
     }
 
     case "budget-split": {
-      const total = budget.totalBudgetByn;
+      const total = budget.totalBudgetByn ?? budget.totalEstimateByn;
       const currency = "BYN";
       const alloc = trip.creationState?.budgetAllocation;
       const effectiveTotal = total;
@@ -416,17 +418,17 @@ export async function buildDynamicWidgetAttachment(
       return {
         type: "budget-split",
         currency,
-        total: `${effectiveTotal.toLocaleString(locale)} ${currency}`,
+        total: `${effectiveTotal.toLocaleString(numberLocale(locale))} ${currency}`,
         lines: shares.map((s) => {
           const amount = Math.round((effectiveTotal * s.share) / 100);
           return {
             id: s.id,
             label: s.label,
-            amount: `${amount.toLocaleString(locale)} ${currency}`,
+            amount: `${amount.toLocaleString(numberLocale(locale))} ${currency}`,
             share: `${s.share}%`,
           };
         }),
-        perPerson: t("aiCards.perPerson", { amount: `${Math.round(effectiveTotal / people).toLocaleString(locale)} ${currency}` }),
+        perPerson: t("aiCards.perPerson", { amount: `${Math.round(effectiveTotal / people).toLocaleString(numberLocale(locale))} ${currency}` }),
       };
     }
 

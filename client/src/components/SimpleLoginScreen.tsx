@@ -3,16 +3,18 @@
 import { ArrowRight, Lock, Mail, RotateCcw, ShieldCheck, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { signIn } from "next-auth/react";
 import { AuthExperienceShell } from "@/components/auth/AuthPageShell";
 import formStyles from "@/components/auth/AuthFormShared.module.scss";
 import { authPageStyles } from "@/components/auth/AuthPageShell";
 import { Button, Input, SegmentedControl } from "@/components/ui";
-import { ApiError } from "@/lib/apiClient";
+import { ApiError, getAccessToken } from "@/lib/apiClient";
 import { authErrorMessage } from "@/lib/authErrorMessage";
 import { postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
+import { finishRegistration, registrationIdFor, rememberRegistration } from "@/lib/registrationRef";
+import { stripLocaleFromPath } from "@/i18n/locales";
 import { forgetRecentAccount, readRecentAccounts, useAuthStore, type RecentAccount } from "@/store/authStore";
 
 type LoginMode = "password" | "magic";
@@ -50,6 +52,7 @@ export function SimpleLoginScreen() {
   const loginWithOAuth = useAuthStore((s) => s.loginWithOAuth);
   const sendPasswordReset = useAuthStore((s) => s.sendPasswordReset);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const user = useAuthStore((s) => s.user);
 
   const [view, setView] = useState<View>("login");
   const [loginMode, setLoginMode] = useState<LoginMode>("password");
@@ -57,7 +60,6 @@ export function SimpleLoginScreen() {
   const [password, setPassword] = useState("");
   const [emailCode, setEmailCode] = useState("");
   const [pendingEmail, setPendingEmail] = useState("");
-  const [registrationId, setRegistrationId] = useState<string>();
   const [codeSent, setCodeSent] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
@@ -67,6 +69,14 @@ export function SimpleLoginScreen() {
   const oauthError = searchParams.get("error") === "oauth";
   const redirect = safePostAuthRedirect(searchParams.get("redirect"));
   const registerHref = redirect ? `/register?redirect=${encodeURIComponent(redirect)}` : "/register";
+
+  // Whoever still has a session goes on to the page that asked for the sign-in. The letter
+  // about a new address asks for its own account, so there the form stays for another person.
+  useEffect(() => {
+    if (!redirect || stripLocaleFromPath(redirect).startsWith("/verify-email")) return;
+    if (status === "sending" || !user || user.isGuest || !getAccessToken()) return;
+    router.replace(postAuthPath(user, redirect));
+  }, [redirect, router, status, user]);
 
   function isValidEmail(value: string) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -127,12 +137,14 @@ export function SimpleLoginScreen() {
       afterAuth();
     } catch (err) {
       if (err instanceof ApiError && err.body?.verificationRequired) {
+        const nextEmail = String(err.body.email ?? email.trim()).trim().toLowerCase();
         // Пользователь уже входил ранее — в браузере сохранён refresh-токен (httpOnly cookie).
         // Вместо ручного ввода кода пробуем восстановить сессию через серверный refresh.
+        // Сессия другого человека в этом браузере не подходит.
         try {
           const res = await fetch("/api/auth/session", { credentials: "include" });
           const data = await res.json().catch(() => ({}));
-          if (data.accessToken && data.user) {
+          if (data.accessToken && String(data.user?.email ?? "").toLowerCase() === nextEmail) {
             loginWithOAuth({
               accessToken: data.accessToken,
               user: data.user,
@@ -143,15 +155,14 @@ export function SimpleLoginScreen() {
         } catch {
           // refresh failed — fall through to code entry below
         }
-        const nextEmail = String(err.body.email ?? email.trim()).trim().toLowerCase();
         setPendingEmail(nextEmail);
-        setRegistrationId(typeof err.body.registrationId === "string" ? err.body.registrationId : undefined);
+        rememberRegistration(nextEmail, err.body.registrationId);
         setEmail(nextEmail);
         setEmailCode("");
         setCodeSent(true);
         setLoginMode("magic");
         setStatus("sent");
-        setMessage(err.message || t("auth.verifyCodeSent"));
+        setMessage(err.body.temporaryVerification ? err.message : t("auth.verifyCodeSent"));
         return;
       }
       setStatus("error");
@@ -175,10 +186,10 @@ export function SimpleLoginScreen() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ email: normalizedEmail }),
+        body: JSON.stringify({ email: normalizedEmail, registrationId: registrationIdFor(normalizedEmail) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? t("auth.errorSending"));
+      if (!res.ok) throw new ApiError(res.status, data.error ?? "", data);
 
       if (data.accessToken && data.user) {
         loginWithOAuth({
@@ -194,10 +205,10 @@ export function SimpleLoginScreen() {
       setEmailCode("");
       setCodeSent(true);
       setStatus("sent");
-      setMessage(data.message ?? t("auth.emailLinkSent"));
+      setMessage(t("auth.emailLinkSent"));
     } catch (err) {
       setStatus("error");
-      setMessage(err instanceof Error ? err.message : t("auth.errorSending"));
+      setMessage(authErrorMessage(err, t, "auth.errorSending"));
     }
   }
 
@@ -227,15 +238,16 @@ export function SimpleLoginScreen() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ email: targetEmail, code: emailCode, registrationId }),
+        body: JSON.stringify({ email: targetEmail, code: emailCode, registrationId: registrationIdFor(targetEmail) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? t("auth.verifyError"));
       loginWithOAuth(data);
+      finishRegistration(data, t);
       afterAuth();
     } catch (err) {
       setStatus("error");
-      setMessage(err instanceof Error ? err.message : t("auth.verifyError"));
+      setMessage(authErrorMessage(err, t, "auth.verifyError"));
     }
   }
 
@@ -259,7 +271,7 @@ export function SimpleLoginScreen() {
       setStatus("idle");
     } catch (err) {
       setStatus("error");
-      setMessage(err instanceof Error ? err.message : t("auth.errorSending"));
+      setMessage(authErrorMessage(err, t, "auth.errorSending"));
     }
   }
 

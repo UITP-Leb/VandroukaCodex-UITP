@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent } from "./contentAccess";
 import { validateCmsActionHref, validateCmsRichTextLinks } from "@/lib/cmsUrl";
@@ -203,7 +204,7 @@ export const PageBlocks: CollectionConfig = {
           pagination: false,
         });
         if (pageResult.docs.length === 0) {
-          throw new Error(`Страница «${pageSlug}» для языка ${locale.toUpperCase()} не существует. Сначала создайте страницу.`);
+          throw editorError(`Страница «${pageSlug}» для языка ${locale.toUpperCase()} не существует. Сначала создайте страницу.`);
         }
 
         const kind = String(merged.kind ?? "section");
@@ -214,21 +215,21 @@ export const PageBlocks: CollectionConfig = {
         const bodyHasContent = richTextHasContent(merged.body);
 
         if (status === "published" && String((pageResult.docs[0] as { status?: unknown }).status ?? "draft") !== "published") {
-          throw new Error("Нельзя публиковать блок, пока сама страница остаётся черновиком");
+          throw editorError("Нельзя публиковать блок, пока сама страница остаётся черновиком");
         }
         if (status === "published" && (kind === "section" || kind === "callout") && !title && !bodyHasContent) {
-          throw new Error("Перед публикацией текстового блока добавьте заголовок или текст");
+          throw editorError("Перед публикацией текстового блока добавьте заголовок или текст");
         }
         if (status === "published" && kind === "faq" && (!title || !bodyHasContent)) {
-          throw new Error("Перед публикацией FAQ заполните вопрос и ответ");
+          throw editorError("Перед публикацией FAQ заполните вопрос и ответ");
         }
         if (status === "published" && kind === "cta" && (!ctaLabel || !ctaHref)) {
-          throw new Error("Перед публикацией CTA заполните текст и ссылку кнопки");
+          throw editorError("Перед публикацией CTA заполните текст и ссылку кнопки");
         }
 
         if (kind === "image") {
           const slot = String(merged.media_slot ?? "").trim();
-          if (!slot) throw new Error("Для блока с изображением выберите медиа-слот");
+          if (!slot) throw editorError("Для блока с изображением выберите медиа-слот");
           const mediaResult = await req.payload.find({
             collection: "site-media",
             overrideAccess: true,
@@ -237,12 +238,12 @@ export const PageBlocks: CollectionConfig = {
             pagination: false,
           });
           if (mediaResult.docs.length === 0) {
-            throw new Error(`Медиа-слот «${slot}» не найден. Сначала создайте запись в «Медиатеке».`);
+            throw editorError(`Медиа-слот «${slot}» не найден. Сначала создайте запись в «Медиатеке».`);
           }
           if (status === "published") {
             const media = mediaResult.docs[0] as { status?: unknown; rights_status?: unknown; url?: unknown };
             if (String(media.status ?? "draft") !== "published" || String(media.rights_status ?? "review") === "review" || !String(media.url ?? "").trim()) {
-              throw new Error("Для опубликованного блока выберите опубликованное медиа с проверенными правами");
+              throw editorError("Для опубликованного блока выберите опубликованное медиа с проверенными правами");
             }
           }
         }

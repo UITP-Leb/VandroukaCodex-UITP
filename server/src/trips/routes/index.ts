@@ -1,8 +1,9 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { query, queryOne, withTransaction } from "../../db.js";
+import { query, queryOne, withTransaction, type DbClient } from "../../db.js";
 import type { TripRow } from "../../db/types.js";
 import { uuid } from "../../lib/ids.js";
+import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
 import { requireAuth, type AuthedRequest } from "../../auth/middleware.js";
 import { assertTripMember, authorizeTrip, tripPermissions, type TripCapability } from "../access.js";
 import { ensureMember, seedTripWorkspace, touchTrip } from "../onboarding.js";
@@ -30,10 +31,12 @@ import { creationRouter } from "./creation.js";
 import { workspaceRouter } from "./workspace.js";
 import { participantTransportRouter } from "./participantTransport.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
-import { strictIsoDate, inclusiveTripDays } from "../../lib/strictTripDates.js";
+import { MAX_TRIP_DAYS, strictIsoDate, inclusiveTripDays } from "../../lib/strictTripDates.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
+import { budgetCurrencySchema, changeBudgetCurrencyInTx, exceedsBudgetCap } from "../budgetCurrency.js";
 import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
 import {
+  creationStateForRole,
   defaultTripCreationState,
   ensureTripCreationState,
 } from "../creationState.js";
@@ -65,8 +68,7 @@ function inviteError(res: Response, error: unknown) {
   if (error instanceof GroupServiceError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
-  console.error("[invite] lifecycle failed", error);
-  return res.status(500).json({ error: "Invite operation failed", code: "INVITE_OPERATION_FAILED" });
+  throw error;
 }
 
 // Public, deliberately minimal invite preview. No member emails, notes, route,
@@ -216,69 +218,55 @@ tripsRouter.get("/", async (req: AuthedRequest, res) => {
 
 const createSchema = z.object({
   id: z.string().min(1).optional(),
-  name: z.string().min(1),
-  description: z.string().optional(),
+  name: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
 });
 
 // ── POST /trips ────────────────────────────────────────────────────────────────
 tripsRouter.post("/", async (req: AuthedRequest, res) => {
-  try {
-    const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
-    const { name, description = "" } = parsed.data;
-    const userId = req.user!.sub;
+  const parsed = createSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+  const { name, description = "" } = parsed.data;
+  const userId = req.user!.sub;
 
-    let id = parsed.data.id?.trim() || uuid();
-    const taken = await queryOne<{ owner_id: string }>(
-      "SELECT owner_id FROM trips WHERE id = $1",
-      [id]
+  const id = parsed.data.id?.trim() || uuid();
+  const taken = await queryOne<{ id: string }>("SELECT id FROM trips WHERE id = $1", [id]);
+  const created = !taken && await withTransaction(async (client) => {
+    const creationState = defaultTripCreationState();
+    // The same request may be on its way twice: the second one finds the trip of the first.
+    const inserted = await client.query(
+      `INSERT INTO trips (id, owner_id, name, description, note, total_budget, currency, created_at, updated_at, creation_state_json)
+       VALUES ($1, $2, $3, $4, '', 0, $6, now(), now(), $5::jsonb)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, userId, name, description, JSON.stringify(creationState), creationState.budgetCurrency]
     );
-    if (taken && taken.owner_id !== userId) id = uuid();
-
-    if (taken && taken.owner_id === userId) {
-      const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
-      if (!trip) return res.status(404).json({ error: "Trip not found" });
-      const access = await assertTripMember(trip.id, userId);
-      return res.json({
-        ...tripToApi(trip, access ? tripPermissions(trip, userId, access.role) : undefined),
-        members: await tripMembers(trip.id),
-        pending_invites: await tripInvites(trip.id),
-      });
+    if (inserted.rowCount === 0) return false;
+    await client.query(
+      `INSERT INTO trip_members (trip_id, user_id, role, joined_at, status)
+       VALUES ($1, $2, 'organizer', now(), 'ready')
+       ON CONFLICT (trip_id, user_id) DO NOTHING`,
+      [id, userId]
+    );
+    try {
+      await seedTripWorkspace(client, id, userId, name);
+    } catch (seedErr) {
+      console.warn("[trips] workspace seed failed for", id, seedErr);
     }
+    return true;
+  });
 
-    await withTransaction(async (client) => {
-      const creationState = defaultTripCreationState();
-      await client.query(
-        `INSERT INTO trips (id, owner_id, name, description, note, total_budget, created_at, updated_at, creation_state_json)
-         VALUES ($1, $2, $3, $4, '', 0, now(), now(), $5::jsonb)`,
-        [id, userId, name, description, JSON.stringify(creationState)]
-      );
-      await client.query(
-        `INSERT INTO trip_members (trip_id, user_id, role, joined_at, status)
-         VALUES ($1, $2, 'organizer', now(), 'ready')
-         ON CONFLICT (trip_id, user_id) DO NOTHING`,
-        [id, userId]
-      );
-      try {
-        await seedTripWorkspace(client, id, userId, name);
-      } catch (seedErr) {
-        console.warn("[trips] workspace seed failed for", id, seedErr);
-      }
-    });
-
-    const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
-    if (!trip) return res.status(500).json({ error: "Failed to create trip" });
-    const access = await assertTripMember(trip.id, userId);
-    res.json({
-      ...tripToApi(trip, access ? tripPermissions(trip, userId, access.role) : undefined),
-      members: await tripMembers(trip.id),
-      pending_invites: [],
-    });
-  } catch (err) {
-    console.error("[trips] POST / failed", err);
-    const message = err instanceof Error ? err.message : "Failed to create trip";
-    res.status(500).json({ error: message });
+  const trip = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [id]);
+  if (!trip) return res.status(created ? 500 : 404).json({ error: created ? "Failed to create trip" : "Trip not found" });
+  // Saving under another id would leave the caller with an empty trip nobody asked for.
+  if (trip.owner_id !== userId) {
+    return res.status(409).json({ error: "This trip id is already in use", code: "TRIP_ID_TAKEN" });
   }
+  const access = await assertTripMember(trip.id, userId);
+  res.json({
+    ...tripToApi(trip, access ? tripPermissions(trip, userId, access.role) : undefined),
+    members: await tripMembers(trip.id),
+    pending_invites: created ? [] : await tripInvites(trip.id),
+  });
 });
 
 // ── GET /trips/:id ─────────────────────────────────────────────────────────────
@@ -290,40 +278,55 @@ tripsRouter.get("/:tripId", async (req: AuthedRequest, res) => {
   const creationState = await ensureTripCreationState(trip.id);
   res.json({
     ...tripToApi(trip, tripPermissions(trip, req.user!.sub, role)),
-    creationState,
+    creationState: creationStateForRole(creationState, role),
     members: membersForRole(await tripMembers(trip.id), role),
     pending_invites: role === "organizer" ? await tripInvites(trip.id) : [],
   });
 });
 
-const patchSchema = z.object({
-  name: z.string().optional(),
-  description: z.string().optional(),
-  note: z.string().optional(),
+export const patchSchema = z.object({
+  name: z.string().trim().min(1).max(MAX_TITLE_LENGTH).optional(),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
+  note: z.string().max(MAX_TEXT_LENGTH).optional(),
   startDate: z.string().refine(strictIsoDate).optional().nullable(),
   endDate: z.string().refine(strictIsoDate).optional().nullable(),
-  totalBudget: z.number().optional(),
-  currency: z.string().optional(),
+  totalBudget: z.number().min(0).optional(),
+  currency: budgetCurrencySchema.optional(),
   workspaceMode: z.enum(["solo", "group"]).optional(),
   route: z.any().optional(),
 });
 
-// ── PATCH /trips/:id ───────────────────────────────────────────────────────────
-tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
-  const access = await assertTripMember(req.params.tripId!, req.user!.sub);
-  if (!access) return res.status(404).json({ error: "Trip not found" });
-  const parsed = patchSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+export type TripSettingsRow = {
+  id: string;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+  total_budget: string;
+  currency: string;
+  workspace_mode: string;
+};
+
+export const TRIP_SETTINGS_SQL = `SELECT id, name, start_date::text AS start_date, end_date::text AS end_date,
+  total_budget, currency, workspace_mode FROM trips WHERE id = $1`;
+
+/**
+ * The one way to change trip settings, for a member and for the admin panel:
+ * the same refusals, the same calendar and budget recalculation, the same
+ * messages to open tabs. `alsoInTx` runs before the commit and may still refuse
+ * the change by throwing.
+ */
+export async function changeTripSettings(
+  trip: { id: string },
+  actorUserId: string | null,
+  changes: z.infer<typeof patchSchema>,
+  alsoInTx?: (client: DbClient, before: TripSettingsRow) => Promise<void>,
+) {
   const { name, description, note, startDate, endDate, totalBudget, currency, workspaceMode, route } =
-    parsed.data;
-  const trip = access.trip;
+    changes;
   const dateFieldsProvided = startDate !== undefined || endDate !== undefined;
   // Keep settings, creation-state dates and regenerated route calendar atomic.
   const result = await withTransaction(async (client) => {
-    const current = await client.query<{ start_date: string | null; end_date: string | null }>(
-      "SELECT start_date::text AS start_date, end_date::text AS end_date FROM trips WHERE id = $1 FOR UPDATE",
-      [trip.id]
-    );
+    const current = await client.query<TripSettingsRow>(`${TRIP_SETTINGS_SQL} FOR UPDATE`, [trip.id]);
     if (!current.rows[0]) return { code: "TRIP_NOT_FOUND", status: 404 };
     const existingDates = dateFieldsProvided ? await loadTripTravelDates(client, trip.id) : null;
     const nextStart = startDate !== undefined ? startDate : (existingDates?.startDate ?? current.rows[0].start_date);
@@ -332,10 +335,22 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
     if (dateFieldsProvided && (!nextStart || !nextEnd || !strictIsoDate(nextStart) || !strictIsoDate(nextEnd) || nextStart > nextEnd)) {
       return { code: "TRIP_DATE_INVALID", status: 400 };
     }
+    // Compared with the saved columns: the dates of a new trip may be known from the wizard answers only.
+    const datesSaved = nextStart === current.rows[0].start_date && nextEnd === current.rows[0].end_date;
+    if (dateFieldsProvided && !datesSaved && inclusiveTripDays(nextStart!, nextEnd!) > MAX_TRIP_DAYS) {
+      return { code: "TRIP_TOO_LONG", status: 400 };
+    }
+    if (totalBudget !== undefined && exceedsBudgetCap(totalBudget, currency ?? current.rows[0].currency)) {
+      return { code: "BUDGET_CAP_EXCEEDED", status: 400 };
+    }
     if (datesChanged && nextStart && nextEnd) {
       const maxDay = inclusiveTripDays(nextStart, nextEnd);
       const outsideStops = await client.query<{ id: string }>(
-        "SELECT id FROM route_stops WHERE trip_id = $1 AND (day > $2 OR day < 1) LIMIT 1",
+        // Old placeholders ("choose a hotel", "free day") are shown nowhere, so nobody could move them.
+        `SELECT id FROM route_stops
+         WHERE trip_id = $1 AND (day > $2 OR day < 1)
+           AND stop_type <> 'free-day' AND requires_user_choice = false
+         LIMIT 1`,
         [trip.id, maxDay]
       );
       if (outsideStops.rows.length) return { code: "TRIP_DATES_ROUTE_CONFLICT", status: 409 };
@@ -360,6 +375,15 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
          WHERE trip_id = $1 AND status = 'pending'`,
         [trip.id]
       );
+    }
+    const currencyChanged = currency !== undefined && currency !== current.rows[0].currency;
+    if (currencyChanged) {
+      await changeBudgetCurrencyInTx(client, {
+        tripId: trip.id,
+        from: current.rows[0].currency,
+        to: currency,
+        actorUserId,
+      });
     }
     await client.query(
       `UPDATE trips SET
@@ -389,8 +413,25 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
       );
       await rebuildCalendarFromRouteInTx(client, trip.id);
     }
-    return { code: "OK", status: 200, datesChanged };
+    await alsoInTx?.(client, current.rows[0]);
+    return { code: "OK", status: 200, datesChanged, currencyChanged };
   });
+  if (result.code !== "OK") return result;
+  if (result.datesChanged) hub.broadcast(trip.id, { type: "calendar_updated" });
+  if (result.currencyChanged) hub.broadcast(trip.id, { type: "budget_updated" });
+  if (route !== undefined) hub.broadcast(trip.id, { type: "route_updated" });
+  hub.broadcast(trip.id, { type: "trip_updated" });
+  return result;
+}
+
+// ── PATCH /trips/:id ───────────────────────────────────────────────────────────
+tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
+  const access = await assertTripMember(req.params.tripId!, req.user!.sub);
+  if (!access) return res.status(404).json({ error: "Trip not found" });
+  const parsed = patchSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+  const trip = access.trip;
+  const result = await changeTripSettings(trip, req.user!.sub, parsed.data);
   if (result.code !== "OK") {
     return res.status(result.status).json({
       code: result.code,
@@ -400,13 +441,15 @@ tripsRouter.patch("/:tripId", async (req: AuthedRequest, res) => {
         ? "Calendar contains scheduled events outside the new dates. Move them first."
         : result.code === "WORKSPACE_MODE_GROUP_REQUIRED"
         ? "Remove other group members before switching to a solo trip."
+        : result.code === "BUDGET_CAP_EXCEEDED"
+        ? "The budget is above the allowed limit."
+        : result.code === "TRIP_TOO_LONG"
+        ? `A trip may last up to ${MAX_TRIP_DAYS} days.`
         : "Invalid trip date range",
     });
   }
-  if (result.datesChanged) hub.broadcast(trip.id, { type: "calendar_updated" });
   const updated = await queryOne<TripRow>("SELECT * FROM trips WHERE id = $1", [trip.id]);
   if (!updated) return res.status(404).json({ error: "Trip not found" });
-  if (route !== undefined) hub.broadcast(trip.id, { type: "route_updated" });
   res.json({
     ...tripToApi(updated, tripPermissions(updated, req.user!.sub, access.role)),
     members: await tripMembers(trip.id),
@@ -422,6 +465,7 @@ tripsRouter.delete("/:tripId", async (req: AuthedRequest, res: Response) => {
     return res.status(403).json({ error: "Only owner can delete" });
   }
   await query("DELETE FROM trips WHERE id = $1", [access.trip.id]);
+  hub.closeTrip(access.trip.id, req.user!.sub);
   res.status(204).end();
 });
 
@@ -494,7 +538,7 @@ tripsRouter.patch("/:tripId/route/selections", async (req: AuthedRequest, res) =
       maxRoutePoints: 5,
     });
   }
-  hub.broadcast(tripId, { type: "route_updated" }, { exceptUser: userId });
+  hub.broadcast(tripId, { type: "route_updated" });
   res.json({ route });
 });
 

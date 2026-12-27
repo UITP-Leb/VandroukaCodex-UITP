@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useCmsSiteContent } from "@/contexts/CmsSiteContentContext";
 import { BadgeInfo, Building2, Clock, Mail, MapPin, MessageSquare, Phone } from "lucide-react";
-import { useCmsPage, hasCmsBody, hasCmsBlocks } from "@/lib/useCmsPage";
+import { useCmsPage, hasCmsBody } from "@/lib/useCmsPage";
 import { CmsRichText } from "./CmsRichText";
 import { CmsPageBlocks } from "./CmsPageBlocks";
 import styles from "./PublicPage.module.scss";
@@ -28,7 +28,11 @@ export function ContactsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
-      if (!res.ok) throw new Error(t("contacts.error"));
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(payload.error || t("contacts.error"));
+        return;
+      }
       setSent(true);
     } catch {
       setError(t("contacts.error"));
@@ -85,13 +89,12 @@ export function ContactsContent() {
         <p className={styles.heroSubtitle}>{cmsPage?.subtitle || t("contacts.subtitle")}</p>
       </div>
 
-      {hasCmsBlocks(cmsPage) ? (
-        <CmsPageBlocks blocks={cmsPage?.blocks} />
-      ) : hasCmsBody(cmsPage) && (
+      {hasCmsBody(cmsPage) && (
         <div className={styles.prose}>
           <CmsRichText value={cmsPage?.body} />
         </div>
       )}
+      <CmsPageBlocks blocks={cmsPage?.blocks} />
 
       <div className={styles.contactGrid}>
         <div className={styles.contactInfo}>
@@ -130,6 +133,8 @@ export function ContactsContent() {
                 value={form.name}
                 onChange={(e) => setForm((current) => ({ ...current, name: e.target.value }))}
                 required
+                minLength={2}
+                maxLength={80}
               />
             </div>
             <div className={styles.formGroup}>
@@ -154,6 +159,8 @@ export function ContactsContent() {
                 value={form.subject}
                 onChange={(e) => setForm((current) => ({ ...current, subject: e.target.value }))}
                 required
+                minLength={2}
+                maxLength={120}
               />
             </div>
             <div className={styles.formGroup}>
@@ -165,6 +172,8 @@ export function ContactsContent() {
                 value={form.message}
                 onChange={(e) => setForm((current) => ({ ...current, message: e.target.value }))}
                 required
+                minLength={10}
+                maxLength={4000}
               />
             </div>
             {error && <p className={styles.formError}>{error}</p>}

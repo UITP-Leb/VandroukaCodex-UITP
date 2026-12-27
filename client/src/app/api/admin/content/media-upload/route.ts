@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
 import sharp from "sharp";
 
 import { ROLE_SETS } from "@/admin/rolePolicy";
-import { AdminHttpError, adminErrorResponse, requireAdmin, writeAdminAuditEvent } from "@/admin/server";
+import { AdminHttpError, adminErrorResponse, readUploadForm, requireAdmin, writeAdminAuditEvent } from "@/admin/server";
 
 export const runtime = "nodejs";
 
@@ -15,16 +15,16 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 
 function mediaRoot() {
+  // Express serves /uploads from its own folder next to the client.
   const configured = process.env.CMS_MEDIA_UPLOAD_DIR?.trim();
-  if (configured) return path.resolve(configured);
-  if (process.env.NODE_ENV === "production") return "/var/www/vandrouka/server/uploads/cms";
-  return path.resolve(process.cwd(), "../server/uploads/cms");
+  return path.resolve(configured || path.join(process.cwd(), "../server/uploads/cms"));
 }
 
 function safeBaseName(value: string) {
   const raw = value
     .normalize("NFKD")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    // No dots: Express does not serve files whose name starts with one.
+    .replace(/[^a-zA-Z0-9_-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
@@ -34,7 +34,7 @@ function safeBaseName(value: string) {
 export async function POST(req: NextRequest) {
   try {
     const admin = await requireAdmin(req.headers, ROLE_SETS.content);
-    const form = await req.formData();
+    const form = await readUploadForm(req, MAX_VIDEO_BYTES);
     const candidate = form.get("file");
     if (!(candidate instanceof File)) throw new AdminHttpError(400, "Выберите файл");
 
@@ -45,8 +45,9 @@ export async function POST(req: NextRequest) {
       throw new AdminHttpError(400, "Разрешены JPG, PNG, WebP, MP4 и WebM");
     }
     const maxBytes = isImage ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
-    if (candidate.size <= 0 || candidate.size > maxBytes) {
-      throw new AdminHttpError(400, `Файл слишком большой. Максимум ${Math.round(maxBytes / 1024 / 1024)} МБ.`);
+    if (candidate.size <= 0) throw new AdminHttpError(400, "Файл пустой");
+    if (candidate.size > maxBytes) {
+      throw new AdminHttpError(413, `Файл слишком большой. Максимум ${Math.round(maxBytes / 1024 / 1024)} МБ.`);
     }
 
     const root = mediaRoot();

@@ -34,5 +34,10 @@ export function validateServerEnv(): void {
     if (process.env.ENABLE_DEV_USER_SEED === "true") {
       throw new Error("[env] ENABLE_DEV_USER_SEED must be false in production");
     }
+    for (const name of ["FRONTEND_URL", "CORS_ORIGIN", "PUBLIC_APP_URL"]) {
+      if (/\/\/(?:localhost|127\.0\.0\.1)(?::|\/|,|\s|$)/i.test(process.env[name] ?? "")) {
+        console.warn(`[env] ${name} still holds a local address in production; leave only the public ones`);
+      }
+    }
   }
 }

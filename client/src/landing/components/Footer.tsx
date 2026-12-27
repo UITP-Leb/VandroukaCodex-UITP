@@ -15,11 +15,6 @@ function webpayLogoProfile(): "other" | keyof typeof WEBPAY_BANK_LOGOS {
   return raw === "mtbank" || raw === "sber" ? raw : "other";
 }
 
-function legalNameAsIp(value?: string | null) {
-  if (!value) return "";
-  return value.replace(/^\s*самозанятый\s+/iu, "ИП ");
-}
-
 export default function Footer() {
   const { t, i18n } = useTranslation();
   const { settings, links, media } = useCmsSiteContent();
@@ -28,8 +23,9 @@ export default function Footer() {
     { id: "privacy", label: t("footer.privacy"), href: "/privacy", external: false, position: 0, zone: "landing-legal" as const },
     { id: "terms", label: t("footer.terms"), href: "/terms", external: false, position: 1, zone: "landing-legal" as const },
     { id: "cooperation", label: t("footer.cooperation"), href: "/cooperation", external: false, position: 2, zone: "landing-legal" as const },
+    { id: "faq", label: t("publicLayout.faq"), href: "/faq", external: false, position: 3, zone: "landing-legal" as const },
+    { id: "contacts", label: t("appShell.footerContacts"), href: "/contacts", external: false, position: 4, zone: "landing-legal" as const },
   ];
-  const companyName = legalNameAsIp(settings.companyLegalName);
   const profile = webpayLogoProfile();
   const webpayLogoUrl = cmsMediaForSlot(media, "payment.webpay-logo", "/payments/webpay.webp");
   const paymentSchemesUrl = "/payments/payment-schemes-approved.webp";
@@ -46,7 +42,7 @@ export default function Footer() {
         </div>
 
         <div className="beltrip-footer-requisites mx-auto mt-12 flex w-fit max-w-full flex-wrap items-center justify-center gap-x-5 gap-y-2 px-2 pb-1 text-center text-xs text-gray-600 sm:text-sm">
-          {companyName && <strong className="font-semibold text-black">{companyName}</strong>}
+          {settings.companyLegalName && <strong className="font-semibold text-black">{settings.companyLegalName}</strong>}
           {settings.unp && <span>{t("contacts.unp")} {settings.unp}</span>}
           {settings.phone && <a className="transition-colors hover:text-black" href={`tel:${settings.phone.replace(/\s+/g, "")}`}>{settings.phone}</a>}
           {(settings.legalAddress || settings.address) && <span>{settings.legalAddress || settings.address}</span>}

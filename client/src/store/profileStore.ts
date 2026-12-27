@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { api } from "@/lib/apiClient";
 import { SubscriptionTier } from "@/types/subscription";
 import { isSupportedLocale, type AppLocale } from "@/i18n/locales";
+import { accountEpoch, onAccountChange } from "./accountState";
 
 export type ProfileSection =
   | "overview"
@@ -27,6 +28,8 @@ export interface ProfileData {
 
 export interface SecuritySettings {
   emailVerified: boolean;
+  /** false: the account was created through an outside service and has no password yet. */
+  hasPassword?: boolean;
   googleConnected: boolean;
   sessions: Array<{ id: string; device: string; location: string; lastSeen: string; current?: boolean }>;
 }
@@ -69,7 +72,7 @@ interface ProfileStoreState {
   updateNotifications: (notifications: Partial<NotificationSettings>) => void;
   updatePrivacy: (privacy: Partial<PrivacySettings>) => void;
   revokeSession: (sessionId: string) => void;
-  submitSupportTicket: (type: string, message: string) => void;
+  submitSupportTicket: (type: string, message: string) => Promise<void>;
   exportData: () => string;
   exportRemoteProfile: () => Promise<string>;
   resetLocalProfile: () => void;
@@ -116,11 +119,6 @@ const DEFAULT_PRIVACY: PrivacySettings = {
   friendDiscovery: true,
   analytics: true,
 };
-
-function makeId(prefix: string) {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return `${prefix}-${crypto.randomUUID()}`;
-  return `${prefix}-${Date.now()}`;
-}
 
 function normalizeSubscriptionTier(tier: unknown): SubscriptionTier {
   if (typeof tier === "string") {
@@ -190,8 +188,10 @@ export const useProfileStore = create<ProfileStoreState>()(
     (set, get) => ({
       ...defaults,
       loadRemoteProfile: async () => {
+        const account = accountEpoch();
         try {
           const remote = normalizeRemotePayload(await api.get<RemoteProfilePayload>("/profile"));
+          if (account !== accountEpoch()) return;
           set((state) => ({
             profile: { ...state.profile, ...(remote.profile ?? {}) },
             security: { ...state.security, ...(remote.security ?? {}) },
@@ -259,23 +259,10 @@ export const useProfileStore = create<ProfileStoreState>()(
           syncRemote({ security });
           return { security };
         }),
-      submitSupportTicket: (type, message) =>
-        set((state) => ({
-          supportTickets: (() => {
-            const tickets: ProfileStoreState["supportTickets"] = [
-              {
-                id: makeId("ticket"),
-                type,
-                message,
-                createdAt: new Date().toISOString(),
-                status: "Open",
-              },
-              ...state.supportTickets,
-            ];
-            syncRemote({ supportTickets: tickets });
-            return tickets;
-          })(),
-        })),
+      submitSupportTicket: async (type, message) => {
+        const { supportTickets } = await api.post<Pick<ProfileStoreState, "supportTickets">>("/profile/support", { type, message });
+        set({ supportTickets });
+      },
       exportData: () => {
         const state = get();
         return JSON.stringify(
@@ -320,7 +307,6 @@ export const useProfileStore = create<ProfileStoreState>()(
       },
       markDeleted: () => {
         const deletedAt = new Date().toISOString();
-        syncRemote({ ...defaults, deletedAt });
         set({ ...defaults, deletedAt });
       },
     }),
@@ -330,3 +316,5 @@ export const useProfileStore = create<ProfileStoreState>()(
     },
   ),
 );
+
+onAccountChange(() => useProfileStore.setState(defaults));

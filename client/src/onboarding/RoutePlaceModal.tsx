@@ -1,14 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
 import { Banknote, Calendar, Clock, MapPin, Star, X } from "lucide-react";
 import {
+  catalogDescription,
   catalogDisplayName,
   fetchCatalogLocationsByIds,
 } from "@/lib/catalogLocations";
+import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { resolveCatalogImageSrc } from "@/lib/catalogPhoto";
+import { departureCity, departureLabel } from "@/lib/departureLabel";
+import { resolveDepartureCoordinates } from "@/lib/routeLegRouting";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import type { CatalogLocation } from "@/types/tripLocationsCatalog";
 import type { DepartureLocation } from "./onboardingTypes";
 import { Button } from "@/components/ui/Button";
@@ -72,14 +77,9 @@ export function RoutePlaceModal({
     };
   }, [initialPlace, placeId]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  const modalRef = useRef<HTMLDivElement>(null);
+  useAccessibleOverlay({ open: true, containerRef: modalRef, onClose });
+  const overlayClick = useOverlayClick(onClose);
 
   const name = useMemo(
     () => (place ? catalogDisplayName(place, lang) : ""),
@@ -87,12 +87,15 @@ export function RoutePlaceModal({
   );
 
   const imageSrc = place ? resolveCatalogImageSrc(place) : "";
+  const description = place ? catalogDescription(place, lang) : "";
+  const city = place ? catalogLocalizedMeta(place, "city", lang) : "";
+  const duration = place ? catalogLocalizedMeta(place, "duration", lang) : "";
+  const bestSeason = place ? catalogLocalizedMeta(place, "bestSeason", lang) : "";
   const distanceKm = useMemo(() => {
-    if (!place) return 0;
-    const depLat = departure.lat ?? 53.9006;
-    const depLng = departure.lng ?? 27.559;
-    return Math.round(haversineKm([depLat, depLng], place.coordinates));
-  }, [departure.lat, departure.lng, place]);
+    const start = resolveDepartureCoordinates(departure);
+    // No distance from a start that was not found on the map.
+    return place && start ? Math.round(haversineKm(start, place.coordinates)) : 0;
+  }, [departure, place]);
 
   const fee =
     place?.entryFee != null
@@ -105,7 +108,7 @@ export function RoutePlaceModal({
     place && distanceKm > 0
       ? t("onboarding.distanceFromDeparture", {
           km: distanceKm,
-          city: departure.city || "Minsk",
+          city: departureCity(departure, t) || departureLabel(departure, t),
         })
       : null;
 
@@ -144,13 +147,15 @@ export function RoutePlaceModal({
     <AnimatePresence>
       <motion.div
         className={styles.overlay}
-        onClick={onClose}
+        {...overlayClick}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
       >
         <motion.div
+          ref={modalRef}
           className={styles.modal}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="onboarding-place-title"
@@ -195,10 +200,10 @@ export function RoutePlaceModal({
                 </h2>
 
                 <div className={styles.metaRow}>
-                  {place.city && (
+                  {city && (
                     <span className={styles.metaItem}>
                       <MapPin size={13} />
-                      {place.city}
+                      {city}
                     </span>
                   )}
                   {typeof place.rating === "number" && Number.isFinite(place.rating) && (
@@ -207,16 +212,16 @@ export function RoutePlaceModal({
                       {place.rating.toFixed(1)}
                     </span>
                   )}
-                  {place.duration && (
+                  {duration && (
                     <span className={styles.metaItem}>
                       <Clock size={13} />
-                      {place.duration}
+                      {duration}
                     </span>
                   )}
                 </div>
 
-                {place.description && (
-                  <p className={styles.placeDescription}>{place.description}</p>
+                {description && (
+                  <p className={styles.placeDescription}>{description}</p>
                 )}
 
                 <div className={styles.statsGrid}>
@@ -224,7 +229,7 @@ export function RoutePlaceModal({
                     <Clock size={15} />
                     <span className={styles.statLabel}>{t("onboarding.duration")}</span>
                     <span className={styles.statValue}>
-                      {place.duration || t("onboarding.notSpecified")}
+                      {duration || t("onboarding.notSpecified")}
                     </span>
                   </div>
                   <div className={styles.statItem}>
@@ -232,13 +237,13 @@ export function RoutePlaceModal({
                     <span className={styles.statLabel}>{t("onboarding.price")}</span>
                     <span className={styles.statValue}>{fee}</span>
                   </div>
-                  {place.bestSeason && (
+                  {bestSeason && (
                     <div className={styles.statItem}>
                       <Calendar size={15} />
                       <span className={styles.statLabel}>
                         {t("onboarding.bestSeason")}
                       </span>
-                      <span className={styles.statValue}>{place.bestSeason}</span>
+                      <span className={styles.statValue}>{bestSeason}</span>
                     </div>
                   )}
                   {dist && (

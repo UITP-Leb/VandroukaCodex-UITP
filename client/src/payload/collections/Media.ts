@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent } from "./contentAccess";
 import { validateCmsPublicAssetUrl, validateOptionalHttpsCmsUrl } from "@/lib/cmsUrl";
@@ -157,7 +158,7 @@ export const Media: CollectionConfig = {
             pagination: false,
           });
           if (references.totalDocs > 0) {
-            throw new Error("Нельзя менять ключ медиа, пока он используется блоком страницы");
+            throw editorError("Нельзя менять ключ медиа, пока он используется блоком страницы");
           }
         }
         const status = String(merged.status ?? "draft");
@@ -172,13 +173,13 @@ export const Media: CollectionConfig = {
         const altRu = String(merged.alt_ru ?? "").trim();
 
         if (status === "published") {
-          if (rightsStatus === "review") throw new Error("Нельзя публиковать медиа, пока права не проверены");
-          if (kind === "image" && !altRu) throw new Error("Для опубликованного изображения заполните альтернативный текст (RU)");
+          if (rightsStatus === "review") throw editorError("Нельзя публиковать медиа, пока права не проверены");
+          if (kind === "image" && !altRu) throw editorError("Для опубликованного изображения заполните альтернативный текст (RU)");
           if (rightsStatus === "permission" && (!verifiedAt || !sourceUrl || !author)) {
-            throw new Error("Для материала по разрешению укажите источник, правообладателя и дату проверки прав");
+            throw editorError("Для материала по разрешению укажите источник, правообладателя и дату проверки прав");
           }
           if (rightsStatus === "licensed" && (!verifiedAt || !sourceUrl || !license || !licenseUrl || !attribution)) {
-            throw new Error("Для материала по свободной лицензии укажите источник, лицензию, ссылку на лицензию, атрибуцию и дату проверки");
+            throw editorError("Для материала по свободной лицензии укажите источник, лицензию, ссылку на лицензию, атрибуцию и дату проверки");
           }
         }
 
@@ -204,7 +205,7 @@ export const Media: CollectionConfig = {
           pagination: false,
         });
         if (references.totalDocs > 0) {
-          throw new Error("Нельзя удалить медиа, пока его слот используется блоком страницы");
+          throw editorError("Нельзя удалить медиа, пока его слот используется блоком страницы");
         }
       },
     ],

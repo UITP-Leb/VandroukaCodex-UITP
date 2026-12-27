@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Crosshair,
@@ -11,7 +11,9 @@ import {
   Navigation,
 } from "lucide-react";
 import type { DepartureLocation } from "./onboardingTypes";
+import { departureCity, departureLabel } from "@/lib/departureLabel";
 import { geocodeCity } from "@/lib/mapApi";
+import { resolveDepartureCoordinates } from "@/lib/routeLegRouting";
 import styles from "./DepartureStep.module.scss";
 
 interface DepartureStepProps {
@@ -19,8 +21,14 @@ interface DepartureStepProps {
   onDepartureLocationChange: (location: DepartureLocation) => void;
 }
 
-const MINSK_LAT = 53.9006;
-const MINSK_LNG = 27.559;
+/** What the map shows while there is no place to show. */
+const DEFAULT_MAP_CENTER: [number, number] = [53.9006, 27.559];
+
+/**
+ * Number of the newest choice of the start. A search or a location request may answer after the
+ * person has chosen something else, even after leaving the step and coming back.
+ */
+let latestChoice = 0;
 
 export function DepartureStep({
   departureLocation,
@@ -29,49 +37,36 @@ export function DepartureStep({
   const { t } = useTranslation();
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState("");
-  const [searchValue, setSearchValue] = useState(departureLocation.label);
-  const [mapCenter, setMapCenter] = useState<[number, number]>([
-    departureLocation.lat ?? MINSK_LAT,
-    departureLocation.lng ?? MINSK_LNG,
-  ]);
+  const label = departureLabel(departureLocation, t);
+  const coordinates = useMemo(() => resolveDepartureCoordinates(departureLocation), [departureLocation]);
+  const [searchValue, setSearchValue] = useState(label);
+  const pendingTextRef = useRef<string | null>(null);
+  const [mapCenter, setMapCenter] = useState<[number, number]>(coordinates ?? DEFAULT_MAP_CENTER);
   const [mapZoom, setMapZoom] = useState(12);
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<unknown>(null);
   const markerRef = useRef<unknown>(null);
-  const initialCenterRef = useRef<[number, number]>([
-    departureLocation.lat ?? MINSK_LAT,
-    departureLocation.lng ?? MINSK_LNG,
-  ]);
+  const initialCenterRef = useRef<[number, number]>(mapCenter);
   const initialZoomRef = useRef(12);
 
-  const displayedLat = departureLocation.lat ?? MINSK_LAT;
-  const displayedLng = departureLocation.lng ?? MINSK_LNG;
-
-  const displayedCity =
-    departureLocation.city ??
-    departureLocation.label.split(",")[0]?.trim() ??
-    "";
-  const displayedCountry =
-    departureLocation.country ??
-    departureLocation.label
-      .split(",")
-      .slice(1)
-      .join(",")
-      .trim() ??
-    "";
+  const isDefault = departureLocation.source === "default";
+  const [labelCity = "", ...labelRest] = label.split(/[,，]/).map((part) => part.trim());
+  const displayedCity = isDefault
+    ? departureCity(departureLocation, t)
+    : departureLocation.city ?? labelCity;
+  const displayedCountry = (isDefault ? null : departureLocation.country) ?? labelRest.join(", ");
+  const isNotFound = Boolean(label) && !coordinates && searchValue.trim() === label;
 
   useEffect(() => {
-    setSearchValue(departureLocation.label);
-    if (departureLocation.lat != null && departureLocation.lng != null) {
-      setMapCenter([departureLocation.lat, departureLocation.lng]);
-    }
-  }, [departureLocation]);
+    setSearchValue(label);
+    if (coordinates) setMapCenter(coordinates);
+  }, [coordinates, label]);
 
   useEffect(() => {
     async function initMap() {
       if (!mapRef.current) return;
 
-      const leaflet = await import("leaflet");
+      const [leaflet] = await Promise.all([import("leaflet"), import("@/lib/leafletUnload")]);
       const L = (leaflet.default ?? leaflet) as typeof import("leaflet");
 
       if (mapInstanceRef.current) {
@@ -83,7 +78,6 @@ export function DepartureStep({
         center: initialCenterRef.current,
         zoom: initialZoomRef.current,
         zoomControl: false,
-        attributionControl: false,
         dragging: false,
         scrollWheelZoom: false,
         doubleClickZoom: false,
@@ -92,6 +86,7 @@ export function DepartureStep({
 
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
 
       const customIcon = L.divIcon({
@@ -101,7 +96,7 @@ export function DepartureStep({
         iconAnchor: [17, 17],
       });
 
-      const marker = L.marker(mapCenter, { icon: customIcon }).addTo(map);
+      const marker = L.marker(mapCenter, { icon: customIcon, opacity: coordinates ? 1 : 0 }).addTo(map);
       markerRef.current = marker;
       mapInstanceRef.current = map;
 
@@ -126,9 +121,47 @@ export function DepartureStep({
       map.setView(mapCenter, mapZoom);
       if (marker) {
         marker.setLatLng(mapCenter);
+        marker.setOpacity(coordinates ? 1 : 0);
       }
     }
-  }, [mapCenter, mapZoom]);
+  }, [coordinates, mapCenter, mapZoom]);
+
+  const searchDeparture = useCallback((text: string) => {
+    const parts = text.split(",").map((s) => s.trim());
+    const city = parts[0] || "";
+    const country = parts.slice(1).join(",").trim() || undefined;
+    if (!city) return;
+
+    const choice = ++latestChoice;
+    pendingTextRef.current = text;
+    void geocodeCity(city, country ?? "", { allowOutsideBelarus: true })
+      .catch(() => null)
+      .then((coords) => {
+        if (choice !== latestChoice) return;
+        pendingTextRef.current = null;
+        if (!coords) {
+          onDepartureLocationChange({ label: text, city, country, source: "manual" });
+          return;
+        }
+        onDepartureLocationChange({
+          label: text,
+          city,
+          country,
+          lat: coords.lat,
+          lng: coords.lon,
+          source: "geocode",
+        });
+        setMapCenter([coords.lat, coords.lon]);
+        setMapZoom(12);
+      });
+  }, [onDepartureLocationChange]);
+
+  const handleSearchBlur = useCallback(() => {
+    const val = searchValue.trim();
+    // The same text is already on the map or being searched for (Enter, then leaving the field).
+    if (!val || (val === label && coordinates) || val === pendingTextRef.current) return;
+    searchDeparture(val);
+  }, [coordinates, label, searchDeparture, searchValue]);
 
   const handleUseCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -138,9 +171,13 @@ export function DepartureStep({
 
     setGeoLoading(true);
     setGeoError("");
+    const choice = ++latestChoice;
+    pendingTextRef.current = null;
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        setGeoLoading(false);
+        if (choice !== latestChoice) return;
         const { latitude, longitude } = position.coords;
         const newLocation: DepartureLocation = {
           label: `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`,
@@ -151,7 +188,6 @@ export function DepartureStep({
         onDepartureLocationChange(newLocation);
         setMapCenter([latitude, longitude]);
         setMapZoom(14);
-        setGeoLoading(false);
 
         fetch(
           `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`,
@@ -159,7 +195,7 @@ export function DepartureStep({
         )
           .then((res) => res.json())
           .then((data) => {
-            if (data?.address) {
+            if (data?.address && choice === latestChoice) {
               const city =
                 data.address.city ??
                 data.address.town ??
@@ -185,52 +221,18 @@ export function DepartureStep({
       () => {
         setGeoError(t("onboarding.geoDenied"));
         setGeoLoading(false);
+        // The search of the typed place was dropped for the location that did not come.
+        if (choice === latestChoice) handleSearchBlur();
       },
       { timeout: 10000, enableHighAccuracy: false }
     );
-  }, [t, onDepartureLocationChange]);
+  }, [handleSearchBlur, t, onDepartureLocationChange]);
 
-  const handleSearchBlur = useCallback(() => {
-    const val = searchValue.trim();
-    if (!val) return;
-
-    const parts = val.split(",").map((s) => s.trim());
-    const city = parts[0] || "";
-    const country = parts.slice(1).join(",").trim() || undefined;
-
-    if (city) {
-      geocodeCity(city, country ?? "", { allowOutsideBelarus: true })
-        .then((coords) => {
-          if (coords) {
-            onDepartureLocationChange({
-              label: val,
-              city,
-              country,
-              lat: coords.lat,
-              lng: coords.lon,
-              source: "geocode",
-            });
-            setMapCenter([coords.lat, coords.lon]);
-            setMapZoom(12);
-          } else {
-            onDepartureLocationChange({
-              label: val,
-              city,
-              country,
-              source: "manual",
-            });
-          }
-        })
-        .catch(() => {
-          onDepartureLocationChange({
-            label: val,
-            city,
-            country,
-            source: "manual",
-          });
-        });
-    }
-  }, [searchValue, onDepartureLocationChange]);
+  const handleSearchChange = useCallback((text: string) => {
+    latestChoice += 1;
+    pendingTextRef.current = null;
+    setSearchValue(text);
+  }, []);
 
   const handleSearchKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -251,9 +253,10 @@ export function DepartureStep({
   }, []);
 
   const handleLocate = useCallback(() => {
-    setMapCenter([displayedLat, displayedLng]);
+    if (!coordinates) return;
+    setMapCenter(coordinates);
     setMapZoom(14);
-  }, [displayedLat, displayedLng]);
+  }, [coordinates]);
 
   return (
     <div className={styles.wrap}>
@@ -288,11 +291,14 @@ export function DepartureStep({
               className={styles.searchInput}
               placeholder={t("onboarding.departurePlaceholder")}
               value={searchValue}
-              onChange={(e) => setSearchValue(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               onBlur={handleSearchBlur}
               onKeyDown={handleSearchKeyDown}
             />
           </div>
+          {isNotFound && (
+            <p className={styles.geoError} role="status">{t("onboarding.departureNotFound")}</p>
+          )}
         </div>
 
         <div className={styles.rightCol}>

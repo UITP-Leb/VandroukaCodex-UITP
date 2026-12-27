@@ -1,5 +1,6 @@
 import "../src/env.js";
 import { query, withTransaction } from "../src/db.js";
+import { editorDecisionSql, hiddenByEditorSql } from "../src/catalog/contracts.js";
 import { importCatalogPhotoFromUrl } from "../src/catalog/photos.js";
 import { resolvePublishablePagePhoto } from "../src/catalog/pagePhoto.js";
 import { V9_LODGING_REGISTRY } from "../src/catalog/lodgingRegistry.js";
@@ -35,7 +36,9 @@ async function upsertDrafts(): Promise<void> {
            contact_website=EXCLUDED.contact_website,contact_email=EXCLUDED.contact_email,contact_phone=EXCLUDED.contact_phone,
            source_tags=EXCLUDED.source_tags,working_hours=EXCLUDED.working_hours,
            working_hours_source_url=EXCLUDED.working_hours_source_url,working_hours_verified_at=EXCLUDED.working_hours_verified_at,
-           rag_status='pending',rag_indexed_at=NULL`,
+           rag_status='pending',rag_indexed_at=NULL
+         -- A repeated run leaves the cards that an editor has saved.
+         WHERE NOT ${editorDecisionSql("public.location_catalog")}`,
         [
           entry.id,
           `catalog.${entry.id}.name`,
@@ -72,7 +75,14 @@ async function upsertDrafts(): Promise<void> {
 
 async function importPhotos(): Promise<Array<{ id: string; imageUrl: string; size: string }>> {
   const imported: Array<{ id: string; imageUrl: string; size: string }> = [];
+  const kept = new Set((await query<{ id: string }>(
+    `SELECT lc.id FROM public.location_catalog lc
+     JOIN public.location_catalog_photos p ON p.catalog_id=lc.id AND p.is_approved=true
+     WHERE lc.id = ANY($1::text[]) AND ${editorDecisionSql("lc")}`,
+    [V9_LODGING_REGISTRY.map((entry) => entry.id)],
+  )).map((row) => row.id));
   for (const entry of V9_LODGING_REGISTRY) {
+    if (kept.has(entry.id)) continue;
     const resolved = await resolvePublishablePagePhoto(entry.photoPageUrl);
     const ok = await importCatalogPhotoFromUrl(entry.id, resolved.imageUrl, {
       attribution: `${entry.name} — официальный сайт; публикация одобрена владельцем проекта`,
@@ -87,7 +97,7 @@ async function importPhotos(): Promise<Array<{ id: string; imageUrl: string; siz
   return imported;
 }
 
-async function publishAll(): Promise<void> {
+async function publishAll(): Promise<string[]> {
   const ids = V9_LODGING_REGISTRY.map((entry) => entry.id);
   const readiness = await query<{ id: string; ready: boolean }>(
     `SELECT lc.id,
@@ -110,12 +120,14 @@ async function publishAll(): Promise<void> {
   const blockers = ids.filter((id) => byId.get(id) !== true);
   if (blockers.length) throw new Error(`Lodging publication blockers: ${blockers.join(", ")}`);
 
-  await query(
-    `UPDATE public.location_catalog
+  const published = await query<{ id: string }>(
+    `UPDATE public.location_catalog AS lc
      SET content_status='published',is_active=true,last_verified_at=now(),rag_status='pending',rag_indexed_at=NULL
-     WHERE id = ANY($1::text[])`,
+     WHERE id = ANY($1::text[]) AND NOT ${hiddenByEditorSql("lc")}
+     RETURNING id`,
     [ids],
   );
+  return published.map((row) => row.id);
 }
 
 async function main(): Promise<void> {
@@ -125,8 +137,8 @@ async function main(): Promise<void> {
   }
   await upsertDrafts();
   const photos = await importPhotos();
-  await publishAll();
-  console.log(JSON.stringify({ mode: "apply", published: V9_LODGING_REGISTRY.map((entry) => entry.id), photos }, null, 2));
+  const published = await publishAll();
+  console.log(JSON.stringify({ mode: "apply", published, photos }, null, 2));
 }
 
 main().catch((error) => {

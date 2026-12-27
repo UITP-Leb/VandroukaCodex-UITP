@@ -1,4 +1,5 @@
 @use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
 
 .page {
   max-width: 940px;
@@ -51,6 +52,7 @@
   input, select, textarea {
     width: 100%; box-sizing: border-box; border: 1px solid var(--c-border); border-radius: $radius-control;
     background: var(--c-bg); color: var(--c-text); padding: $space-6 $space-8; font: inherit; outline: none;
+    @include phone-field-text;
     &:focus { border-color: var(--c-brand); box-shadow: 0 0 0 3px var(--c-brand-soft); }
   }
   textarea { resize: vertical; min-height: 120px; }
@@ -69,7 +71,7 @@
 
 .submit {
   grid-column: 1 / -1; justify-self: start; border: 0; border-radius: $radius-control;
-  background: var(--c-brand); color: white; padding: $space-12 $space-20; font: inherit; font-weight: $fw-semibold; cursor: pointer;
+  background: var(--c-brand); color: var(--c-text-inverse); padding: $space-12 $space-20; font: inherit; font-weight: $fw-semibold; cursor: pointer;
   &:disabled { opacity: .6; cursor: wait; }
 }
 

@@ -283,7 +283,7 @@ export async function resolveParticipantTravelPlace(rawQuery: string): Promise<V
   const result = await geocodeSearch(label, { allowOutsideBelarus: true });
   if (!result.ok || !result.hit) {
     throw new ParticipantTransportError(
-      result.reason === "upstream-error" ? 503 : 422,
+      result.reason === "upstream-error" || result.reason === "upstream-busy" ? 503 : 422,
       "TRAVEL_PLACE_NOT_VERIFIED",
       "The travel place could not be verified. Check the city and country."
     );

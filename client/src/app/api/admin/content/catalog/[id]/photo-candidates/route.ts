@@ -28,7 +28,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   try {
     await requireAdmin(req.headers, ROLE_SETS.content);
     const { id } = await context.params;
-    return backend(`/internal/catalog/${encodeURIComponent(id)}/photo-candidates`);
+    return await backend(`/internal/catalog/${encodeURIComponent(id)}/photo-candidates`);
   } catch (error) {
     return adminErrorResponse(error);
   }
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     await requireAdmin(req.headers, ROLE_SETS.content);
     const body = searchSchema.parse(await req.json().catch(() => ({})));
     const { id } = await context.params;
-    return backend(`/internal/catalog/${encodeURIComponent(id)}/photo-candidates/search`, { method: "POST", body: JSON.stringify(body) });
+    return await backend(`/internal/catalog/${encodeURIComponent(id)}/photo-candidates/search`, { method: "POST", body: JSON.stringify(body) });
   } catch (error) {
     return adminErrorResponse(error);
   }

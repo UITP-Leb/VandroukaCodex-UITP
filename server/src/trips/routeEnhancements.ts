@@ -98,9 +98,9 @@ export type RouteEnhancementOptions = {
   preferredTransport?: string | null;
 };
 
-type PlannedRouteLegMode = PlannedRouteLeg["mode"];
+export type PlannedRouteLegMode = PlannedRouteLeg["mode"];
 
-function preferredTransportToLegMode(preferred?: string | null): PlannedRouteLegMode {
+export function preferredTransportToLegMode(preferred?: string | null): PlannedRouteLegMode {
   switch (preferred) {
     case "train":
       return "train";
@@ -124,7 +124,7 @@ const WALKABLE_LEG_KM = 2;
 
 function clampDays(value: number | undefined): number {
   if (!value || !Number.isFinite(value)) return 3;
-  return Math.max(1, Math.min(14, Math.round(value)));
+  return Math.max(1, Math.round(value));
 }
 
 function normalizeCount(value: number | undefined): number {
@@ -132,7 +132,7 @@ function normalizeCount(value: number | undefined): number {
   return Math.max(1, Math.round(value));
 }
 
-function timeMinutes(time: string): number {
+export function timeMinutes(time: string): number {
   const [hoursRaw, minutesRaw] = time.split(":");
   const hours = Number.parseInt(hoursRaw ?? "0", 10);
   const minutes = Number.parseInt(minutesRaw ?? "0", 10);
@@ -160,7 +160,7 @@ function stopDayAndTime(index: number, total: number, tripDays: number): { day: 
   };
 }
 
-function formatTime(minutes: number): string {
+export function formatTime(minutes: number): string {
   const safe = Math.max(0, Math.min(23 * 60 + 59, Math.round(minutes)));
   return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
@@ -191,7 +191,7 @@ function distanceKm(a: Pick<RoutePlaceInput, "lat" | "lng">, b: Pick<RoutePlaceI
   return 2 * radius * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-function travelMinutes(
+export function travelMinutes(
   previous: RoutePlaceInput | undefined,
   next: RoutePlaceInput,
   defaultMode: PlannedRouteLegMode
@@ -208,19 +208,58 @@ function travelMinutes(
   return estimate?.durationMinutes ?? 15;
 }
 
+/** Transport for two stops nobody has linked yet: a short hop on foot, the rest as the trip prefers. */
+export function defaultLegModeBetween(
+  from: Pick<RoutePlaceInput, "lat" | "lng">,
+  to: Pick<RoutePlaceInput, "lat" | "lng">,
+  preferredTransport?: string | null
+): PlannedRouteLegMode {
+  const km = distanceKm(from, to);
+  return km > 0 && km <= WALKABLE_LEG_KM ? "walk" : preferredTransportToLegMode(preferredTransport);
+}
+
+/** The texts a leg shows. All of them are estimates for the given transport. */
+export function describeLegBetween(
+  from: Pick<RoutePlaceInput, "lat" | "lng">,
+  to: Pick<RoutePlaceInput, "lat" | "lng">,
+  mode: PlannedRouteLegMode
+): Pick<PlannedRouteLeg, "duration" | "distance" | "via"> {
+  const estimate = estimateLocalTransportBetweenCoordinates(
+    { lat: from.lat, lon: from.lng },
+    { lat: to.lat, lon: to.lng },
+    mode
+  );
+  return {
+    duration: formatEstimatedLegDuration(estimate?.durationMinutes ?? 15),
+    distance: formatEstimatedLegDistance(estimate?.distanceKm ?? distanceKm(from, to)),
+    via: estimate?.via.length ? estimate.via.join(" → ") : null,
+  };
+}
+
 function scheduleAttractions(
   places: RoutePlaceInput[],
   tripDays: number,
   defaultMode: PlannedRouteLegMode
 ): Array<{ day: number; time: string; visitMinutes: number }> {
-  const days = Math.max(1, Math.min(14, Math.round(tripDays || 3)));
+  const days = Math.max(1, Math.round(tripDays || 3));
   const startMinutes = 9 * 60 + 30;
   const latestStart = 17 * 60 + 30;
   const dayEnd = 19 * 60;
   let day = 1;
   let cursor = startMinutes;
 
-  return places.map((place, index) => {
+  const planned = places.map((place, index) => {
+    // Few places are spread over the whole trip and many fill its days evenly. The
+    // browser plans a new route by the same rule (scheduleRouteSlots).
+    const desiredDay = places.length === 1
+      ? 1
+      : places.length <= days
+        ? Math.round((index * (days - 1)) / (places.length - 1)) + 1
+        : Math.min(days, Math.floor((index * days) / places.length) + 1);
+    if (desiredDay > day) {
+      day = desiredDay;
+      cursor = startMinutes;
+    }
     const move = travelMinutes(places[index - 1], place, defaultMode);
     const visit = 120;
     const proposed = cursor + (index === 0 ? 0 : move);
@@ -230,9 +269,17 @@ function scheduleAttractions(
     } else {
       cursor = proposed;
     }
-    const slot = { day, time: formatTime(Math.min(cursor, latestStart)), visitMinutes: visit };
-    cursor = Math.min(dayEnd, cursor + visit + 30);
+    const slot = { day, start: cursor, visitMinutes: visit };
+    cursor += visit + 30;
     return slot;
+  });
+
+  // The last day takes every place that is left. When they do not fit, the day is squeezed
+  // evenly, so that each place keeps its turn and a time of its own.
+  const lastStart = new Map(planned.map((slot) => [slot.day, slot.start]));
+  return planned.map(({ day, start, visitMinutes }) => {
+    const squeeze = Math.min(1, (latestStart - startMinutes) / (lastStart.get(day)! - startMinutes));
+    return { day, time: formatTime(startMinutes + (start - startMinutes) * squeeze), visitMinutes };
   });
 }
 
@@ -482,7 +529,7 @@ function anchorForDay(attractions: PlannedRouteStop[], day: number): PlannedRout
   );
 }
 
-function attractionStop(place: RoutePlaceInput, index: number, slot: { day: number; time: string; visitMinutes: number }): PlannedRouteStop {
+export function attractionStop(place: RoutePlaceInput, index: number, slot: { day: number; time: string; visitMinutes: number }): PlannedRouteStop {
   return {
     id: place.id,
     type: "attraction",
@@ -516,7 +563,8 @@ export function buildEnhancedRoutePlanFromPlaces(
   const slots = scheduleAttractions(places, tripDays, defaultLegMode);
   const orderedStops = places
     .map((place, index) => attractionStop(place, index, slots[index]!))
-    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time) || a.id.localeCompare(b.id))
+    // Equal times keep the traveller's order: the sort is stable.
+    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time))
     .map((stop, position) => ({
       ...stop,
       position,
@@ -527,22 +575,13 @@ export function buildEnhancedRoutePlanFromPlaces(
 
   const legs = orderedStops.slice(0, -1).map((stop, index) => {
     const next = orderedStops[index + 1]!;
-    const km = distanceKm(stop, next);
-    const canWalk = km > 0 && km <= WALKABLE_LEG_KM;
-    const mode: PlannedRouteLegMode = canWalk ? "walk" : defaultLegMode;
-    const estimate = estimateLocalTransportBetweenCoordinates(
-      { lat: stop.lat, lon: stop.lng },
-      { lat: next.lat, lon: next.lng },
-      mode
-    );
+    const mode = defaultLegModeBetween(stop, next, options.preferredTransport);
     return {
       id: `leg-${stop.id}-${next.id}`,
       fromStopId: stop.id,
       toStopId: next.id,
       mode,
-      duration: formatEstimatedLegDuration(estimate?.durationMinutes ?? 15),
-      distance: formatEstimatedLegDistance(estimate?.distanceKm ?? km),
-      via: estimate?.via.length ? estimate.via.join(" → ") : null,
+      ...describeLegBetween(stop, next, mode),
     };
   });
 

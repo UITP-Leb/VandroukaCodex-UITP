@@ -1,7 +1,8 @@
 import { query } from "../db.js";
 import type { MessageRow, TaskRow, TripInviteRow, TripMemberRow, TripRow } from "../db/types.js";
 import type { TripPermissions } from "../db/types.js";
-import { parseCreationState } from "./creationState.js";
+import { creationStateForRole, parseCreationState } from "./creationState.js";
+import { effectiveInviteStatus, type InviteStatus } from "./groupService.js";
 
 export function safeJSON<T>(raw: unknown, fallback: T): T {
   if (raw == null) return fallback;
@@ -78,16 +79,18 @@ type InviteApiRow = {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+  deliveryFailed: boolean;
 };
 
 function mapInviteRow(r: TripInviteRow): InviteApiRow {
   return {
     id: r.id,
     email: r.email,
-    status: r.status,
+    status: effectiveInviteStatus(r.status as InviteStatus, r.expires_at),
     expiresAt: r.expires_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    deliveryFailed: r.delivery_failed_at != null,
   };
 }
 
@@ -97,7 +100,8 @@ export async function tripInvitesByTripIds(tripIds: string[]): Promise<Map<strin
 
   const rows = await query<TripInviteRow>(
     `SELECT id, trip_id, email, role, token_hash, status, expires_at, created_by,
-            accepted_by, responded_by, accepted_at, responded_at, revoked_at, created_at, updated_at
+            accepted_by, responded_by, accepted_at, responded_at, revoked_at, created_at, updated_at,
+            delivery_failed_at
      FROM trip_group_invites WHERE trip_id = ANY($1)
      ORDER BY created_at DESC`,
     [tripIds]
@@ -198,6 +202,7 @@ export function tripCalendarDay(value: string | Date | null | undefined): string
 }
 
 export function tripToApi(row: TripRow, permissions?: TripPermissions) {
+  const creationState = parseCreationState(row.creation_state_json);
   return {
     id: row.id,
     owner_id: row.owner_id,
@@ -209,11 +214,11 @@ export function tripToApi(row: TripRow, permissions?: TripPermissions) {
     created_at: row.created_at,
     updated_at: row.updated_at,
     total_budget: Number(row.total_budget ?? 0),
-    currency: row.currency ?? "USD",
+    currency: row.currency ?? "BYN",
     workspace_mode: row.workspace_mode ?? "solo",
     group_status: row.group_status ?? "active",
     route: safeJSON(row.route_json, null),
-    creationState: parseCreationState(row.creation_state_json) ?? undefined,
+    creationState: creationState ? creationStateForRole(creationState, permissions?.role) : undefined,
     ...(permissions ? { permissions } : {}),
   };
 }

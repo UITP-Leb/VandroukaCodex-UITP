@@ -44,14 +44,42 @@ export async function prepareDatabase(): Promise<void> {
   await runTask("friends shared_count backfill", backfillAllSharedCounts);
 }
 
-async function syncCatalogPhotos(): Promise<void> {
-  for (let round = 0; round < 20; round += 1) {
-    const { imported } = await syncMissingCatalogPhotos({ limit: 12, concurrency: 3 });
-    if (imported === 0) break;
+/** Tries every place without a stored photo once: an address that does not answer holds nobody up. */
+export async function syncCatalogPhotos(): Promise<{ imported: number; failed: number }> {
+  const total = { imported: 0, failed: 0 };
+  let afterId: string | undefined;
+  for (;;) {
+    const portion = await syncMissingCatalogPhotos({ limit: 12, concurrency: 3, afterId });
+    if (!portion.lastId) return total;
+    afterId = portion.lastId;
+    total.imported += portion.imported;
+    total.failed += portion.failed;
   }
 }
 
-/** Reminders and currency rates run for the lifetime of the worker; indexing and photo sync run once. */
+const PHOTO_SYNC_INTERVAL_MS = 6 * 60 * 60_000;
+
+/** The next pass starts after the previous one has ended and tries the failed addresses again. */
+async function keepCatalogPhotosSynced(): Promise<void> {
+  await runTask("catalog photo sync", async () => void (await syncCatalogPhotos()));
+  setTimeout(() => void keepCatalogPhotosSynced(), PHOTO_SYNC_INTERVAL_MS).unref();
+}
+
+const INDEX_RETRY_MS = 5 * 60_000;
+const INDEX_RETRY_MAX_MS = 6 * 60 * 60_000;
+
+/** A failure of the provider leaves texts without vectors: the index is finished later, without a restart. */
+export async function completeKnowledgeIndex(retryMs = INDEX_RETRY_MS): Promise<void> {
+  let complete = false;
+  await runTask("knowledge index", async () => {
+    complete = (await indexKnowledgeBase()).missing === 0;
+  });
+  if (complete) return;
+  console.warn(`[worker] knowledge index is not complete, next attempt in ${Math.round(retryMs / 60_000)} min`);
+  setTimeout(() => void completeKnowledgeIndex(Math.min(retryMs * 2, INDEX_RETRY_MAX_MS)), retryMs).unref();
+}
+
+/** Reminders, currency rates and photo sync run for the lifetime of the worker; indexing runs until it is complete. */
 export function startBackgroundJobs(): void {
   startTripReminderScheduler();
   if (externalTasksDisabled) {
@@ -59,6 +87,6 @@ export function startBackgroundJobs(): void {
     return;
   }
   startCurrencyRateDownloads();
-  void runTask("knowledge index", async () => void (await indexKnowledgeBase()));
-  void runTask("catalog photo sync", syncCatalogPhotos);
+  void completeKnowledgeIndex();
+  void keepCatalogPhotosSynced();
 }

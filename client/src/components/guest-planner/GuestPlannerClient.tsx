@@ -20,13 +20,21 @@ import {
   Wallet,
 } from "lucide-react";
 import { ApiError } from "@/lib/apiClient";
+import {
+  catalogLocalizedCityLabel,
+  catalogLocalizedMeta,
+  citiesMatchingTranslation,
+  regionsMatchingTranslation,
+} from "@/lib/catalogLocalization";
 import { catalogPhotoApiUrl } from "@/lib/catalogPhoto";
 import {
   createGuestPlannerPreview,
   fetchGuestPlannerCatalog,
+  guestRouteDuration,
   loadPlannerSession,
   saveGuestImportDraft,
   savePlannerSession,
+  type GuestPlannerChosenPlace,
   type GuestPlannerDestination,
   type GuestPlannerForm,
   type GuestPlannerInterest,
@@ -34,7 +42,8 @@ import {
   type GuestPlannerPlace,
   type GuestPlannerPreview,
 } from "@/lib/guestPlanner";
-import { isSupportedLocale, withLocale } from "@/i18n/locales";
+import { isSupportedLocale, numberLocale, withLocale } from "@/i18n/locales";
+import { useAuthStore } from "@/store/authStore";
 import styles from "./GuestPlannerClient.module.scss";
 
 const GuestRouteMap = dynamic(() => import("./GuestRouteMap"), {
@@ -133,6 +142,11 @@ export function GuestPlannerClient() {
   const [budgetInput, setBudgetInput] = useState("0");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [catalog, setCatalog] = useState<GuestPlannerPlace[]>([]);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogLeft, setCatalogLeft] = useState(0);
+  const [catalogLoadingMore, setCatalogLoadingMore] = useState(false);
+  const catalogRequestRef = useRef(0);
+  const [chosenPlaces, setChosenPlaces] = useState<Record<string, GuestPlannerChosenPlace>>({});
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogCity, setCatalogCity] = useState("");
   const [catalogCities, setCatalogCities] = useState<string[]>([]);
@@ -140,6 +154,11 @@ export function GuestPlannerClient() {
   const [catalogError, setCatalogError] = useState("");
   const [selectionError, setSelectionError] = useState("");
   const [preview, setPreview] = useState<GuestPlannerPreview | null>(null);
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const formRef = useRef(form);
+  formRef.current = form;
+  const previewFormRef = useRef<typeof form | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
 
@@ -151,6 +170,7 @@ export function GuestPlannerClient() {
       setForm({ ...restored.form, locale });
       setTravelersInput(String(restored.form.travelers));
       setBudgetInput(String(restored.form.budget));
+      setChosenPlaces(Object.fromEntries((restored.places ?? []).map((place) => [place.id, place])));
       setStep(restorableStep);
     } else {
       setForm((current) => ({ ...current, draftId: newDraftId(), locale }));
@@ -164,6 +184,13 @@ export function GuestPlannerClient() {
     const onPopState = (event: PopStateEvent) => {
       const requested = Number(event.state?.guestPlannerStep);
       if (requested === 1 || requested === 2 || requested === 3 || requested === 4) {
+        if (requested > 2 && (!previewRef.current || previewFormRef.current !== formRef.current)) {
+          // The route lives only in the open page and belongs to the choice it was built for:
+          // after leaving the page or changing the choice the visitor builds it again.
+          history.replaceState({ ...(history.state ?? {}), guestPlannerStep: 2 }, "", "#places");
+          setStep(2);
+          return;
+        }
         setStep(requested);
       }
     };
@@ -179,11 +206,11 @@ export function GuestPlannerClient() {
   useEffect(() => {
     if (!mounted || !form.draftId || !form.startDate || !form.endDate) return;
     try {
-      savePlannerSession(step, form);
+      savePlannerSession(step, form, form.poiIds.flatMap((id) => chosenPlaces[id] ?? []));
     } catch {
       setPreviewError(t("guestPlanner.errors.storage"));
     }
-  }, [form, mounted, step, t]);
+  }, [chosenPlaces, form, mounted, step, t]);
 
   const stepperRef = useRef<HTMLElement>(null);
   const previousStepRef = useRef(step);
@@ -213,9 +240,16 @@ export function GuestPlannerClient() {
     return Object.keys(next).length === 0;
   }, [budgetInput, form, t, travelersInput]);
 
-  const loadCatalog = useCallback(async () => {
-    setCatalogLoading(true);
-    setCatalogError("");
+  const loadCatalog = useCallback(async (page = 1) => {
+    // Only the last request counts: a slow answer must not replace the result of a newer search.
+    const request = ++catalogRequestRef.current;
+    if (page === 1) {
+      setCatalogLoading(true);
+      setCatalogError("");
+    } else {
+      setCatalogLoadingMore(true);
+      setPreviewError("");
+    }
     try {
       const result = await fetchGuestPlannerCatalog({
         destination: form.destination,
@@ -223,15 +257,27 @@ export function GuestPlannerClient() {
         query: catalogQuery,
         city: catalogCity,
         freeOnly: form.budget === 0,
+        page,
         locale,
+        matchedCities: citiesMatchingTranslation(catalogQuery, locale),
+        matchedRegions: regionsMatchingTranslation(catalogQuery, locale),
       });
-      setCatalog(dedupePlaces(result.items));
+      if (request !== catalogRequestRef.current) return;
+      setCatalog((current) => dedupePlaces(page === 1 ? result.items : [...current, ...result.items]));
+      setCatalogPage(page);
+      setCatalogLeft(Math.max(0, result.total - page * result.limit));
       setCatalogCities(result.cities ?? []);
     } catch (error) {
+      if (request !== catalogRequestRef.current) return;
       const code = error instanceof ApiError ? error.message : "GUEST_PLANNER_CATALOG_UNAVAILABLE";
-      setCatalogError(t(`guestPlanner.apiErrors.${code}`, { defaultValue: t("guestPlanner.errors.catalog") }));
+      const message = t(`guestPlanner.apiErrors.${code}`, { defaultValue: t("guestPlanner.errors.catalog") });
+      if (page === 1) setCatalogError(message);
+      else setPreviewError(message);
     } finally {
-      setCatalogLoading(false);
+      if (request === catalogRequestRef.current) {
+        setCatalogLoading(false);
+        setCatalogLoadingMore(false);
+      }
     }
   }, [catalogCity, catalogQuery, form.budget, form.destination, form.interests, locale, t]);
 
@@ -248,6 +294,11 @@ export function GuestPlannerClient() {
   function continueToPlaces() {
     if (!validateDetails()) return;
     setPreview(null);
+    const unaffordable = form.budget === 0 ? selectedPlaces.filter((place) => !place.isFree).map((place) => place.id) : [];
+    if (unaffordable.length > 0) {
+      setForm((current) => ({ ...current, poiIds: current.poiIds.filter((id) => !unaffordable.includes(id)) }));
+    }
+    setSelectionError(unaffordable.length > 0 ? t("guestPlanner.errors.zeroBudgetRemoved") : "");
     goToStep(2);
   }
 
@@ -262,6 +313,7 @@ export function GuestPlannerClient() {
 
   function togglePlace(place: GuestPlannerPlace) {
     setSelectionError("");
+    setChosenPlaces((current) => ({ ...current, [place.id]: { id: place.id, names: place.names, isFree: place.isFree } }));
     setForm((current) => {
       if (current.poiIds.includes(place.id)) {
         return { ...current, poiIds: current.poiIds.filter((id) => id !== place.id) };
@@ -284,7 +336,10 @@ export function GuestPlannerClient() {
     setPreviewError("");
     try {
       const result = await createGuestPlannerPreview({ ...form, locale });
+      // The visitor may have changed the choice, the step or the page while the route was on its way.
+      if (formRef.current !== form || history.state?.guestPlannerStep !== step) return;
       setPreview(result);
+      previewFormRef.current = form;
       saveGuestImportDraft(result);
       goToStep(3);
     } catch (error) {
@@ -300,22 +355,19 @@ export function GuestPlannerClient() {
     try {
       saveGuestImportDraft(preview);
       const importPath = withLocale("/planner/import", locale);
-      router.push(`${withLocale("/auth", locale)}?redirect=${encodeURIComponent(importPath)}`);
+      const { isAuthenticated, isGuest } = useAuthStore.getState();
+      router.push(isAuthenticated && !isGuest ? importPath : `${withLocale("/auth", locale)}?redirect=${encodeURIComponent(importPath)}`);
     } catch {
       setPreviewError(t("guestPlanner.errors.storage"));
     }
   }
 
-  const selectedPlaces = useMemo(() => {
-    const byId = new Map(catalog.map((place) => [place.id, place]));
-    return form.poiIds.flatMap((id) => byId.get(id) ? [byId.get(id)!] : []);
-  }, [catalog, form.poiIds]);
+  const selectedPlaces = form.poiIds.flatMap((id) => chosenPlaces[id] ?? catalog.find((place) => place.id === id) ?? []);
 
   const stepLabels = [t("guestPlanner.steps.details"), t("guestPlanner.steps.places"), t("guestPlanner.steps.preview"), t("guestPlanner.steps.transport")];
-  const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
-  const durationLabel = preview?.plan.route.durationSeconds != null
-    ? t("guestPlanner.preview.durationValue", { hours: Math.floor(preview.plan.route.durationSeconds / 3600), minutes: Math.round((preview.plan.route.durationSeconds % 3600) / 60) })
-    : null;
+  const numberFormat = useMemo(() => new Intl.NumberFormat(numberLocale(locale)), [locale]);
+  const duration = preview?.plan.route.durationSeconds != null ? guestRouteDuration(preview.plan.route.durationSeconds) : null;
+  const durationLabel = duration && t("guestPlanner.preview.durationValue", { hours: duration.hours, minutes: duration.minutes });
   const minStartDate = todayIsoDate();
   const maxEndDate = addDaysIso(form.startDate, 60);
 
@@ -463,17 +515,12 @@ export function GuestPlannerClient() {
                     const digits = event.target.value.replace(/\D/g, "");
                     if (!digits) {
                       setBudgetInput("");
-                      setForm((current) => ({ ...current, budget: 0, poiIds: current.budget !== 0 ? [] : current.poiIds }));
                       return;
                     }
                     const normalized = digits.replace(/^0+(?=\d)/, "");
                     const budget = Math.min(1_000_000, Number(normalized));
                     setBudgetInput(String(budget));
-                    setForm((current) => ({
-                      ...current,
-                      budget,
-                      poiIds: budget === 0 && current.budget !== 0 ? [] : current.poiIds,
-                    }));
+                    setForm((current) => ({ ...current, budget }));
                   }}
                   aria-invalid={!!errors.budget}
                   aria-describedby={errors.budget ? "guest-budget-error" : undefined}
@@ -508,7 +555,7 @@ export function GuestPlannerClient() {
               <span>{t("catalog.city")}</span>
               <select value={catalogCity} onChange={(event) => setCatalogCity(event.target.value)}>
                 <option value="">{t("catalog.allCities")}</option>
-                {catalogCities.map((city) => <option key={city} value={city}>{city}</option>)}
+                {catalogCities.map((city) => <option key={city} value={city}>{catalogLocalizedCityLabel(city, locale)}</option>)}
               </select>
             </label>
           </div>
@@ -530,24 +577,26 @@ export function GuestPlannerClient() {
                     <button data-testid={`guest-place-${place.id}`} type="button" className={styles.placeCard} aria-pressed={selected} onClick={() => togglePlace(place)}>
                       <span className={styles.placeIndex}>{selected ? form.poiIds.indexOf(place.id) + 1 : <Compass size={17} />}</span>
                       <span className={styles.placeMedia}>
-                        {place.image && <img className={styles.placePhoto} src={catalogPhotoApiUrl(place.id)} alt="" loading="lazy" decoding="async" onError={(event) => { (event.currentTarget.closest(`.${styles.placeShell}`) as HTMLElement | null)?.remove(); }} />}
+                        {place.image && <img className={styles.placePhoto} src={catalogPhotoApiUrl(place.id, place.image)} alt="" loading="lazy" decoding="async" onError={(event) => { (event.currentTarget.closest(`.${styles.placeShell}`) as HTMLElement | null)?.remove(); }} />}
                         <span className={styles.placeCategory}>{t(`catalog.categories.${place.category}`)}</span>
                       </span>
                       <span className={styles.placeBody}>
                         <strong>{place.name}</strong>
-                        <small>{[place.city, place.region].filter(Boolean).join(" · ") || t("guestPlanner.destinations.belarus")}</small>
+                        <small>{[catalogLocalizedMeta(place, "city", locale), catalogLocalizedMeta(place, "region", locale)].filter(Boolean).join(" · ") || t("guestPlanner.destinations.belarus")}</small>
                         <span>{place.description}</span>
                       </span>
                     </button>
                     <div className={styles.placeFooter}>
                       {(place.isFree || place.entryFee != null) && <span className={styles.placeMeta}>{place.isFree ? t("guestPlanner.places.free") : t("guestPlanner.places.fee", { amount: numberFormat.format(place.entryFee!) })}</span>}
+                      {place.image && place.photoCredit && <a className={styles.placeSource} href={place.photoCredit.sourceUrl ?? undefined} target="_blank" rel="noopener noreferrer" aria-label={t("catalog.photoCreditAria", { attribution: place.photoCredit.attribution, license: place.photoCredit.license })}>{place.photoCredit.attribution} · {place.photoCredit.license}</a>}
                     </div>
                   </div>
                 );
               })}
             </div>
           )}
-          {selectedPlaces.length > 0 && <div className={styles.selectionStrip}>{selectedPlaces.map((place, index) => <span key={place.id}>{index + 1}. {place.name}</span>)}</div>}
+          {!catalogLoading && !catalogError && catalogLeft > 0 && <div className={styles.actionsEnd}><button data-testid="guest-more-places" type="button" className={styles.secondaryButton} onClick={() => void loadCatalog(catalogPage + 1)} disabled={catalogLoadingMore}>{t("guestPlanner.places.more", { count: catalogLeft })}</button></div>}
+          {selectedPlaces.length > 0 && <div className={styles.selectionStrip}>{selectedPlaces.map((place, index) => <span key={place.id}>{index + 1}. {place.names[locale]}</span>)}</div>}
           <div className={styles.actionsSplit}><button type="button" className={styles.secondaryButton} onClick={() => goToStep(1)}><ArrowLeft size={17} />{t("guestPlanner.actions.back")}</button><button data-testid="guest-build" type="button" className={styles.primaryButton} onClick={() => void buildPreview()} disabled={previewLoading}>{previewLoading ? t("guestPlanner.actions.building") : t("guestPlanner.actions.build")}<ArrowRight size={17} /></button></div>
           {previewError && <p role="alert" className={styles.inlineAlert}>{previewError}</p>}
         </section>
@@ -572,7 +621,7 @@ export function GuestPlannerClient() {
               {preview.plan.budget === 0 && <div className={styles.walkSuggestion}><Footprints size={18} />{t("guestPlanner.zeroBudget.preview")}</div>}
               <ol className={styles.routeList} aria-label={t("guestPlanner.preview.textAlternative")}>
                 <li className={styles.departureStop}><span>0</span><div><strong>{preview.plan.departure.label}</strong><small>{t("guestPlanner.preview.transitOnly")}</small></div></li>
-                {preview.plan.places.map((place, index) => <li key={place.id}><span>{index + 1}</span><div><strong>{place.name}</strong><small>{[place.city, place.region].filter(Boolean).join(" · ")}</small></div></li>)}
+                {preview.plan.places.map((place, index) => <li key={place.id}><span>{index + 1}</span><div><strong>{place.name}</strong><small>{[catalogLocalizedMeta(place, "city", locale), catalogLocalizedMeta(place, "region", locale)].filter(Boolean).join(" · ")}</small></div></li>)}
               </ol>
             </aside>
           </div>

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { query, withTransaction } from "../../db.js";
+import { lockTrip, query, withTransaction } from "../../db.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { assertTripMember, authorizeTrip } from "../access.js";
 import { touchTrip } from "../onboarding.js";
@@ -11,7 +11,9 @@ import { toDateKey } from "../../lib/dates.js";
 import { syncRouteFromCalendar } from "../routeFromCalendar.js";
 import { catalogPhotoPublicPath } from "../../catalog/photos.js";
 import { ensureCalendarMatchesRoute } from "../calendarFromRoute.js";
-import { loadTripTravelDates } from "../../lib/tripTravelDates.js";
+import { existingBookingIds } from "../bookingLinks.js";
+import { CALENDAR_EVENT_TYPES } from "../calendarEventTypes.js";
+import { ensureTripTravelDatesInTx, loadTripTravelDates } from "../../lib/tripTravelDates.js";
 import { strictIsoDate } from "../../lib/strictTripDates.js";
 
 export const calendarRouter = Router({ mergeParams: true });
@@ -35,7 +37,8 @@ calendarRouter.get("/", async (req: AuthedRequest, res) => {
     eventsQuery += ` AND date >= $2 AND date <= $3`;
     params.push(from, to);
   }
-  eventsQuery += ` ORDER BY date ASC, position ASC`;
+  // `position` counts through the trip or inside a day, depending on who wrote the row: it only breaks ties.
+  eventsQuery += ` ORDER BY date ASC, start_time ASC NULLS LAST, position ASC`;
 
   let events = await query<{
     id: string;
@@ -62,10 +65,10 @@ calendarRouter.get("/", async (req: AuthedRequest, res) => {
     image: string | null;
     stop_type: string;
     requires_user_choice: boolean;
-    has_stored_photo: boolean;
+    photo_hash: string | null;
   }>(
     `SELECT rs.id AS stop_id, rs.place_id, rs.image, rs.stop_type, rs.requires_user_choice,
-            (lcp.catalog_id IS NOT NULL) AS has_stored_photo
+            lcp.content_hash AS photo_hash
      FROM route_stops rs
      LEFT JOIN location_catalog_photos lcp ON lcp.catalog_id = rs.place_id
      WHERE rs.trip_id = $1`,
@@ -74,7 +77,7 @@ calendarRouter.get("/", async (req: AuthedRequest, res) => {
   const routeStopImageByEventId = new Map(
     routeStopPhotos.map((stop) => [
       `cal-stop-${tripId}-${stop.stop_id}`,
-      (stop.place_id && stop.has_stored_photo ? catalogPhotoPublicPath(stop.place_id) : null) ||
+      (stop.place_id && stop.photo_hash ? catalogPhotoPublicPath(stop.place_id, stop.photo_hash) : null) ||
         stop.image?.trim() ||
         undefined,
     ])
@@ -152,10 +155,12 @@ calendarRouter.get("/", async (req: AuthedRequest, res) => {
   });
 });
 
+const eventTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
 const eventSchema = z.object({
   id: z.string().optional(),
   date: z.string().refine(strictIsoDate),
-  type: z.enum(["flight", "hotel", "activity", "walk", "route-stop", "restaurant", "fuel", "transport"]),
+  type: z.enum(CALENDAR_EVENT_TYPES),
   title: z.string().trim().min(1).max(200),
   title_key: z.string().optional(),
   tag: z.string().optional(),
@@ -163,15 +168,39 @@ const eventSchema = z.object({
   lines: z.array(z.any()).optional(),
   image: z.string().optional(),
   booking_id: z.string().optional().nullable(),
-  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  time: eventTime.optional(),
   position: z.number().int().min(0).max(500).optional(),
 });
+
+const batchSchema = z.object({
+  events: z
+    .array(
+      eventSchema.extend({
+        // Where the event stood when the visitor opened the calendar.
+        previous_date: z.string().refine(strictIsoDate).optional(),
+        previous_time: eventTime.nullable().optional(),
+      })
+    )
+    .min(1)
+    .max(200),
+  // IDs of the changed days in display order. It settles events that start at the same time.
+  order: z.array(z.string()).max(500).optional(),
+});
+
+/** Events the server builds from the route and bookings. A client may change them, never create them. */
+const GENERATED_EVENT_ID = /^(?:cal-stop-|cal-leg-|cal-booking-|local-route-)/;
+
+const STALE_CALENDAR = { error: "The calendar has changed since it was loaded", code: "CALENDAR_STALE" };
 
 /** Prevent user-added events from silently expanding the committed travel window. */
 async function eventDatesWithinTrip(tripId: string, dates: string[]): Promise<boolean> {
   return withTransaction(async (client) => {
     const window = await loadTripTravelDates(client, tripId);
-    return !window || dates.every((date) => date >= window.startDate && date <= window.endDate);
+    if (!window) return true;
+    if (dates.some((date) => date < window.startDate || date > window.endDate)) return false;
+    // A trip without chosen dates keeps the ones its first content was put on.
+    await ensureTripTravelDatesInTx(client, tripId);
+    return true;
   });
 }
 
@@ -187,6 +216,10 @@ calendarRouter.put("/events", async (req: AuthedRequest, res) => {
     return res.status(409).json({ error: "Event is outside trip dates", code: "CALENDAR_DATE_OUT_OF_RANGE" });
   }
   const id = parsed.data.id ?? uuid();
+  if (GENERATED_EVENT_ID.test(id) && !(await query("SELECT 1 FROM calendar_events WHERE id = $1", [id])).length) {
+    return res.status(409).json(STALE_CALENDAR);
+  }
+  const bookingIds = await existingBookingIds(tripId, [parsed.data.booking_id]);
   const saved = await query<{ id: string }>(
     `INSERT INTO calendar_events (id, trip_id, date, type, title_key, title, tag_key, tag, lines_json, image, booking_id, start_time, position)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::time, $13)
@@ -215,7 +248,7 @@ calendarRouter.put("/events", async (req: AuthedRequest, res) => {
       parsed.data.tag ?? null,
       JSON.stringify(parsed.data.lines ?? []),
       parsed.data.image ?? null,
-      parsed.data.booking_id ?? null,
+      parsed.data.booking_id && bookingIds.has(parsed.data.booking_id) ? parsed.data.booking_id : null,
       parsed.data.time ?? null,
       parsed.data.position ?? 0,
     ]
@@ -232,7 +265,7 @@ calendarRouter.put("/events/batch", async (req: AuthedRequest, res) => {
   const access = await assertTripMember(tripId, req.user!.sub, "calendar:write");
   if (!access) return res.status(404).json({ error: "Trip not found" });
 
-  const parsed = z.object({ events: z.array(eventSchema).min(1).max(200) }).safeParse(req.body);
+  const parsed = batchSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
 
   if (!(await eventDatesWithinTrip(tripId, parsed.data.events.map((event) => event.date)))) {
@@ -243,6 +276,7 @@ calendarRouter.put("/events/batch", async (req: AuthedRequest, res) => {
   if (new Set(requestedIds).size !== requestedIds.length) {
     return res.status(400).json({ error: "Duplicate event IDs", code: "CALENDAR_DUPLICATE_IDS" });
   }
+  const bookingIds = await existingBookingIds(tripId, parsed.data.events.map((event) => event.booking_id));
   const values: unknown[] = [];
   const tuples = parsed.data.events.map((event, index) => {
     const offset = index * 13;
@@ -257,21 +291,39 @@ calendarRouter.put("/events/batch", async (req: AuthedRequest, res) => {
       event.tag ?? null,
       JSON.stringify(event.lines ?? []),
       event.image ?? null,
-      event.booking_id ?? null,
+      event.booking_id && bookingIds.has(event.booking_id) ? event.booking_id : null,
       event.time ?? null,
       event.position ?? 0,
     );
     return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7}, $${offset + 8}, $${offset + 9}::jsonb, $${offset + 10}, $${offset + 11}, $${offset + 12}::time, $${offset + 13})`;
   });
 
-  const saved = await withTransaction(async (client) => {
+  const conflict = await withTransaction(async (client) => {
+    await lockTrip(client, tripId);
     // Lock any existing rows, then block cross-trip conflicts before any upsert.
     if (requestedIds.length > 0) {
-      const existing = await client.query<{ id: string; trip_id: string }>(
-        `SELECT id, trip_id FROM calendar_events WHERE id = ANY($1::text[]) FOR UPDATE`,
+      const existing = await client.query<{ id: string; trip_id: string; date: string; time: string | null }>(
+        `SELECT id, trip_id, date::text AS date, to_char(start_time, 'HH24:MI') AS time
+         FROM calendar_events WHERE id = ANY($1::text[]) FOR UPDATE`,
         [requestedIds]
       );
-      if (existing.rows.some((event) => event.trip_id !== tripId)) return null;
+      // In PostgreSQL a conflicting row can be skipped by ON CONFLICT WHERE.
+      // Pre-checking conflicts in a transaction prevents any partial writes.
+      if (existing.rows.some((event) => event.trip_id !== tripId)) {
+        return { error: "Event belongs to another trip", code: "CALENDAR_EVENT_ID_CONFLICT" };
+      }
+      // A page opened earlier must not bring back a deleted event or undo somebody else's move.
+      const current = new Map(existing.rows.map((event) => [event.id, event]));
+      const stale = parsed.data.events.some((event) => {
+        if (!event.id) return false;
+        const row = current.get(event.id);
+        return (
+          !row ||
+          (event.previous_date !== undefined && event.previous_date !== row.date) ||
+          (event.previous_time !== undefined && event.previous_time !== row.time)
+        );
+      });
+      if (stale) return STALE_CALENDAR;
     }
     const result = await client.query<{ id: string }>(
     `INSERT INTO calendar_events (
@@ -295,13 +347,18 @@ calendarRouter.put("/events/batch", async (req: AuthedRequest, res) => {
     values,
     );
     if (result.rows.length !== parsed.data.events.length) throw new Error("Calendar event upsert failed");
-    return result.rows;
+    if (parsed.data.order?.length) {
+      await client.query(
+        `UPDATE calendar_events AS event
+         SET position = shown.place - 1
+         FROM unnest($1::text[]) WITH ORDINALITY AS shown(id, place)
+         WHERE event.id = shown.id AND event.trip_id = $2`,
+        [parsed.data.order, tripId]
+      );
+    }
+    return null;
   });
-  if (!saved) {
-    // In PostgreSQL a conflicting row can be skipped by ON CONFLICT WHERE.
-    // Pre-checking conflicts in a transaction prevents any partial writes.
-    return res.status(409).json({ error: "Event belongs to another trip", code: "CALENDAR_EVENT_ID_CONFLICT" });
-  }
+  if (conflict) return res.status(409).json(conflict);
 
   await touchTrip(tripId);
   hub.broadcast(tripId, { type: "calendar_updated" });

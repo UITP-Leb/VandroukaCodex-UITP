@@ -8,7 +8,9 @@ import { safeJSON } from "../mapper.js";
 import { loadBookingsSection } from "../sectionLoaders.js";
 import { hub } from "../../ws/hub.js";
 import { uuid } from "../../lib/ids.js";
+import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from "../../lib/textLimits.js";
 import { rebuildCalendarFromRouteInTx } from "../calendarFromRoute.js";
+import { budgetCurrencySchema, exceedsBudgetCap } from "../budgetCurrency.js";
 import {
   removeBookingBudgetExpense,
   syncConfirmedBookingToBudget,
@@ -65,12 +67,14 @@ bookingsRouter.get("/", async (req: AuthedRequest, res) => {
 });
 
 const bookingCreateSchema = z.object({
+  /** Chosen by the client, so that a repeated request records one booking. */
+  id: z.string().uuid().optional(),
   type: z.enum(["ticket", "hotel", "transfer", "activity", "food", "other"]),
   category: z.string(),
-  title: z.string().min(1),
-  description: z.string().optional(),
-  amount: z.number().finite().min(0).max(1_000_000),
-  currency: z.string().optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
+  amount: z.number().finite().min(0),
+  currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
   paidBy: z.string().optional(),
   split_with: z.array(z.string()).optional(),
@@ -81,10 +85,13 @@ const bookingCreateSchema = z.object({
   offer_id: z.string().optional(),
 });
 
-/** Same active-participant boundary as the group expense ledger. */
+/**
+ * Same active-participant boundary as the group expense ledger. Whoever is named in the stored booking
+ * may stay in it: a payment shared with somebody who has left can still be cancelled or corrected.
+ */
 async function validateBookingParticipants(
   tripId: string, actorId: string, actorRole: string,
-  paidBy: string, splitWith: string[]
+  paidBy: string, splitWith: string[], alreadyNamed: string[] = []
 ): Promise<{ status: number; code: string } | null> {
   if (actorRole === "member" && paidBy !== actorId) {
     return { status: 403, code: "BOOKING_PAYER_FORBIDDEN" };
@@ -97,12 +104,15 @@ async function validateBookingParticipants(
      WHERE trip_id = $1 AND COALESCE(status, 'active') NOT IN ('removed','left','declined','inactive')`,
     [tripId]
   );
-  const memberIds = new Set(active.map((row) => row.user_id));
+  const memberIds = new Set([...active.map((row) => row.user_id), ...alreadyNamed]);
   if (!memberIds.has(paidBy) || splitWith.some((id) => !memberIds.has(id))) {
     return { status: 400, code: "BOOKING_PARTICIPANT_NOT_FOUND" };
   }
   return null;
 }
+
+/** A confirmed payment becomes an expense of the budget, so it has the same limit. */
+const OVER_CAP = { status: 400, code: "BUDGET_CAP_EXCEEDED", error: "Amount exceeds 1,000,000 BYN equivalent" };
 
 type BookingChange =
   | { ok: true; row: BookingRow; affectsPlan: boolean }
@@ -142,12 +152,16 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
   const parsed = bookingCreateSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
 
-  const id = uuid();
+  const id = parsed.data.id ?? uuid();
   const status = parsed.data.status ?? "pending";
   const paidBy = parsed.data.paid_by ?? parsed.data.paidBy ?? req.user!.sub;
   const splitWith = parsed.data.split_with ?? parsed.data.splitWith ?? [];
+  const currency = parsed.data.currency ?? access.trip.currency ?? "BYN";
   if (status === "confirmed" && parsed.data.amount <= 0) {
     return res.status(400).json({ error: "Confirmed booking requires a positive amount", code: "BOOKING_AMOUNT_INVALID" });
+  }
+  if (exceedsBudgetCap(parsed.data.amount, currency)) {
+    return res.status(OVER_CAP.status).json({ error: OVER_CAP.error, code: OVER_CAP.code });
   }
 
   const result = await changeTripBookings(tripId, async (client): Promise<BookingChange> => {
@@ -159,6 +173,7 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
          id, trip_id, type, category, title, description, amount, currency,
          paid_by, split_with, status, details_json, transport_mode, offer_id
        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)
+       ON CONFLICT (id) DO NOTHING
        RETURNING *`,
       [
         id,
@@ -168,7 +183,7 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
         parsed.data.title,
         parsed.data.description ?? null,
         parsed.data.amount,
-        parsed.data.currency ?? access.trip.currency ?? "USD",
+        currency,
         paidBy,
         splitWith,
         status,
@@ -177,7 +192,12 @@ bookingsRouter.post("/", async (req: AuthedRequest, res) => {
         parsed.data.offer_id ?? null,
       ]
     );
-    const row = inserted.rows[0]!;
+    const row = inserted.rows[0];
+    if (!row) {
+      const recorded = await client.query<BookingRow>("SELECT * FROM trip_bookings WHERE id = $1 AND trip_id = $2", [id, tripId]);
+      if (!recorded.rows[0]) return { ok: false, status: 409, error: "Booking id is taken", code: "BOOKING_ID_TAKEN" };
+      return { ok: true, row: recorded.rows[0], affectsPlan: false };
+    }
     if (status === "confirmed") await syncConfirmedBookingToBudget(tripId, row);
     return { ok: true, row, affectsPlan: status === "confirmed" };
   });
@@ -190,10 +210,10 @@ const bookingPatchSchema = z.object({
   status: z.enum(["pending", "confirmed", "cancelled"]).optional(),
   type: z.enum(["ticket", "hotel", "transfer", "activity", "food", "other"]).optional(),
   category: z.string().optional(),
-  title: z.string().min(1).optional(),
-  description: z.string().optional(),
-  amount: z.number().finite().min(0).max(1_000_000).optional(),
-  currency: z.string().optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH).optional(),
+  description: z.string().max(MAX_TEXT_LENGTH).optional(),
+  amount: z.number().finite().min(0).optional(),
+  currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
   paidBy: z.string().optional(),
   split_with: z.array(z.string()).optional(),
@@ -219,11 +239,20 @@ bookingsRouter.patch("/:bookingId", async (req: AuthedRequest, res) => {
     );
     const booking = found.rows[0];
     if (!booking) return { ok: false, status: 404, error: "Booking not found" };
+    if (access.role === "member" && booking.paid_by !== req.user!.sub) {
+      return { ok: false, status: 403, error: "Only the payer or the organizer can change a booking", code: "BOOKING_PAYER_FORBIDDEN" };
+    }
 
     const oldStatus = booking.status;
     const newStatus = patch.status ?? oldStatus;
     if (newStatus === "confirmed" && (patch.amount ?? Number(booking.amount)) <= 0) {
       return { ok: false, status: 400, error: "Confirmed booking requires a positive amount", code: "BOOKING_AMOUNT_INVALID" };
+    }
+    if (
+      (patch.amount !== undefined || patch.currency !== undefined) &&
+      exceedsBudgetCap(patch.amount ?? Number(booking.amount), patch.currency ?? booking.currency)
+    ) {
+      return { ok: false, ...OVER_CAP };
     }
     const paidBy = patch.paid_by ?? patch.paidBy;
     const splitWith = patch.split_with ?? patch.splitWith;
@@ -232,7 +261,8 @@ bookingsRouter.patch("/:bookingId", async (req: AuthedRequest, res) => {
       req.user!.sub,
       access.role,
       paidBy ?? booking.paid_by,
-      splitWith ?? booking.split_with ?? []
+      splitWith ?? booking.split_with ?? [],
+      [booking.paid_by, ...(booking.split_with ?? [])]
     );
     if (participantError) return { ok: false, ...participantError, error: "Invalid booking participants" };
 
@@ -281,16 +311,20 @@ bookingsRouter.delete("/:bookingId", async (req: AuthedRequest, res) => {
   if (!access) return res.status(404).json({ error: "Trip not found" });
 
   const result = await changeTripBookings(tripId, async (client): Promise<BookingChange> => {
-    const deleted = await client.query<BookingRow>(
-      "DELETE FROM trip_bookings WHERE id = $1 AND trip_id = $2 RETURNING *",
+    const found = await client.query<BookingRow>(
+      "SELECT * FROM trip_bookings WHERE id = $1 AND trip_id = $2 FOR UPDATE",
       [req.params.bookingId, tripId]
     );
-    const row = deleted.rows[0];
+    const row = found.rows[0];
     if (!row) return { ok: false, status: 404, error: "Booking not found" };
+    if (access.role === "member" && row.paid_by !== req.user!.sub) {
+      return { ok: false, status: 403, error: "Only the payer or the organizer can delete a booking", code: "BOOKING_PAYER_FORBIDDEN" };
+    }
+    await client.query("DELETE FROM trip_bookings WHERE id = $1 AND trip_id = $2", [row.id, tripId]);
     if (row.status === "confirmed") await removeBookingBudgetExpense(tripId, row.id);
     return { ok: true, row, affectsPlan: row.status === "confirmed" };
   });
 
-  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
   res.status(204).end();
 });

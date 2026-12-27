@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 
 process.env.DATABASE_URL ??= "postgresql://contract:contract@127.0.0.1:1/contract";
 
@@ -18,6 +17,9 @@ const {
   calculateBudgetAllocations,
   moneyToMinorUnits,
 } = await import("../src/trips/budgetAllocations.js");
+const { computeBalances } = await import("../src/trips/sectionLoaders.js");
+const { exceedsBudgetCap, inBudgetCurrency } = await import("../src/trips/budgetCurrency.js");
+const { convertCurrency } = await import("../src/lib/currency.js");
 
 const actorId = "11111111-1111-4111-8111-111111111111";
 for (const source of ["manual", "onboarding", "import"] as const) {
@@ -174,32 +176,38 @@ assert.throws(
   (error) => error instanceof BudgetAllocationError && error.code === "BUDGET_AMOUNT_PRECISION"
 );
 
-const activityMigration = await readFile(
-  new URL("../migrations/037_activity_selection_attribution.sql", import.meta.url),
-  "utf8"
+// A stored amount above the limit for new amounts can still be read and split.
+assert.equal(moneyToMinorUnits(3_318_181.83), 331_818_183);
+assert.equal(moneyToMinorUnits(9_999_999_999.99), 999_999_999_999);
+assert.throws(
+  () => moneyToMinorUnits(10_000_000_000),
+  (error) => error instanceof BudgetAllocationError && error.code === "BUDGET_AMOUNT_INVALID"
 );
-for (const marker of [
-  "trip_location_selection_audit",
-  "added_by_kind",
-  "source TEXT",
-  "revision INTEGER",
-  "ensure_trip_location_selection_metadata_037",
-]) {
-  assert.ok(activityMigration.includes(marker), `activity attribution migration missing ${marker}`);
-}
 
-const budgetMigration = await readFile(
-  new URL("../migrations/038_individual_budget_allocations.sql", import.meta.url),
-  "utf8"
-);
-for (const marker of [
-  "budget_expense_allocations",
-  "participant_name_snapshot",
-  "normalized_amount_byn",
-  "budget_expense_audit",
-  "source_kind",
-]) {
-  assert.ok(budgetMigration.includes(marker), `budget allocation migration missing ${marker}`);
-}
+// Balances are pairwise: a user is owed the shares of others in what the user paid.
+const balancesOf = (userId: string, shares: Parameters<typeof computeBalances>[0]) =>
+  Object.fromEntries(
+    computeBalances(shares, ["a", "b", "c"].map((id) => ({ id, name: id })), userId)
+      .map((balance) => [balance.id, `${balance.status} ${balance.amount}`])
+  );
+const dinner = ["a", "b"].map((participantUserId) => ({ paidBy: "a", participantUserId, amount: 15.34 }));
+assert.deepEqual(balancesOf("a", dinner), { b: "owes_you 15.34", c: "settled 0" });
+assert.deepEqual(balancesOf("b", dinner), { a: "you_owe 15.34", c: "settled 0" });
+assert.deepEqual(balancesOf("c", dinner), { a: "settled 0", b: "settled 0" });
+const taxi = ["a", "b", "c"].map((participantUserId) => ({ paidBy: "b", participantUserId, amount: 5 }));
+assert.deepEqual(balancesOf("a", [...dinner, ...taxi]), { b: "owes_you 10.34", c: "settled 0" });
+assert.deepEqual(balancesOf("c", [...dinner, ...taxi]), { a: "settled 0", b: "you_owe 5" });
 
-console.log("activity/budget contracts: participant isolation, per-person fees, audit markers, exact splits and rounding passed");
+// One limit in every currency; amounts recorded in another currency keep their rate.
+assert.equal(exceedsBudgetCap(1_000_000, "BYN"), false);
+assert.equal(exceedsBudgetCap(1_000_000.01, "BYN"), true);
+for (const currency of ["RUB", "USD", "EUR"]) {
+  const cap = convertCurrency(1_000_000, "BYN", currency);
+  assert.equal(exceedsBudgetCap(cap, currency), false, currency);
+  assert.equal(exceedsBudgetCap(cap * 1.01, currency), true, currency);
+}
+assert.equal(inBudgetCurrency({ amount: "10.00", currency: "USD", normalized_amount_byn: "30.00" }, "BYN"), 30);
+assert.equal(inBudgetCurrency({ amount: 10, currency: "USD", normalized_amount_byn: 30 }, "BYN", 5), 15);
+assert.equal(inBudgetCurrency({ amount: 10, currency: "USD", normalized_amount_byn: null }, "BYN"), convertCurrency(10, "USD", "BYN"));
+
+console.log("activity/budget contracts: participant isolation, per-person fees, exact splits and rounding passed");

@@ -12,14 +12,37 @@ function parseActionLabel(label: string): { verb: string; target: string } {
   return { verb: label.slice(0, idx).trim(), target: label.slice(idx + 1).trim() };
 }
 
-async function resolveCatalogStop(name: string): Promise<RouteStopPayload> {
-  const res = await api.get<{
-    items?: Array<{ id: string; name: string; coordinates?: [number, number]; description?: string }>;
-  }>(`/locations/catalog?q=${encodeURIComponent(name)}&limit=8`, { skipAuth: true });
-  const item = (res.items ?? []).find((candidate) => {
-    const coords = candidate.coordinates;
-    return Array.isArray(coords) && coords.length === 2 && coords.every(Number.isFinite);
+interface CatalogStopCandidate {
+  id: string;
+  name: string;
+  names?: Record<string, string> | null;
+  aliases?: string[];
+  coordinates?: [number, number];
+  description?: string;
+}
+
+function normalizePlaceName(value: string): string {
+  return value.toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/** The search also returns places that only resemble the name: they were not on the card. */
+export function findPlaceByExactName(items: CatalogStopCandidate[], name: string): CatalogStopCandidate | undefined {
+  const wanted = normalizePlaceName(name);
+  if (!wanted) return undefined;
+  return items.find((item) => {
+    const coords = item.coordinates;
+    return Array.isArray(coords) && coords.length === 2 && coords.every(Number.isFinite)
+      && [item.name, ...Object.values(item.names ?? {}), ...(item.aliases ?? [])]
+        .some((value) => typeof value === "string" && normalizePlaceName(value) === wanted);
   });
+}
+
+async function resolveCatalogStop(name: string): Promise<RouteStopPayload> {
+  const res = await api.get<{ items?: CatalogStopCandidate[] }>(
+    `/locations/catalog?q=${encodeURIComponent(name)}&limit=8`,
+    { skipAuth: true },
+  );
+  const item = findPlaceByExactName(res.items ?? [], name);
   if (!item?.coordinates) {
     throw new Error(`No catalog coordinates for ${name}`);
   }
@@ -65,43 +88,47 @@ export async function handleTripChatCardAction(
   const { verb, target } = parseActionLabel(label);
   const addToRoute = t("tripWorkspace.cards.addToRoute");
   const vote = t("tripWorkspace.cards.vote");
-  const pick = t("tripWorkspace.cards.pick");
   const applyRoute = t("tripWorkspace.cards.applyRoute");
   const applyBudget = t("tripWorkspace.cards.applyBudget");
   const apply = t("tripWorkspace.cards.apply");
   const book = t("tripWorkspace.cards.book");
   const mockMode = options?.mockMode ?? false;
 
-  const alesyaAdded = (name: string) =>
-    t("tripWorkspace.chat.alesyaAddedToRoute", { name });
+  /** In a real trip a short notice is enough: only the demo chat answers for Alesya. */
+  const confirm = (notice: string, demoReply: string): CardActionResult => {
+    if (mockMode) return { ok: true, alesyaText: demoReply };
+    showToast.success(notice);
+    return { ok: true };
+  };
+  const placeAdded = () => confirm(
+    t("tripWorkspace.chat.addedToRoute", { name: target }),
+    t("tripWorkspace.chat.alesyaAddedToRoute", { name: target }),
+  );
 
   try {
-    if (verb === addToRoute || label.startsWith(addToRoute)) {
-      const placeName = target || verb;
-      if (!mockMode) {
-        await appendRouteStop(tripId, placeName);
-      }
-      return { ok: true, alesyaText: alesyaAdded(placeName) };
+    // An old card may have a button without a place: there is nothing to add then.
+    const addsPlace = label.startsWith(addToRoute) || label.startsWith(vote);
+    if (addsPlace && !target) {
+      showToast.error(t("tripWorkspace.chat.actionFailed"));
+      return { ok: false };
     }
 
-    if (verb === vote || label.startsWith(vote)) {
-      const option = target || t("tripWorkspace.chat.hotelOptionFallback");
-      if (!mockMode && target) {
+    if (label.startsWith(addToRoute)) {
+      if (!mockMode) {
+        await appendRouteStop(tripId, target);
+      }
+      return placeAdded();
+    }
+
+    if (label.startsWith(vote)) {
+      if (!mockMode) {
         await appendRouteStop(
           tripId,
           target,
           t("tripWorkspace.chat.hotelStopNote")
         );
       }
-      return { ok: true, alesyaText: alesyaAdded(option) };
-    }
-
-    if (verb === pick || label.startsWith(pick)) {
-      const name = target || pick;
-      if (!mockMode && target) {
-        await appendRouteStop(tripId, target);
-      }
-      return { ok: true, alesyaText: alesyaAdded(name) };
+      return placeAdded();
     }
 
     if (verb === applyRoute || label.startsWith(applyRoute)) {
@@ -110,16 +137,13 @@ export async function handleTripChatCardAction(
         showToast.error(t("tripWorkspace.chat.actionFailed"));
         return { ok: false };
       }
-      if (!mockMode && stops.length > 0) {
+      if (!mockMode) {
         await replaceRouteStops(tripId, stops);
-        showToast.success(t("tripWorkspace.chat.routeApplied"));
       }
-      return {
-        ok: true,
-        alesyaText: t(
-          "tripWorkspace.chat.alesyaRouteApplied", { count: stops.length || 0 }
-        ),
-      };
+      return confirm(
+        t("tripWorkspace.chat.routeApplied"),
+        t("tripWorkspace.chat.alesyaRouteApplied", { count: stops.length }),
+      );
     }
 
     if (verb === applyBudget || label.startsWith(applyBudget)) {
@@ -128,14 +152,8 @@ export async function handleTripChatCardAction(
       if (!mockMode && Number.isFinite(parsed) && parsed > 0) {
         await saveTripBudget(tripId, { total_budget: parsed });
         useTripsStore.getState().updateTrip(tripId, { totalBudget: parsed });
-        showToast.success(t("tripWorkspace.chat.budgetApplied"));
       }
-      return {
-        ok: true,
-        alesyaText: t(
-          "tripWorkspace.chat.alesyaBudgetApplied"
-        ),
-      };
+      return confirm(t("tripWorkspace.chat.budgetApplied"), t("tripWorkspace.chat.alesyaBudgetApplied"));
     }
 
     if (verb === apply || label.startsWith(apply)) {

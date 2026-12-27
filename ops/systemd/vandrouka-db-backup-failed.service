@@ -1,0 +1,10 @@
+[Unit]
+Description=Letter about a failed Vandrouka PostgreSQL backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=__SERVER_DIR__
+Environment=NODE_ENV=production
+Environment=APP_ENV=production
+ExecStart=__NPM_BIN__ run backup:report-failure

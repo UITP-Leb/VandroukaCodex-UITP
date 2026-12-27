@@ -97,6 +97,11 @@
     }
   }
 
+  // Five fields at their full widths need 806px; below that they share the row.
+  @media (max-width: 853px) {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) repeat(2, minmax(0, 0.65fr)) minmax(0, 1fr);
+  }
+
   @media (max-width: $bp-md) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -184,6 +189,21 @@
   &:hover img {
     transform: scale(1.04);
   }
+}
+
+.photoCredit {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 7px;
+  overflow: hidden;
+  border-radius: $radius-control;
+  background: color-mix(in srgb, var(--c-surface) 90%, transparent);
+  color: var(--c-text-muted);
+  font-size: $fs-11;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inlineBadge {

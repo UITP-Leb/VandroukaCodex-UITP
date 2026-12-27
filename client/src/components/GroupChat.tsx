@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, Bot, Info, Loader2, Maximize2, MessageCircle, Minimize2, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -41,6 +41,8 @@ interface GroupChatProps {
   toolbarPortal?: HTMLElement | null;
   /** Prefill compose input (e.g. @mention from participants panel). */
   composePrefill?: string | null;
+  /** Called when the prefill is in the field, so that the same text can be asked for again. */
+  onPrefillUsed?: () => void;
   /** Persist Alesya card button actions to backend. */
   onCardAction?: (label: string) => void | Promise<void>;
 }
@@ -59,6 +61,7 @@ export function GroupChat({
   alesyaBranding = false,
   toolbarPortal = null,
   composePrefill = null,
+  onPrefillUsed,
   onCardAction,
 }: GroupChatProps) {
   const { t } = useTranslation();
@@ -70,9 +73,17 @@ export function GroupChat({
   const [fullscreen, setFullscreen] = useState(false);
   const isSearching = query.trim().length > 0;
   const alesya = useAlesyaInChat(room);
-  const scroll = useChatScroll(room, isSearching);
-  const composer = useChatComposer(room, scroll, alesya, { isOpen, onOpen, onRegisterSend, prefill: composePrefill });
-  const actions = useMessageActions(room);
+  const rowOffsetRef = useRef<(messageId: string) => number | undefined>(() => undefined);
+  const scroll = useChatScroll(room, isSearching, rowOffsetRef);
+  const composer = useChatComposer(room, scroll, alesya, {
+    isOpen,
+    onOpen,
+    onRegisterSend,
+    prefill: composePrefill,
+    onPrefillUsed,
+    draftKey: `${currentUserId}:${groupId}`,
+  });
+  const actions = useMessageActions(room, composer.cancelReply);
   const location = useLocationSharing(room);
 
   const filteredMessages = useMemo(() => {
@@ -99,14 +110,28 @@ export function GroupChat({
     count: chatMessages.length,
     getScrollElement: () => scroll.messagesContainerRef.current,
     estimateSize: () => 96,
+    // Older messages come before the others: a measured height belongs to its message, not to the number.
+    getItemKey: useCallback((index: number) => chatMessages[index].id, [chatMessages]),
     overscan: 12,
   });
+  useLayoutEffect(() => {
+    rowOffsetRef.current = (messageId) => {
+      if (!useVirtualMessages) return undefined;
+      const index = chatMessages.findIndex((message) => message.id === messageId);
+      return index < 0 ? undefined : messageVirtualizer.getOffsetForIndex(index, "start")?.[0];
+    };
+  }, [chatMessages, messageVirtualizer, useVirtualMessages]);
   const quickMessages = t("groupChatExtra.quickMessages", { returnObjects: true });
   const quickMessageItems = Array.isArray(quickMessages) ? (quickMessages as string[]) : [];
   const alesyaHint = alesyaBranding ? t("tripWorkspace.chat.alesyaHint") : t("groupsMessenger.aiGuideHint");
   const humanTypingUsers = connection.typingUsers.filter((typingUser) => typingUser.userId !== ALESYA_ID);
 
-  const { followIfNearBottom } = scroll;
+  const { followIfNearBottom, holdEnd } = scroll;
+  const virtualHeight = useVirtualMessages ? messageVirtualizer.getTotalSize() : 0;
+  useLayoutEffect(() => {
+    if (virtualHeight) holdEnd();
+  }, [virtualHeight, holdEnd]);
+
   useEffect(() => {
     if (alesya.typing && !isSearching) followIfNearBottom();
   }, [alesya.typing, followIfNearBottom, isSearching]);
@@ -114,22 +139,24 @@ export function GroupChat({
   const markReadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { localOnly } = room;
   const { markAsRead } = connection;
+  const tripId = trip?.id;
+  const lastMessageId = messages.at(-1)?.id;
+  const lastReadMessageId = trip?.lastReadMessageId;
   useEffect(() => {
-    if (!isOpen || !trip || localOnly || isSearching) return;
-    const last = messages.at(-1);
-    if (!last) return;
+    if (!isOpen || !tripId || localOnly || isSearching) return;
+    if (!lastMessageId || lastMessageId === lastReadMessageId) return;
     if (markReadTimer.current) clearTimeout(markReadTimer.current);
     markReadTimer.current = setTimeout(() => {
       if (markAsRead) {
-        void markAsRead(last.id);
+        void markAsRead(lastMessageId);
       } else {
-        void markChatRead(trip.id, last.id);
+        void markChatRead(tripId, lastMessageId);
       }
     }, 800);
     return () => {
       if (markReadTimer.current) clearTimeout(markReadTimer.current);
     };
-  }, [isOpen, trip, messages, localOnly, isSearching, markAsRead, markChatRead]);
+  }, [isOpen, tripId, lastMessageId, lastReadMessageId, localOnly, isSearching, markAsRead, markChatRead]);
 
   const handleCardAction = async (label: string) => {
     if (onCardAction) {
@@ -184,6 +211,7 @@ export function GroupChat({
       actions={actions}
       delivered={composer.deliveredMessages.has(message.id)}
       onReply={composer.replyTo}
+      onShowMessage={scroll.showMessage}
       onAlesyaPrompt={alesya.ask}
       onCardAction={(label) => void handleCardAction(label)}
     />
@@ -305,6 +333,7 @@ export function GroupChat({
               <div
                 key={chatMessages[virtualItem.index].id}
                 data-index={virtualItem.index}
+                className={styles.virtualRow}
                 ref={messageVirtualizer.measureElement}
                 style={{
                   position: "absolute",

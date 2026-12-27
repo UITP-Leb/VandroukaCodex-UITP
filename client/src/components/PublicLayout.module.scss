@@ -54,6 +54,11 @@
   height: auto;
 }
 
+/* The bundled logo is dark blue on a transparent ground: swap light and dark, keep the hue. */
+:global([data-theme="dark"]) .logoImage[src$="beltrip-logo.png"] {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .nav {
   display: flex;
   align-items: center;
@@ -138,7 +143,7 @@
   font-size: $fs-13;
   font-weight: $fw-semibold;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   cursor: pointer;
   border: none;
   white-space: nowrap;
@@ -216,6 +221,8 @@
 
 .main {
   flex: 1;
+  // What sticks inside a page has to stop below the sticky header.
+  --page-header-height: 84px;
 }
 
 // ── Footer ────────────────────────────────────────────────────────────────────
@@ -357,19 +364,23 @@
   }
 
   .languageControl {
-    width: 42px;
+    width: 84px;
     height: 40px;
     justify-content: center;
     padding: 0;
 
     > svg { display: none; }
 
+    // 16px keeps iPhone Safari from zooming the page; the scale makes it look like 11px.
+    // The width holds the longest language name with the arrow of the list.
     select {
-      width: 40px;
-      max-width: 40px;
-      padding: 0 2px;
-      font-size: 11px;
+      flex-shrink: 0;
+      width: 118px;
+      max-width: 118px;
+      padding: 0 3px;
+      font-size: 16px;
       text-align: center;
+      transform: scale(0.6875);
     }
   }
 
@@ -406,8 +417,6 @@
 @media (max-width: 360px) {
   .headerInner { padding-inline: 8px; }
   .logo { width: 108px; }
-  .languageControl { width: 38px; }
-  .languageControl select { width: 36px; max-width: 36px; }
   .menuButton { width: 38px; height: 38px; }
 }
 
@@ -531,4 +540,5 @@
   .logo { width: min(108px, 34vw); }
   .menuButton { width: 44px; height: 44px; }
 }
-.footerInner, .footerPayments, .main { min-width: 0; max-width: 100%; }
+.footerInner, .footerPayments, .main { min-width: 0; }
+.footerPayments, .main { max-width: 100%; }

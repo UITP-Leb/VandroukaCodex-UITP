@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, AnimatePresence } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
 import { Bell, X, Clock, MapPin, Users, CreditCard, Check, Trash2, MessageSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +12,9 @@ import { getDateFnsLocale } from "@/lib/dateUtils";
 import { useTripsStore } from "../store/tripsStore";
 import { useAuthStore } from "../store/authStore";
 import { countUnreadMessages } from "@/lib/tripUnread";
+import { tripDurationText } from "@/lib/tripTravelDates";
 import { useSubscriptionStore } from "../store/subscriptionStore";
+import { subscriptionTierName } from "@/lib/subscriptionI18n";
 import { api } from "@/lib/apiClient";
 import styles from "./NotificationCenter.module.scss";
 
@@ -70,6 +72,7 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
   const router = useRouter();
   const trips = useTripsStore((s) => s.trips);
   const user = useAuthStore((s) => s.user);
+  const isGuest = useAuthStore((s) => s.isGuest);
   const { tier, subscription } = useSubscriptionStore();
 
   const dateLocale = getDateFnsLocale(i18n.language);
@@ -88,7 +91,7 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
           message: t("notifications.generated.routeMessage", {
             destination: trip.route.destination,
             count: trip.route.points?.length ?? 0,
-            duration: trip.route.totalDuration,
+            duration: tripDurationText(trip, t),
           }),
           timestamp: trip.updatedAt,
           read: false,
@@ -96,8 +99,8 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
       }
 
       // Уведомление о новых участниках
-      if ((trip.members ?? []).length > 0) {
-        const lastMember = trip.members[trip.members.length - 1];
+      const lastMember = (trip.members ?? []).at(-1);
+      if (lastMember && lastMember.id !== user?.id) {
         items.push({
           id: `member-${trip.id}-${lastMember.id}`,
           type: "group",
@@ -108,14 +111,18 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
         });
       }
 
-      // Уведомление о pending invites
-      if ((trip.pendingInvites ?? []).length > 0) {
-        const invite = trip.pendingInvites[trip.pendingInvites.length - 1];
+      // Уведомление о pending invites. The newest invitation comes first in the list.
+      const invite = (trip.pendingInvites ?? []).find((candidate) =>
+        candidate.status === "pending" && !(candidate.expiresAt && Date.parse(candidate.expiresAt) <= Date.now())
+      );
+      if (invite) {
         items.push({
-          id: `invite-${trip.id}-${invite.email}`,
+          id: `invite-${trip.id}-${invite.email ?? invite.id}`,
           type: "group",
           title: t("notifications.generated.inviteTitle"),
-          message: t("notifications.generated.inviteMessage", { email: invite.email, trip: trip.name }),
+          message: invite.email
+            ? t("notifications.generated.inviteMessage", { email: invite.email, trip: trip.name })
+            : t("notifications.generated.inviteLinkMessage", { trip: trip.name }),
           timestamp: new Date(invite.createdAt).toISOString(),
           read: true,
         });
@@ -162,7 +169,7 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
           tier === "FREE"
             ? "notifications.generated.subscriptionFreeMessage"
             : "notifications.generated.subscriptionPaidMessage",
-          { tier },
+          { tier: subscriptionTierName(t, tier) },
         ),
         timestamp: new Date(subscription.startDate).toISOString(),
         read: true,
@@ -197,17 +204,41 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
   const [centerStateLoaded, setCenterStateLoaded] = useState(false);
 
+  /** Marks that the server has not confirmed yet: they go out again with the next request. */
+  const unsavedMarks = useRef({ readIds: new Set<string>(), deletedIds: new Set<string>() });
+
+  function addMarks(state: Partial<NotificationCenterState>) {
+    setReadIds((prev) => new Set([...prev, ...(state.readIds ?? [])]));
+    setDeletedIds((prev) => new Set([...prev, ...(state.deletedIds ?? [])]));
+  }
+
+  useEffect(() => {
+    setRemoteNotifications([]);
+    setReadIds(new Set());
+    setDeletedIds(new Set());
+    setCenterStateLoaded(false);
+    unsavedMarks.current = { readIds: new Set(), deletedIds: new Set() };
+  }, [user?.id]);
+
+  /** Only new marks are sent: the server adds them to those of the other devices. */
+  const saveMarks = useCallback(() => {
+    const { readIds: unsavedRead, deletedIds: unsavedDeleted } = unsavedMarks.current;
+    if (isGuest || unsavedRead.size + unsavedDeleted.size === 0) return;
+    const sent = { readIds: [...unsavedRead].slice(-500), deletedIds: [...unsavedDeleted].slice(-500) };
+    void api.put<NotificationCenterState>("/notifications/state", sent).then(() => {
+      sent.readIds.forEach((id) => unsavedRead.delete(id));
+      sent.deletedIds.forEach((id) => unsavedDeleted.delete(id));
+    }).catch(() => undefined);
+  }, [isGuest]);
+
   useEffect(() => {
     if (!user?.id) {
-      setRemoteNotifications([]);
-      setReadIds(new Set());
-      setDeletedIds(new Set());
-      setCenterStateLoaded(false);
       onUnreadCountChange?.(0);
       return;
     }
 
     let cancelled = false;
+    let stateLoaded = false;
     const refreshRemote = async () => {
       try {
         const response = await api.get<RemoteNotificationResponse>("/notifications?limit=50", {
@@ -219,30 +250,37 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
       }
     };
 
-    void Promise.all([
-      refreshRemote(),
-      api.get<NotificationCenterState>("/notifications/state")
-        .then((state) => {
-          if (cancelled) return;
-          setReadIds(new Set(state.readIds ?? []));
-          setDeletedIds(new Set(state.deletedIds ?? []));
-        })
-        .catch(() => undefined)
-        .finally(() => { if (!cancelled) setCenterStateLoaded(true); }),
-    ]);
+    const loadState = async () => {
+      if (stateLoaded) return;
+      try {
+        // A guest has nothing saved on the server.
+        const state = isGuest ? {} : await api.get<NotificationCenterState>("/notifications/state");
+        if (cancelled) return;
+        stateLoaded = true;
+        addMarks(state);
+        setCenterStateLoaded(true);
+      } catch {
+        // Without the saved marks everything old would count as new: ask again later.
+      }
+    };
 
-    const timer = window.setInterval(() => void refreshRemote(), 60_000);
+    const refresh = () => {
+      saveMarks();
+      void Promise.all([refreshRemote(), loadState()]);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [i18n.language, onUnreadCountChange, user?.id]);
+  }, [i18n.language, isGuest, onUnreadCountChange, saveMarks, user?.id]);
 
-  function persistCenterState(nextReadIds: Set<string>, nextDeletedIds: Set<string>) {
-    void api.put<NotificationCenterState>("/notifications/state", {
-      readIds: [...nextReadIds].slice(-500),
-      deletedIds: [...nextDeletedIds].slice(-500),
-    }).catch(() => undefined);
+  function mark(change: Partial<NotificationCenterState>) {
+    addMarks(change);
+    change.readIds?.forEach((id) => unsavedMarks.current.readIds.add(id));
+    change.deletedIds?.forEach((id) => unsavedMarks.current.deletedIds.add(id));
+    saveMarks();
   }
 
   const remoteIds = useMemo(() => new Set(remoteNotifications.map((item) => item.id)), [remoteNotifications]);
@@ -268,19 +306,11 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
       void api.patch(`/notifications/${encodeURIComponent(id)}/read`).catch(() => undefined);
       return;
     }
-    setReadIds((prev) => {
-      const next = new Set(prev);
-      next.add(id);
-      persistCenterState(next, deletedIds);
-      return next;
-    });
+    mark({ readIds: [id] });
   };
 
   const markAllAsRead = () => {
-    const nextReadIds = new Set(readIds);
-    generatedNotifications.forEach((item) => nextReadIds.add(item.id));
-    setReadIds(nextReadIds);
-    persistCenterState(nextReadIds, deletedIds);
+    mark({ readIds: generatedNotifications.map((item) => item.id) });
     setRemoteNotifications((items) => items.map((item) => ({ ...item, read: true })));
     if (remoteNotifications.some((item) => !item.read)) {
       void api.post("/notifications/read-all").catch(() => undefined);
@@ -293,12 +323,7 @@ export function NotificationCenter({ isOpen, onClose, onUnreadCountChange }: Not
       void api.delete(`/notifications/${encodeURIComponent(id)}`).catch(() => undefined);
       return;
     }
-    setDeletedIds((prev) => {
-      const next = new Set(prev);
-      next.add(id);
-      persistCenterState(readIds, next);
-      return next;
-    });
+    mark({ deletedIds: [id] });
   };
 
   return (

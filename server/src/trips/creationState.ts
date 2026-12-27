@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { query, queryOne, withTransaction } from "../db.js";
+import { toDateKey } from "../lib/dates.js";
+import { MAX_TRIP_DAYS, inclusiveTripDays, strictIsoDate } from "../lib/strictTripDates.js";
+import { exceedsBudgetCap } from "./budgetCurrency.js";
 
 export const budgetAllocationSchema = z.object({
   transport: z.number(),
@@ -30,6 +33,9 @@ export const routePlanningSchema = z.object({
   recommendedPlaceIds: z.array(z.string()),
   dismissedSuggestedPlaceIds: z.array(z.string().max(160)).max(1000).optional().default([]),
   dismissedSuggestedEventIds: z.array(z.string().max(160)).max(1000).optional().default([]),
+  /** The answers the wizard built the route from and whether the person changed it afterwards. */
+  routeBasis: z.string().max(1000).optional(),
+  routeEdited: z.boolean().optional(),
   selectedPlaceModalId: z.string().nullable(),
   lastAlesyaQuery: z.string(),
 });
@@ -43,6 +49,8 @@ export const tripCreationStateSchema = z.object({
   onboardingCompleted: z.boolean().optional(),
   step: z.string(),
   tripType: z.string().nullable(),
+  /** How many people the trip is planned for, when it was stated before anybody joined. */
+  travelers: z.number().int().min(1).optional(),
   selectedFriends: z.array(z.unknown()),
   emailInvites: z.array(z.unknown()),
   budgetMode: z.string(),
@@ -59,6 +67,14 @@ export const tripCreationStateSchema = z.object({
 });
 
 export type TripCreationState = z.infer<typeof tripCreationStateSchema>;
+
+/** Real dates, not "in a week": a new trip must not move to the next day every day. */
+function dateInDays(days: number): string {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + days);
+  return toDateKey(date);
+}
 
 export function defaultTripCreationState(
   overrides: Partial<TripCreationState> = {}
@@ -83,13 +99,15 @@ export function defaultTripCreationState(
       city: "Minsk",
       country: "Belarus",
       source: "default",
+      lat: 53.9006,
+      lng: 27.559,
     },
     selectedTripGoal: "culture",
     selectedTripGoals: ["culture"],
     customTripGoal: "",
     travelDates: {
-      departureDate: "auto +7 days",
-      returnDate: "auto +14 days",
+      departureDate: dateInDays(7),
+      returnDate: dateInDays(14),
       flexibleDates: false,
     },
     routePlanning: {
@@ -131,12 +149,50 @@ function deepMerge(base: Record<string, unknown>, patch: Record<string, unknown>
   return out;
 }
 
+/** The trip has left the wizard, so a wizard draft can no longer be saved into it. */
+export class OnboardingAlreadyCompletedError extends Error {
+  readonly code = "ONBOARDING_ALREADY_COMPLETED";
+
+  constructor() {
+    super("The trip has already been created");
+  }
+}
+
+/** The trip cannot be planned with these answers. */
+export class ImpossibleTripAnswersError extends Error {
+  constructor(readonly code: "TRIP_ANSWERS_INVALID" | "TRIP_TOO_LONG" = "TRIP_ANSWERS_INVALID") {
+    super("The dates or the budget of the trip are not possible");
+  }
+}
+
+/** Only what is sent now is judged: a trip saved earlier with an odd value still opens and can be edited. */
+function assertPossibleAnswers(sent: Record<string, unknown>, next: TripCreationState): void {
+  const sendsBudget = sent.budgetAmount !== undefined || sent.budgetCurrency !== undefined;
+  const { departureDate, returnDate } = next.travelDates;
+  const tripDays = strictIsoDate(departureDate) && strictIsoDate(returnDate) ? inclusiveTripDays(departureDate, returnDate) : 1;
+  if (
+    (sendsBudget && (next.budgetAmount < 0 || exceedsBudgetCap(next.budgetAmount, next.budgetCurrency))) ||
+    (sent.travelDates !== undefined && tripDays < 1)
+  ) {
+    throw new ImpossibleTripAnswersError();
+  }
+  if (sent.travelDates !== undefined && tripDays > MAX_TRIP_DAYS) throw new ImpossibleTripAnswersError("TRIP_TOO_LONG");
+}
+
 export function mergeCreationState(
   current: TripCreationState,
   patch: Record<string, unknown>
 ): TripCreationState {
-  const merged = deepMerge(current as unknown as Record<string, unknown>, patch);
-  if (current.onboardingCompleted === true && patch.onboardingCompleted !== false) {
+  const base: Record<string, unknown> = { ...current };
+  if (patch.departureLocation && typeof patch.departureLocation === "object" && "label" in patch.departureLocation) {
+    // Another place never keeps the coordinates of the previous one.
+    base.departureLocation = { ...current.departureLocation, lat: undefined, lng: undefined };
+  }
+  const merged = deepMerge(base, patch);
+  if (current.onboardingCompleted === true) {
+    // The wizard saves its draft with an explicit `false`: a tab left open must not
+    // reopen a finished trip and write its old answers over it.
+    if (patch.onboardingCompleted === false) throw new OnboardingAlreadyCompletedError();
     merged.onboardingCompleted = true;
   }
   return tripCreationStateSchema.parse(merged);
@@ -145,6 +201,17 @@ export function mergeCreationState(
 export function parseCreationState(raw: unknown): TripCreationState | null {
   const parsed = tripCreationStateSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
+}
+
+/** Whom the organizer invited in the wizard is the organizer's to know: everybody else gets only the number of people. */
+export function creationStateForRole(state: TripCreationState, role: string | undefined): TripCreationState {
+  if (role === "organizer") return state;
+  const withoutDetails = (people: unknown[]) => people.map(() => ({}));
+  return {
+    ...state,
+    selectedFriends: withoutDetails(state.selectedFriends),
+    emailInvites: withoutDetails(state.emailInvites),
+  };
 }
 
 /** Load creation state; initialize default JSON when column is null. */
@@ -183,10 +250,14 @@ export async function saveTripCreationState(
   state: TripCreationState
 ): Promise<TripCreationState> {
   const normalized = tripCreationStateSchema.parse(state);
-  await query("UPDATE trips SET creation_state_json = $1::jsonb, updated_at = now() WHERE id = $2", [
-    JSON.stringify(normalized),
-    tripId,
-  ]);
+  assertPossibleAnswers(normalized, normalized);
+  const updated = await query<{ id: string }>(
+    `UPDATE trips SET creation_state_json = $1::jsonb, updated_at = now()
+     WHERE id = $2 AND ($3 OR creation_state_json -> 'onboardingCompleted' IS DISTINCT FROM 'true'::jsonb)
+     RETURNING id`,
+    [JSON.stringify(normalized), tripId, normalized.onboardingCompleted === true]
+  );
+  if (!updated[0]) throw new OnboardingAlreadyCompletedError();
   return normalized;
 }
 
@@ -207,6 +278,7 @@ export async function patchTripCreationState(
     if (!locked.rows[0]) throw new Error("Trip not found");
     const current = parseCreationState(locked.rows[0].creation_state_json) ?? defaultTripCreationState();
     const merged = mergeCreationState(current, patch);
+    assertPossibleAnswers(patch, merged);
     await client.query(
       "UPDATE trips SET creation_state_json = $1::jsonb, updated_at = now() WHERE id = $2",
       [JSON.stringify(merged), tripId]

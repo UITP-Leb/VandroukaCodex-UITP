@@ -8,8 +8,16 @@ import i18n from "../i18n/config";
 import { normalizeAppLocale, type SupportedDateLocale } from "./dateUtils";
 import { buildTripJoinLink } from "./tripInviteLink";
 import { DEFAULT_LOCALE, getLocaleFromPath, readStoredLocale, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { api } from "./apiClient";
 import { copyTextToClipboard } from "./clipboard";
+
+/** Answer of GET /trips/:id/budget: own expenses, for a curator those of the trip. */
+export interface ExportBudget {
+  currency: string;
+  total_spent: number;
+  categories: { id: string; spent: number }[];
+}
 
 /** Workspace route plan — matches TripRouteView timeline. */
 export interface TripRoutePlanExport {
@@ -28,24 +36,20 @@ export interface TripRoutePlanExport {
     distance: string;
     via?: string;
   }[];
-  currency?: string;
-  totalSpent?: number;
-  participantTotals?: {
-    userId: string;
-    name: string;
-    amount: number;
-    categories?: { categoryId: string; amount: number }[];
-  }[];
+  budget?: ExportBudget;
+}
+
+interface MapImage {
+  dataUrl: string;
+  width: number;
+  height: number;
 }
 
 type TDocumentDefinitions = Record<string, unknown>;
 type PdfExportLocale = SupportedDateLocale | string;
 type PdfDocument = {
   download: (filename: string) => void;
-  getBlob: {
-    (): Promise<Blob>;
-    (callback: (blob: Blob) => void): void;
-  };
+  getBlob: () => Promise<Blob>;
   open: () => void;
 };
 type PdfMakeInstance = {
@@ -74,6 +78,9 @@ const CJK_FONT_FILE = "BELTRIP-CJK-Regular.ttf";
 const CJK_FONT_URL = "/fonts/beltrip-cjk-regular.ttf";
 const CJK_FONT_FAMILY = "BeltripCJK";
 const CJK_FONT_ERROR = "BELTRIP_CJK_FONT_REQUIRED";
+const PDF_TIMEOUT_MS = 60_000;
+// html2canvas waits for every picture of the page, also for a map tile that never arrives.
+const MAP_TIMEOUT_MS = 20_000;
 let pdfMakePromise: Promise<PdfMakeInstance> | null = null;
 let cjkFontPromise: Promise<void> | null = null;
 
@@ -163,7 +170,7 @@ function tripLegModeLabel(mode: TripRoutePlanExport["legs"][number]["mode"], loc
 
 function localizedDate(locale?: PdfExportLocale): string {
   const appLocale = pdfLocale(locale);
-  return new Date().toLocaleDateString(BROWSER_DATE_LOCALES[appLocale], {
+  return formatLocaleDate(new Date(), BROWSER_DATE_LOCALES[appLocale], {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -237,7 +244,10 @@ async function getPdfMake(locale?: PdfExportLocale) {
       }
 
       return pdfMake;
-    })();
+    })().catch((error) => {
+      pdfMakePromise = null; // permit retry after a lost connection
+      throw error;
+    });
   }
 
   const pdfMake = await pdfMakePromise;
@@ -245,23 +255,21 @@ async function getPdfMake(locale?: PdfExportLocale) {
   return pdfMake;
 }
 
-async function pdfDocumentToBlob(doc: PdfDocument): Promise<Blob> {
-  try {
-    const result = doc.getBlob() as unknown;
-    if (result && typeof (result as Promise<Blob>).then === "function") {
-      return await (result as Promise<Blob>);
-    }
-  } catch {
-    // Some pdfmake builds only support callback-style getBlob.
-  }
-
-  return await new Promise<Blob>((resolve, reject) => {
-    try {
-      doc.getBlob((blob) => resolve(blob));
-    } catch (error) {
-      reject(error);
-    }
+/** Work that never ends must not keep the button waiting. */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Export timed out")), ms);
   });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function pdfDocumentToBlob(doc: PdfDocument): Promise<Blob> {
+  return withTimeout(doc.getBlob(), PDF_TIMEOUT_MS);
 }
 
 async function downloadPdfDocument(doc: PdfDocument, filename: string): Promise<void> {
@@ -310,46 +318,102 @@ function buildStopRow(
   };
 }
 
-async function captureMapImage(mapEl?: HTMLElement | null): Promise<string | undefined> {
+const MODERN_COLOR = /\b(?:color|oklab|oklch|lab|lch)\([^()]*\)/g;
+const COLOR_PROPERTIES = [
+  "color", "background-color", "background-image", "box-shadow", "text-shadow", "text-decoration-color",
+  "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "-webkit-text-stroke-color",
+];
+
+/**
+ * Adapts the copy of the page that html2canvas draws to what it can read. Browsers report color-mix()
+ * as color(srgb ...), it knows only rgb() and hsl(). It moves a vector layer twice when the layer has
+ * a transform, so the route lines would be drawn away from their stops.
+ */
+function prepareMapCopy(copy: Document, root: HTMLElement): void {
+  for (const layer of root.querySelectorAll<SVGElement>(".leaflet-pane > svg")) {
+    const { transform } = copy.defaultView!.getComputedStyle(layer);
+    if (transform === "none") continue;
+    const { e: left, f: top } = new DOMMatrix(transform);
+    const holder = copy.createElement("div");
+    holder.style.cssText = `position: absolute; left: ${left}px; top: ${top}px`;
+    layer.style.setProperty("transform", "none", "important");
+    layer.replaceWith(holder);
+    holder.append(layer);
+  }
+
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!context) return;
+  const toRgba = (color: string) => {
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+    return `rgba(${red}, ${green}, ${blue}, ${(alpha! / 255).toFixed(3)})`;
+  };
+  const elements = [copy.documentElement, copy.body, root, ...root.querySelectorAll<HTMLElement>("*")];
+  for (const element of elements) {
+    const computed = copy.defaultView!.getComputedStyle(element);
+    for (const property of COLOR_PROPERTIES) {
+      const value = computed.getPropertyValue(property);
+      const simple = value.replace(MODERN_COLOR, toRgba);
+      if (simple !== value) element.style.setProperty(property, simple, "important");
+    }
+  }
+}
+
+/** Undefined when there is no map to show: it is hidden on a phone in list mode, or the picture failed. */
+async function captureMapImage(mapEl?: HTMLElement | null): Promise<MapImage | undefined> {
   if (!mapEl) return undefined;
   const target =
     (mapEl.querySelector(".leaflet-container") as HTMLElement | null) ??
     (mapEl.querySelector(".leaflet-map-pane") as HTMLElement | null) ??
     mapEl;
+  if (!target.offsetWidth || !target.offsetHeight) return undefined;
 
   try {
     const { default: html2canvas } = await import("html2canvas");
-    const canvas = await html2canvas(target, {
+    const canvas = await withTimeout(html2canvas(target, {
       useCORS: true,
       allowTaint: true,
       scale: 1.5,
       logging: false,
       backgroundColor: "#e8eef4",
+      onclone: prepareMapCopy,
       ignoreElements: (el) =>
         el.hasAttribute("data-export-ignore") ||
-        el.classList?.contains("leaflet-control-container") ||
+        // The buttons stay out of the picture, the source of the map may not.
+        el.matches(".leaflet-control:not(.leaflet-control-attribution)") ||
         Boolean(el.closest?.("[data-export-ignore]")),
-    });
-    return canvas.toDataURL("image/png");
+    }), MAP_TIMEOUT_MS);
+    const dataUrl = canvas.toDataURL("image/png");
+    return dataUrl.startsWith("data:image/png;base64,")
+      ? { dataUrl, width: canvas.width, height: canvas.height }
+      : undefined;
   } catch (e) {
     console.warn("Map screenshot failed, continuing without it:", e);
     return undefined;
   }
 }
 
+/** The map is promised on the route screen, so a file without it is not reported as complete. */
+function showSavedToast(messageKey: string, locale: PdfExportLocale | undefined, mapEl: HTMLElement | null | undefined, map: MapImage | undefined): void {
+  if (mapEl && !map) showToast.info(tr("savedWithoutMap", locale));
+  else showToast.success(tr(messageKey, locale));
+}
+
 // ── Route PDF definition ──────────────────────────────────────────────────────
 
 function generateRoutePDFDefinition(
   route: TravelRoute,
-  mapImageDataUrl?: string,
+  map?: MapImage,
   locale?: PdfExportLocale
 ): TDocumentDefinitions {
   const currentDate = localizedDate(locale);
 
-  const mapSection = mapImageDataUrl
+  const mapSection = map
     ? [
         { text: tr("routeMap", locale), style: "sectionHeader", margin: [0, 0, 0, 10] },
-        { image: mapImageDataUrl, width: 480, margin: [0, 0, 0, 20] },
+        { image: map.dataUrl, fit: [480, 560], margin: [0, 0, 0, 20] },
       ]
     : [];
 
@@ -427,17 +491,26 @@ function generateRoutePDFDefinition(
   };
 }
 
+function spentByCategory(budget: ExportBudget, locale?: PdfExportLocale): [string, number][] {
+  return budget.categories
+    .filter((category) => category.spent > 0)
+    .map((category) => [
+      i18n.t(`tripWorkspace.budget.categories.${category.id}`, { lng: pdfLocale(locale), defaultValue: category.id }),
+      category.spent,
+    ]);
+}
+
 function generateTripRoutePlanPDFDefinition(
   plan: TripRoutePlanExport,
-  mapImageDataUrl?: string,
+  map?: MapImage,
   locale?: PdfExportLocale
 ): TDocumentDefinitions {
   const currentDate = localizedDate(locale);
 
-  const mapSection = mapImageDataUrl
+  const mapSection = map
     ? [
         { text: tr("routeMap", locale), style: "sectionHeader", margin: [0, 0, 0, 10] },
-        { image: mapImageDataUrl, width: 480, margin: [0, 0, 0, 20] },
+        { image: map.dataUrl, fit: [480, 560], margin: [0, 0, 0, 20] },
       ]
     : [];
 
@@ -471,27 +544,25 @@ function generateTripRoutePlanPDFDefinition(
     }
   });
 
-  const participantBudgetSection = plan.participantTotals?.length
+  const budgetSection = plan.budget
     ? [
-        { text: tr("participantBudget", locale), style: "sectionHeader", margin: [0, 18, 0, 10] },
+        { text: tr("budget", locale), style: "sectionHeader", margin: [0, 18, 0, 10] },
         {
           table: {
             widths: ["*", "auto"],
             body: [
               [
-                { text: tr("participant", locale), bold: true, style: "tableCell" },
+                { text: tr("category", locale), bold: true, style: "tableCell" },
                 { text: tr("cost", locale), bold: true, style: "tableCell", alignment: "right" },
               ],
-              ...plan.participantTotals.map((participant) => [
-                { text: participant.name, style: "tableCell" },
-                { text: `${participant.amount.toFixed(2)} ${plan.currency ?? "BYN"}`, style: "tableCell", alignment: "right" },
+              ...spentByCategory(plan.budget, locale).map(([label, amount]) => [
+                { text: label, style: "tableCell" },
+                { text: `${amount.toFixed(2)} ${plan.budget!.currency}`, style: "tableCell", alignment: "right" },
               ]),
-              ...(typeof plan.totalSpent === "number"
-                ? [[
-                    { text: tr("total", locale), bold: true, style: "tableCell" },
-                    { text: `${plan.totalSpent.toFixed(2)} ${plan.currency ?? "BYN"}`, bold: true, style: "tableCell", alignment: "right" },
-                  ]]
-                : []),
+              [
+                { text: tr("total", locale), bold: true, style: "tableCell" },
+                { text: `${plan.budget.total_spent.toFixed(2)} ${plan.budget.currency}`, bold: true, style: "tableCell", alignment: "right" },
+              ],
             ],
           },
           layout: "lightHorizontalLines",
@@ -516,7 +587,7 @@ function generateTripRoutePlanPDFDefinition(
       ...mapSection,
       { text: tr("route", locale), style: "sectionHeader", margin: [0, 0, 0, 12] },
       ...stopBlocks,
-      ...participantBudgetSection,
+      ...budgetSection,
       {
         text: [`${tr("createdWith", locale)}\n`, currentDate],
         fontSize: 9,
@@ -617,15 +688,15 @@ function generateActivitiesPDFDefinition(
 export async function exportRouteToPDF(route: TravelRoute, mapEl?: HTMLElement | null, locale?: PdfExportLocale): Promise<void> {
   const toastId = showToast.loading(tr("generatingPdf", locale));
   try {
-    const mapImageDataUrl = await captureMapImage(mapEl);
+    const map = await captureMapImage(mapEl);
     const pdfMake = await getPdfMake(locale);
-    const docDefinition = generateRoutePDFDefinition(route, mapImageDataUrl, locale);
+    const docDefinition = generateRoutePDFDefinition(route, map, locale);
     await downloadPdfDocument(
       pdfMake.createPdf(docDefinition as any),
       `${localizedFilenamePart(route.destination, tr("route", locale))}_${tr("routeFilename", locale)}.pdf`
     );
     showToast.dismiss(toastId);
-    showToast.success(tr("pdfDownloaded", locale));
+    showSavedToast("pdfDownloaded", locale, mapEl, map);
   } catch (error) {
     console.error("PDF export error:", error);
     showToast.dismiss(toastId);
@@ -640,15 +711,15 @@ export async function exportTripRoutePlanToPDF(
 ): Promise<void> {
   const toastId = showToast.loading(tr("generatingPdf", locale));
   try {
-    const mapImageDataUrl = await captureMapImage(mapEl);
+    const map = await captureMapImage(mapEl);
     const pdfMake = await getPdfMake(locale);
-    const docDefinition = generateTripRoutePlanPDFDefinition(plan, mapImageDataUrl, locale);
+    const docDefinition = generateTripRoutePlanPDFDefinition(plan, map, locale);
     await downloadPdfDocument(
       pdfMake.createPdf(docDefinition as any),
       `${localizedFilenamePart(plan.tripName, tr("route", locale))}_${tr("routeFilename", locale)}.pdf`
     );
     showToast.dismiss(toastId);
-    showToast.success(tr("pdfDownloaded", locale));
+    showSavedToast("pdfDownloaded", locale, mapEl, map);
   } catch (error) {
     console.error("PDF export error:", error);
     showToast.dismiss(toastId);
@@ -684,12 +755,7 @@ export async function previewRoutePDF(route: TravelRoute, locale?: PdfExportLoca
   const docDefinition = generateRoutePDFDefinition(route, undefined, locale);
   const doc = pdfMake.createPdf(docDefinition as any);
 
-  const blobResult = doc.getBlob() as unknown;
-  const blob: Blob = blobResult instanceof Promise
-    ? await blobResult
-    : await new Promise<Blob>((res) => (doc as any).getBlob((b: Blob) => res(b)));
-
-  return URL.createObjectURL(blob);
+  return URL.createObjectURL(await pdfDocumentToBlob(doc));
 }
 
 export async function openRoutePDFInNewTab(route: TravelRoute, locale?: PdfExportLocale): Promise<void> {
@@ -707,7 +773,8 @@ export async function openRoutePDFInNewTab(route: TravelRoute, locale?: PdfExpor
 // ── Excel export ──────────────────────────────────────────────────────────────
 
 async function getExcelJs() {
-  return import("exceljs");
+  const { default: excelJs } = await import("exceljs"); // a CommonJS package: only the default export is there everywhere
+  return excelJs;
 }
 
 async function downloadXlsxWorkbook(wb: import("exceljs").Workbook, filename: string) {
@@ -728,33 +795,33 @@ export async function exportRouteToExcel(route: TravelRoute): Promise<void> {
     const { Workbook } = await getExcelJs();
 
     const infoRows: (string | number)[][] = [
-      ["Маршрут", route.destination],
-      ["Описание", route.description],
-      ["Длительность", route.totalDuration],
+      [tr("route", locale), route.destination],
+      [tr("description", locale), route.description],
+      [tr("duration", locale), route.totalDuration],
       [],
     ];
 
-    const pointHeaders = ["Nr", "Название", "Описание", "Категория", "Стоимость (BYN)"];
+    const pointHeaders = ["Nr", tr("name", locale), tr("description", locale), tr("category", locale), `${tr("cost", locale)} (BYN)`];
     const pointRows = route.points.map((p, i) => [
       i + 1, p.name, p.description, p.category, p.estimatedCost ?? 0,
     ]);
 
     const budgetRows: (string | number)[][] = route.budget ? [
       [],
-      ["Бюджет"],
-      ["Транспорт", "", "", "", route.budget.transport],
-      ["Проживание", "", "", "", route.budget.accommodation],
-      ["Питание", "", "", "", route.budget.food],
-      ["Активности", "", "", "", route.budget.activities],
-      ["Итого", "", "", "", route.budget.total],
+      [tr("budget", locale)],
+      [tr("transport", locale), "", "", "", route.budget.transport],
+      [tr("accommodation", locale), "", "", "", route.budget.accommodation],
+      [tr("food", locale), "", "", "", route.budget.food],
+      [tr("activities", locale), "", "", "", route.budget.activities],
+      [tr("total", locale), "", "", "", route.budget.total],
     ] : [];
 
     const wsData = [...infoRows, pointHeaders, ...pointRows, ...budgetRows];
     const wb = new Workbook();
-    const ws = wb.addWorksheet("Marshrut");
+    const ws = wb.addWorksheet(tr("route", locale));
     ws.addRows(wsData);
     [4, 25, 40, 14, 14].forEach((width, index) => { ws.getColumn(index + 1).width = width; });
-    await downloadXlsxWorkbook(wb, `${route.destination.replace(/\s+/g, "_")}_marshrut.xlsx`);
+    await downloadXlsxWorkbook(wb, `${localizedFilenamePart(route.destination, tr("route", locale))}_${tr("routeFilename", locale)}.xlsx`);
 
     showToast.dismiss(toastId);
     showToast.success(tr("excelDownloaded", locale));
@@ -796,32 +863,34 @@ export async function exportTripRoutePlanToExcel(
     ]);
     [8, 12, 30, 48, 16, 16, 16].forEach((width, index) => { routeSheet.getColumn(index + 1).width = width; });
 
-    const mapImageDataUrl = await captureMapImage(mapEl);
-    if (mapImageDataUrl) {
+    const map = await captureMapImage(mapEl);
+    if (map) {
       const mapSheet = wb.addWorksheet(tr("routeMap", appLocale).slice(0, 31) || "Map");
-      const imageId = wb.addImage({ base64: mapImageDataUrl, extension: "png" });
+      const imageId = wb.addImage({ base64: map.dataUrl, extension: "png" });
+      const scale = 960 / Math.max(map.width, map.height);
       mapSheet.addImage(imageId, {
         tl: { col: 0, row: 0 },
-        ext: { width: 960, height: 540 },
+        ext: { width: Math.round(map.width * scale), height: Math.round(map.height * scale) },
       });
       mapSheet.getColumn(1).width = 130;
       for (let row = 1; row <= 28; row += 1) mapSheet.getRow(row).height = 15;
     }
 
-    if (plan.participantTotals?.length) {
+    if (plan.budget) {
+      const { currency, total_spent: totalSpent } = plan.budget;
       const budgetSheet = wb.addWorksheet(tr("budget", appLocale).slice(0, 31) || "Budget");
       budgetSheet.addRows([
-        [tr("participant", appLocale), tr("cost", appLocale), tr("currency", appLocale)],
-        ...plan.participantTotals.map((participant) => [participant.name, participant.amount, plan.currency ?? "BYN"]),
+        [tr("category", appLocale), tr("cost", appLocale), tr("currency", appLocale)],
+        ...spentByCategory(plan.budget, appLocale).map((row) => [...row, currency]),
         [],
-        [tr("total", appLocale), plan.totalSpent ?? plan.participantTotals.reduce((sum, participant) => sum + participant.amount, 0), plan.currency ?? "BYN"],
+        [tr("total", appLocale), totalSpent, currency],
       ]);
       [32, 18, 12].forEach((width, index) => { budgetSheet.getColumn(index + 1).width = width; });
     }
 
     await downloadXlsxWorkbook(wb, `${localizedFilenamePart(plan.tripName, tr("route", appLocale))}_${tr("routeFilename", appLocale)}.xlsx`);
     showToast.dismiss(toastId);
-    showToast.success(tr("excelDownloaded", appLocale));
+    showSavedToast("excelDownloaded", appLocale, mapEl, map);
   } catch (error) {
     console.error("Trip Excel export error:", error);
     showToast.dismiss(toastId);
@@ -839,19 +908,19 @@ export async function exportActivitiesToExcel(
     const { Workbook } = await getExcelJs();
 
     const wsData: (string | number)[][] = [
-      ["Поездка", tripName || "Активности"],
+      [tr("trip", locale), tripName || tr("activities", locale)],
       [],
-      ["Название", "Категория", "Город", "Время", "Стоимость (BYN)"],
+      [tr("name", locale), tr("category", locale), tr("city", locale), tr("time", locale), `${tr("cost", locale)} (BYN)`],
       ...activities.map(a => [a.name, a.category, a.city ?? "-", a.duration ?? "-", a.price]),
       [],
-      ["Итого", "", "", "", activities.reduce((s, a) => s + a.price, 0)],
+      [tr("total", locale), "", "", "", activities.reduce((s, a) => s + a.price, 0)],
     ];
 
     const wb = new Workbook();
-    const ws = wb.addWorksheet("Aktivnosti");
+    const ws = wb.addWorksheet(tr("activities", locale));
     ws.addRows(wsData);
     [30, 14, 16, 12, 14].forEach((width, index) => { ws.getColumn(index + 1).width = width; });
-    await downloadXlsxWorkbook(wb, `${(tripName || "aktivnosti").replace(/\s+/g, "_")}.xlsx`);
+    await downloadXlsxWorkbook(wb, `${localizedFilenamePart(tripName, tr("activitiesFilename", locale))}.xlsx`);
 
     showToast.dismiss(toastId);
     showToast.success(tr("excelDownloaded", locale));
@@ -914,14 +983,24 @@ export async function shareRoute(route: TravelRoute, tripId?: string): Promise<v
     duration: route.totalDuration,
     budget: budgetText,
   });
-  const url = tripId ? await requestReadonlyShareLink(tripId) : (typeof window !== "undefined" ? window.location.href : "");
+  let url = typeof window !== "undefined" ? window.location.href : "";
+  if (tripId) {
+    try {
+      url = await requestReadonlyShareLink(tripId);
+    } catch {
+      showToast.error(tr("linkCopyError"));
+      return;
+    }
+  }
 
   if (navigator.share) {
     try {
       await navigator.share({ title: tr("shareRouteTitle", undefined, { destination: route.destination }), text, url });
       return;
-    } catch {
-      // User cancellation or unsupported payload: fall back to clipboard.
+    } catch (error) {
+      // The visitor changed their mind: the clipboard is theirs.
+      if ((error as Error | null)?.name === "AbortError") return;
+      // The browser cannot share this: fall back to clipboard.
     }
   }
 

@@ -12,8 +12,6 @@ import { bundledMessages } from "./messages";
 
 const LOCALIZED_FIELDS = ["title", "description", "location", "organizer", "dateLabel"] as const;
 type EventTexts = {
-  /** Texts of event cards from earlier calendars, by event id. */
-  archive: Record<string, Partial<AppEvent>>;
   calendar: Record<string, Partial<Record<(typeof LOCALIZED_FIELDS)[number], string>>>;
 };
 
@@ -40,7 +38,8 @@ export function translateEventCategory(sourceCategory: string, locale?: string |
   return CATEGORY_TRANSLATIONS[sourceCategory]?.[normalizeAppLocale(locale)] ?? sourceCategory;
 }
 
-export function localizeVerifiedCalendarEvent(event: AppEvent, locale?: string | null): AppEvent {
+/** Put withMessages("events", …) around the component that renders the result. */
+export function localizeEvent(event: AppEvent, locale?: string | null): AppEvent {
   const selected = normalizeAppLocale(locale);
   if (selected === "ru") return event;
 
@@ -94,12 +93,6 @@ export function localizeVerifiedCalendarEvent(event: AppEvent, locale?: string |
     if (value?.trim() && snapshot[field] && snapshot[field] === event[field]) result[field] = value;
   }
   return result;
-}
-
-/** Put withMessages("events", …) around the component that renders the result. */
-export function localizeEvent(event: AppEvent, locale?: string | null): AppEvent {
-  const archived = eventTexts(normalizeAppLocale(locale))?.archive[event.id];
-  return localizeVerifiedCalendarEvent({ ...event, ...archived }, locale);
 }
 
 export function localizedEventCategory(category: EventCategoryId, locale?: string | null): string {

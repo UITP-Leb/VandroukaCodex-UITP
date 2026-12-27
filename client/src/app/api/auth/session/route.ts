@@ -5,11 +5,20 @@ import {
   attachAuthCookies,
   clearAuthCookies,
 } from "@/lib/authCookies";
-import { clientIpHeaders } from "@/lib/backendClientIp";
+import { visitorHeaders } from "@/lib/backendVisitorHeaders";
+import { readJsonObject } from "@/lib/requestBody";
 
 const BACKEND = (process.env.BACKEND_URL ?? "http://localhost:4000").replace(/\/$/, "");
 
-const refreshInFlight = new Map<string, Promise<{ response: Response; body: Record<string, unknown> }>>();
+type BackendReply = { response: Response; body: Record<string, unknown> };
+
+/**
+ * A refresh token works once, but one browser can send it twice: from two tabs,
+ * or again when the answer was lost on the way. Such a request gets the pair that
+ * the first one received. Next.js runs as one process.
+ */
+const REFRESH_REUSE_MS = 30_000;
+const refreshes = new Map<string, { reply: Promise<BackendReply>; nextToken?: string }>();
 
 async function backendJson(url: string, init?: RequestInit) {
   const response = await fetch(url, { ...init, cache: "no-store" });
@@ -17,23 +26,46 @@ async function backendJson(url: string, init?: RequestInit) {
   return { response, body };
 }
 
-async function refreshOnce(refreshToken: string) {
-  const existing = refreshInFlight.get(refreshToken);
-  if (existing) return existing;
+async function refreshOnce(refreshToken: string, visitor: Record<string, string>) {
+  const existing = refreshes.get(refreshToken);
+  if (existing) return existing.reply;
 
-  const pending = backendJson(`${BACKEND}/api/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-  }).finally(() => {
-    refreshInFlight.delete(refreshToken);
-  });
-  refreshInFlight.set(refreshToken, pending);
-  return pending;
+  const entry: { reply: Promise<BackendReply>; nextToken?: string } = {
+    reply: backendJson(`${BACKEND}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...visitor },
+      body: JSON.stringify({ refreshToken }),
+    }),
+  };
+  refreshes.set(refreshToken, entry);
+  const forget = () => {
+    if (refreshes.get(refreshToken) === entry) refreshes.delete(refreshToken);
+  };
+  entry.reply.then(({ response, body }) => {
+    if (!response.ok || typeof body.refreshToken !== "string") return forget();
+    entry.nextToken = body.refreshToken;
+    setTimeout(forget, REFRESH_REUSE_MS).unref?.();
+  }, forget);
+  return entry.reply;
 }
 
-function unavailable(error = "Session service temporarily unavailable") {
-  return NextResponse.json({ error }, { status: 503 });
+/** The tokens a sign-out must revoke: the browser may not have received the last one yet. */
+async function endRefreshChain(refreshToken: string): Promise<string[]> {
+  const tokens = [refreshToken];
+  for (let entry = refreshes.get(refreshToken); entry; entry = refreshes.get(tokens.at(-1)!)) {
+    await entry.reply.catch(() => undefined);
+    if (!entry.nextToken) break;
+    tokens.push(entry.nextToken);
+  }
+  for (const [used, entry] of refreshes) {
+    if (tokens.includes(used) || (entry.nextToken && tokens.includes(entry.nextToken))) refreshes.delete(used);
+  }
+  return tokens;
+}
+
+/** Without a text the page shows its own one, in the language of the visitor. */
+function unavailable() {
+  return NextResponse.json({ code: "SESSION_UNAVAILABLE" }, { status: 503 });
 }
 
 function publicAuthBody(body: Record<string, unknown>) {
@@ -51,15 +83,15 @@ function responseWithCookies(body: Record<string, unknown>, status: number) {
   return response;
 }
 
-async function fetchUser(accessToken: string) {
+async function fetchUser(accessToken: string, visitor: Record<string, string>) {
   return backendJson(`${BACKEND}/api/auth/me`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+    headers: { Authorization: `Bearer ${accessToken}`, ...visitor },
   });
 }
 
 /** Login/register BFF: refresh token is written directly into HttpOnly cookie and never returned to browser JS. */
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+  const body = await readJsonObject(req);
   const action = body.action === "register" ? "register" : body.action === "login" ? "login" : null;
   if (!action) return NextResponse.json({ error: "Unsupported session action" }, { status: 400 });
 
@@ -69,7 +101,7 @@ export async function POST(req: NextRequest) {
   try {
     const result = await backendJson(`${BACKEND}/api/auth/${action}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...clientIpHeaders(req) },
+      headers: { "Content-Type": "application/json", ...visitorHeaders(req) },
       body: JSON.stringify(payload),
     });
     return responseWithCookies(result.body, result.response.status);
@@ -82,16 +114,17 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const currentAccess = req.cookies.get(ACCESS_COOKIE)?.value;
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
+  const visitor = visitorHeaders(req);
 
   if (currentAccess) {
     try {
-      const me = await fetchUser(currentAccess);
+      const me = await fetchUser(currentAccess, visitor);
       if (me.response.ok && me.body) {
         return NextResponse.json({ user: me.body, accessToken: currentAccess });
       }
       if (me.response.status >= 500) return unavailable();
       if (![401, 403].includes(me.response.status)) {
-        return NextResponse.json({ error: me.body.error ?? "Session check failed" }, { status: me.response.status });
+        return NextResponse.json({ error: me.body.error, code: "SESSION_CHECK_FAILED" }, { status: me.response.status });
       }
     } catch {
       return unavailable();
@@ -104,13 +137,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const refreshed = await refreshOnce(refreshToken);
+    const refreshed = await refreshOnce(refreshToken, visitor);
     if (!refreshed.response.ok) {
       if (refreshed.response.status >= 500) return unavailable();
       const response = NextResponse.json({
         user: null,
         accessToken: null,
-        error: refreshed.body.error ?? "Session expired",
+        error: refreshed.body.error,
+        code: "SESSION_EXPIRED",
       }, { status: refreshed.response.status });
       return [401, 403].includes(refreshed.response.status) ? clearAuthCookies(response) : response;
     }
@@ -118,16 +152,17 @@ export async function GET(req: NextRequest) {
     const accessToken = refreshed.body.accessToken;
     const nextRefreshToken = refreshed.body.refreshToken;
     if (typeof accessToken !== "string" || typeof nextRefreshToken !== "string") {
-      return unavailable("Invalid refresh response");
+      return unavailable();
     }
 
-    const me = await fetchUser(accessToken);
+    const me = await fetchUser(accessToken, visitor);
     if (!me.response.ok || !me.body) {
       if (me.response.status >= 500) return unavailable();
       const response = NextResponse.json({
         user: null,
         accessToken: null,
-        error: "User not found",
+        error: me.body.error,
+        code: "SESSION_EXPIRED",
       }, { status: me.response.status || 401 });
       return [401, 403, 404].includes(me.response.status) ? clearAuthCookies(response) : response;
     }
@@ -142,11 +177,11 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
   if (refreshToken) {
-    await fetch(`${BACKEND}/api/auth/logout`, {
+    await Promise.all((await endRefreshChain(refreshToken)).map((token) => fetch(`${BACKEND}/api/auth/logout`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
-    }).catch(() => undefined);
+      body: JSON.stringify({ refreshToken: token }),
+    }).catch(() => undefined)));
   }
   const response = NextResponse.json({ ok: true });
   return clearAuthCookies(response);

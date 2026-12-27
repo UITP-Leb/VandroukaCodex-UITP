@@ -6,6 +6,7 @@ import sharp from "sharp";
 import {
   AdminHttpError,
   adminErrorResponse,
+  readUploadForm,
   requireAdmin,
   withTransaction,
   writeAdminAudit,
@@ -39,12 +40,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const { id } = await context.params;
     if (!id?.trim()) throw new AdminHttpError(400, "Не указана карточка места");
 
-    const form = await req.formData();
+    const form = await readUploadForm(req, MAX_UPLOAD_BYTES);
     const raw = form.get("photo");
     if (!(raw instanceof File)) throw new AdminHttpError(400, "Выберите файл фотографии");
     if (!ALLOWED_TYPES.has(raw.type)) throw new AdminHttpError(400, "Поддерживаются JPG, PNG и WebP");
     if (raw.size <= 0) throw new AdminHttpError(400, "Файл фотографии пустой");
-    if (raw.size > MAX_UPLOAD_BYTES) throw new AdminHttpError(400, "Фотография должна быть не больше 15 МБ");
+    if (raw.size > MAX_UPLOAD_BYTES) throw new AdminHttpError(413, "Фотография должна быть не больше 15 МБ");
 
     let normalized: { data: Buffer; width: number; height: number };
     try {
@@ -68,6 +69,27 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     await withTransaction(async (client) => {
       const before = await client.query("SELECT * FROM public.location_catalog WHERE id=$1 FOR UPDATE", [id]);
       if (!before.rows[0]) throw new AdminHttpError(404, "Место не найдено");
+
+      // The replaced photo stays in the history that the photo rollback reads. The same
+      // file sent again replaces nothing: a copy of it would push the previous photo out.
+      await client.query(
+        `INSERT INTO public.location_catalog_photo_history (
+           catalog_id, had_stored_photo, webp, width, height, byte_size, content_hash, source_url,
+           attribution, license_code, license_url, source_page_url, verified_at, is_approved,
+           legacy_image, legacy_photo_source_url, legacy_photo_attribution, legacy_photo_license_code,
+           legacy_photo_license_url, legacy_photo_verified_at, legacy_photo_approved, archived_reason
+         )
+         SELECT l.id, p.catalog_id IS NOT NULL, p.webp, p.width, p.height, p.byte_size, p.content_hash, p.source_url,
+                p.attribution, p.license_code, p.license_url, p.source_page_url, p.verified_at, COALESCE(p.is_approved, false),
+                COALESCE(l.image, ''), l.photo_source_url, l.photo_attribution, l.photo_license_code,
+                l.photo_license_url, l.photo_verified_at, COALESCE(l.photo_approved, false), 'admin-upload'
+           FROM public.location_catalog l
+           LEFT JOIN public.location_catalog_photos p ON p.catalog_id = l.id
+          WHERE l.id = $1
+            AND (p.content_hash, p.attribution, p.license_code, p.source_page_url, p.is_approved, l.photo_approved)
+                IS DISTINCT FROM ($2, $3, $4, $5, true, true)`,
+        [id, contentHash, attribution, licenseCode, sourcePageUrl],
+      );
 
       await client.query(
         `INSERT INTO public.location_catalog_photos (

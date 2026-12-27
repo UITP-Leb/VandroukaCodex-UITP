@@ -4,6 +4,7 @@ import config from "@payload-config";
 
 import { PublicLayout } from "@/components/PublicLayout";
 import { DynamicCmsPage } from "@/components/pages/DynamicCmsPage";
+import { publicCmsPage } from "@/lib/publicCmsPage";
 import type { CmsPage } from "@/lib/useCmsPage";
 import { createCmsRequestPageMetadata, requestAppLocale } from "@/lib/seo";
 
@@ -50,7 +51,7 @@ async function loadPage(slug: string): Promise<CmsPage | null> {
     ]);
     const page = pageResult.docs[0] as unknown as Record<string, unknown> | undefined;
     if (!page) return null;
-    return JSON.parse(JSON.stringify({ ...page, blocks: blocksResult.docs })) as CmsPage;
+    return JSON.parse(JSON.stringify(publicCmsPage(page, blocksResult.docs))) as CmsPage;
   }
 
   return findForLocale(locale); // Only publish a dynamic page on languages with approved content.
@@ -67,16 +68,12 @@ export default async function CmsDynamicPage({ params }: { params: Promise<{ slu
   const slug = safeSlug(rawSlug);
   if (!slug) notFound();
 
-  try {
-    const page = await loadPage(slug);
-    if (!page) notFound();
-    return (
-      <PublicLayout>
-        <DynamicCmsPage page={page} />
-      </PublicLayout>
-    );
-  } catch (error) {
-    console.error(`[cms/dynamic-page/${slug}]`, error);
-    notFound();
-  }
+  // A failed read stays an error: a 404 would tell search engines to drop a published page.
+  const page = await loadPage(slug);
+  if (!page) notFound();
+  return (
+    <PublicLayout>
+      <DynamicCmsPage page={page} />
+    </PublicLayout>
+  );
 }

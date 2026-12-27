@@ -9,7 +9,10 @@ export type CmsRichTextNode = {
   text?: string;
   format?: number | string;
   tag?: string;
+  indent?: number;
   listType?: string;
+  checked?: boolean;
+  value?: number;
   url?: string;
   fields?: {
     url?: string;
@@ -59,10 +62,6 @@ function hasVisibleText(node: CmsRichTextNode | undefined): boolean {
 
 export function hasCmsBody(page: CmsPage | null): boolean {
   return Boolean(page?.body?.root && hasVisibleText(page.body.root));
-}
-
-export function hasCmsBlocks(page: CmsPage | null): boolean {
-  return Boolean(page?.blocks?.length);
 }
 
 export function useCmsPage(slug: string) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Plus,
@@ -23,7 +23,9 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useAuthStore } from "../store/authStore";
 import { useTripsStore, TripBooking } from "../store/tripsStore";
+import { convertCurrency } from "../lib/currencyRates";
 import { cn, formatCurrency } from "../lib/utils";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { showToast } from "../lib/toast";
 import { Avatar, Badge } from "./ui";
 import styles from "./PaymentHistory.module.scss";
@@ -72,6 +74,9 @@ function AddPaymentForm({ tripId, currentUserId, members, onClose }: AddPaymentF
   const [splitWith, setSplitWith] = useState<string[]>(members.map((m) => m.id));
   const [description, setDescription] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  // Without an answer nobody knows whether the payment was saved: the same entry is sent again with the same id.
+  const pendingPayment = useRef<{ entry: string; id: string } | null>(null);
 
   const allParticipants = [
     { id: currentUserId, name: t("estimates.you") },
@@ -82,28 +87,39 @@ function AddPaymentForm({ tripId, currentUserId, members, onClose }: AddPaymentF
     setSplitWith((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const next: Record<string, string> = {};
     if (!title.trim()) next.title = t("paymentHistory.titleRequired");
     const num = parseFloat(amount);
     if (!amount || isNaN(num) || num <= 0) next.amount = t("paymentHistory.amountRequired");
     setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0 || saving) return;
 
-    addBooking(tripId, {
-      id: uuidv4(),
-      type: category === "transport" ? "ticket" : category === "accommodation" ? "hotel" : "other",
-      title: title.trim(),
-      description: description.trim() || undefined,
-      amount: num,
-      currency,
-      paidBy,
-      splitWith,
-      status: "confirmed",
-      category,
-      createdAt: new Date().toISOString(),
-    });
+    const entry = JSON.stringify([title.trim(), num, currency, category, paidBy, splitWith, description.trim()]);
+    if (pendingPayment.current?.entry !== entry) pendingPayment.current = { entry, id: uuidv4() };
+    setSaving(true);
+    try {
+      await addBooking(tripId, {
+        id: pendingPayment.current.id,
+        type: category === "transport" ? "ticket" : category === "accommodation" ? "hotel" : "other",
+        title: title.trim(),
+        description: description.trim() || undefined,
+        amount: num,
+        currency,
+        paidBy,
+        splitWith,
+        status: "confirmed",
+        category,
+        // Money only: without a date it does not belong in the calendar.
+        details: { kind: "payment" },
+        createdAt: new Date().toISOString(),
+      });
+    } catch {
+      setSaving(false);
+      showToast.error(t("common.saveFailed"));
+      return;
+    }
 
     showToast.success(t("paymentHistoryExtra.added"));
     onClose();
@@ -200,7 +216,7 @@ function AddPaymentForm({ tripId, currentUserId, members, onClose }: AddPaymentF
 
         <div className={styles.formActions}>
           <button type="button" className={styles.cancelBtn} onClick={onClose}>{t("common.cancel")}</button>
-          <button type="submit" className={styles.submitBtn}>
+          <button type="submit" className={styles.submitBtn} disabled={saving}>
             <Plus size={14} /> {t("paymentHistory.add")}
           </button>
         </div>
@@ -224,7 +240,7 @@ function PaymentItem({ booking, participants, currentUserId, onDelete, onStatusC
   const payerName = booking.paidBy === currentUserId ? t("estimates.you") : (payer?.name ?? t("groups.members"));
   const splitCount = booking.splitWith.length || 1;
   const perPerson = booking.amount / splitCount;
-  const date = new Date(booking.createdAt).toLocaleDateString(i18n.language, { day: "numeric", month: "short" });
+  const date = formatLocaleDate(new Date(booking.createdAt), i18n.language, { day: "numeric", month: "short" });
 
   return (
     <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }} className={cn(styles.item, booking.status === "cancelled" && styles.itemCancelled)}>
@@ -233,7 +249,7 @@ function PaymentItem({ booking, participants, currentUserId, onDelete, onStatusC
         <div className={styles.itemTop}>
           <span className={styles.itemTitle}>{booking.title}</span>
           <span className={cn(styles.itemAmount, booking.status === "cancelled" && styles.itemAmountCancelled)}>
-            {formatCurrency(booking.amount, booking.currency)}
+            {formatCurrency(booking.amount, booking.currency, i18n.language)}
           </span>
         </div>
 
@@ -244,7 +260,7 @@ function PaymentItem({ booking, participants, currentUserId, onDelete, onStatusC
           <span className={styles.itemPayer}>{t("paymentHistory.paidBy")}: <strong>{payerName}</strong></span>
           {splitCount > 1 && (
             <span className={styles.itemSplit}>
-              <Users size={10} /> {splitCount} {t("paymentHistory.peopleShort")} · {formatCurrency(perPerson, booking.currency)}/{t("paymentHistory.perPersonShort")}
+              <Users size={10} /> {splitCount} {t("paymentHistory.peopleShort")} · {formatCurrency(perPerson, booking.currency, i18n.language)}/{t("paymentHistory.perPersonShort")}
             </span>
           )}
         </div>
@@ -288,16 +304,18 @@ interface PaymentHistoryProps {
 }
 
 export function PaymentHistory({ tripId }: PaymentHistoryProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const trip = useTripsStore((s) => s.trips.find((t) => t.id === tripId));
-  const { updateBooking, removeBooking } = useTripsStore(
+  const { fetchBookings, updateBooking, removeBooking } = useTripsStore(
     useShallow((s) => ({
+      fetchBookings: s.fetchBookings,
       updateBooking: s.updateBooking,
       removeBooking: s.removeBooking,
     }))
   );
   const { user } = useAuthStore();
   const bookings = trip?.bookings ?? [];
+  const currency = trip?.currency ?? "BYN";
   const members = trip?.members ?? [];
   const allParticipants = useMemo(() => [
     { id: user?.id ?? "me", name: t("estimates.you"), avatar: user?.avatar },
@@ -307,6 +325,10 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
   const [filterCategory, setFilterCategory] = useState<FilterCategory>("all");
   const [filterPayer, setFilterPayer] = useState("all");
+
+  useEffect(() => {
+    fetchBookings(tripId).catch(() => showToast.error(t("common.error")));
+  }, [fetchBookings, tripId, t]);
 
   const filtered = useMemo(() => {
     return bookings
@@ -318,20 +340,23 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
 
   const stats = useMemo(() => {
     const active = bookings.filter((b) => b.status !== "cancelled");
-    const total = active.reduce((sum, booking) => sum + booking.amount, 0);
+    const inTripCurrency = (booking: TripBooking) => convertCurrency(booking.amount, booking.currency, currency);
+    const total = active.reduce((sum, booking) => sum + inTripCurrency(booking), 0);
     const balances: Record<string, number> = {};
     const byCategory: Record<string, number> = {};
     active.forEach((booking) => {
-      const splitCount = booking.splitWith.length || 1;
-      const share = booking.amount / splitCount;
-      booking.splitWith.forEach((uid) => {
+      const amount = inTripCurrency(booking);
+      // Nobody chosen: the payer paid for themselves and nobody owes anything.
+      const sharers = booking.splitWith.length > 0 ? booking.splitWith : [booking.paidBy];
+      const share = amount / sharers.length;
+      sharers.forEach((uid) => {
         balances[uid] = (balances[uid] ?? 0) - share;
       });
-      balances[booking.paidBy] = (balances[booking.paidBy] ?? 0) + booking.amount;
-      byCategory[booking.category] = (byCategory[booking.category] ?? 0) + booking.amount;
+      balances[booking.paidBy] = (balances[booking.paidBy] ?? 0) + amount;
+      byCategory[booking.category] = (byCategory[booking.category] ?? 0) + amount;
     });
     return { total, balances, byCategory, count: active.length };
-  }, [bookings]);
+  }, [bookings, currency]);
 
   const hasFilters = filterStatus !== "all" || filterCategory !== "all" || filterPayer !== "all";
 
@@ -359,7 +384,7 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
             <CreditCard size={14} className={styles.statIcon} />
             <div>
               <div className={styles.statLabel}>{t("paymentHistory.totalSpent")}</div>
-              <div className={styles.statValue}>{formatCurrency(stats.total)}</div>
+              <div className={styles.statValue}>{formatCurrency(stats.total, currency, i18n.language)}</div>
             </div>
           </div>
           {Object.entries(stats.byCategory).sort(([, a], [, b]) => b - a).slice(0, 3).map(([cat, amount]) => (
@@ -367,7 +392,7 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
               <span className={cn(styles.statCatIcon, styles[`icon_${cat}`])}>{CATEGORY_ICONS[cat as TripBooking["category"]]}</span>
               <div>
                 <div className={styles.statLabel}>{t(`paymentHistory.category.${cat}`)}</div>
-                <div className={styles.statValue}>{formatCurrency(amount)}</div>
+                <div className={styles.statValue}>{formatCurrency(amount, currency, i18n.language)}</div>
               </div>
             </div>
           ))}
@@ -389,7 +414,7 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
                   <Avatar src={p.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}`} name={p.name} alt={p.name} size="sm" className={styles.balanceAvatar} />
                   <span className={styles.balanceName}>{p.name}</span>
                   <span className={cn(styles.balanceAmount, isNeutral ? styles.balanceNeutral : isPositive ? styles.balancePositive : styles.balanceNegative)}>
-                    {isNeutral ? "—" : (isPositive ? "+" : "") + formatCurrency(Math.abs(balance))}
+                    {isNeutral ? "—" : (isPositive ? "+" : "-") + formatCurrency(Math.abs(balance), currency, i18n.language)}
                   </span>
                 </div>
               );
@@ -448,12 +473,16 @@ export function PaymentHistory({ tripId }: PaymentHistoryProps) {
                 participants={allParticipants}
                 currentUserId={user?.id ?? "me"}
                 onDelete={() => {
-                  removeBooking(tripId, booking.id);
-                  showToast.success(t("paymentHistoryExtra.deleted"));
+                  removeBooking(tripId, booking.id).then(
+                    () => showToast.success(t("paymentHistoryExtra.deleted")),
+                    () => showToast.error(t("common.saveFailed"))
+                  );
                 }}
                 onStatusChange={(status) => {
-                  updateBooking(tripId, booking.id, { status });
-                  showToast.success(status === "confirmed" ? t("paymentHistoryExtra.confirmed") : t("paymentHistoryExtra.cancelled"));
+                  updateBooking(tripId, booking.id, { status }).then(
+                    () => showToast.success(status === "confirmed" ? t("paymentHistoryExtra.confirmed") : t("paymentHistoryExtra.cancelled")),
+                    () => showToast.error(t("common.saveFailed"))
+                  );
                 }}
               />
             ))}

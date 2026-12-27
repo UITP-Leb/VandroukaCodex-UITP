@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { ChevronLeft, ChevronRight, Clock, ToggleLeft, ToggleRight } from "lucide-react";
 import type { TravelDates } from "./onboardingTypes";
 import styles from "./DatesStep.module.scss";
@@ -9,6 +10,8 @@ import styles from "./DatesStep.module.scss";
 interface DatesStepProps {
   travelDates: TravelDates;
   onTravelDatesChange: (dates: TravelDates) => void;
+  /** Why the wizard returned to the dates; shown instead of the hint. */
+  notice?: string;
 }
 
 type DragTarget = "start" | "end";
@@ -35,15 +38,16 @@ function isSameDay(a: Date, b: Date): boolean {
 
 function formatDate(date: Date | null, locale: string): string {
   if (!date) return "—";
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(date);
+  return formatLocaleDate(date, locale, { day: "numeric", month: "short", year: "numeric" });
 }
 
 function getDaysInMonth(year: number, month: number): number {
   return new Date(year, month + 1, 0).getDate();
 }
 
-function getFirstDayOfWeek(year: number, month: number): number {
-  return new Date(year, month, 1).getDay();
+/** Empty cells before the first day of the month. */
+function getMonthOffset(year: number, month: number, weekStart: number): number {
+  return (new Date(year, month, 1).getDay() - weekStart + 7) % 7;
 }
 
 const WEEKDAY_KEYS = [
@@ -78,6 +82,7 @@ function isValidRange(start: Date | null, end: Date | null): boolean {
 export function DatesStep({
   travelDates,
   onTravelDatesChange,
+  notice,
 }: DatesStepProps) {
   const { t, i18n } = useTranslation();
   const today = useMemo(() => startOfDay(new Date()), []);
@@ -86,14 +91,16 @@ export function DatesStep({
   const departure = departureIso ? fromISO(departureIso) : null;
   const returnD = returnIso ? fromISO(returnIso) : null;
   const [visibleMonth, setVisibleMonth] = useState(() => {
-    const base = departure ?? today;
+    const base = departure && departure > today ? departure : today;
     return { year: base.getFullYear(), month: base.getMonth() };
   });
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null);
   const dragChangedRef = useRef(false);
 
   const daysInMonth = getDaysInMonth(visibleMonth.year, visibleMonth.month);
-  const firstDay = getFirstDayOfWeek(visibleMonth.year, visibleMonth.month);
+  // The week starts on Sunday in English and on Monday in the other languages.
+  const weekStart = i18n.language.startsWith("en") ? 0 : 1;
+  const firstDay = getMonthOffset(visibleMonth.year, visibleMonth.month, weekStart);
   const monthLabel = `${t(MONTH_KEYS[visibleMonth.month])} ${visibleMonth.year}`;
 
   const cells = useMemo(() => {
@@ -193,7 +200,7 @@ export function DatesStep({
 
   const durationText = useMemo(() => {
     if (!tripDays) return t("onboarding.invalidDateRange");
-    return `${tripDays.days} ${t("onboarding.days")}, ${tripDays.nights} ${t("onboarding.nights")}`;
+    return `${t("common.dayCount", { count: tripDays.days })}, ${t("common.nightCount", { count: tripDays.nights })}`;
   }, [tripDays, t]);
 
   const rangeIsValid = isValidRange(departure, returnD);
@@ -203,7 +210,7 @@ export function DatesStep({
       <h1 className={styles.title}>{t("onboarding.datesTitle")}</h1>
       <div className={styles.calendarCard}>
         <div className={styles.helperRow}>
-          <span className={styles.helperText}>{helperText}</span>
+          <span className={styles.helperText} role={notice ? "alert" : undefined}>{notice ?? helperText}</span>
         </div>
 
         <div className={styles.monthNav}>
@@ -234,7 +241,7 @@ export function DatesStep({
           onPointerLeave={stopDrag}
         >
           <div className={styles.weekdays}>
-            {WEEKDAY_KEYS.map((k) => (
+            {[...WEEKDAY_KEYS.slice(weekStart), ...WEEKDAY_KEYS.slice(0, weekStart)].map((k) => (
               <span key={k} className={styles.weekdayCell}>{t(k)}</span>
             ))}
           </div>

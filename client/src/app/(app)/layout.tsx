@@ -22,6 +22,8 @@ const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin", "cyrillic-ext"],
   variable: "--font-display",
   display: "swap",
+  // The font has no basic Cyrillic: such letters must reach the next font of the list, not Arial.
+  adjustFontFallback: false,
 });
 
 const jetbrainsMono = JetBrains_Mono({

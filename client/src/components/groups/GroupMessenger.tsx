@@ -1,18 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Calendar, CheckCircle2, LayoutGrid, MapPin, Plus, Receipt, Route, Users, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GroupChat } from "@/components/GroupChat";
+import { TripChatAccessCheck, TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
 import { Avatar, AvatarGroup } from "@/components/ui";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useTripsStore } from "@/store/tripsStore";
 import { useAuthStore } from "@/store/authStore";
+import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { useOptionalGroupChatState } from "@/contexts/GroupChatContext";
 import { useTripEstimateSummary } from "@/hooks/useTripEstimateSummary";
-import { getTripProgress } from "@/lib/groupTripProgress";
-import { formatDisplayDate, toDateInputValue } from "@/lib/dateUtils";
+import { getTripProgress, getTripTiming } from "@/lib/groupTripProgress";
+import { formatDisplayDate } from "@/lib/dateUtils";
 import { cn } from "@/lib/utils";
 import type { ContextTab } from "./GroupContextPanel";
 import styles from "./GroupMessenger.module.scss";
@@ -60,13 +62,25 @@ function MessengerConnected({
 }: GroupMessengerProps & { tripId: string }) {
   const { t, i18n } = useTranslation();
   const activeTrip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId)!);
-  const { user } = useAuthStore();
+  const { user, isGuest } = useAuthStore();
+  const loadTripAccess = useSubscriptionStore((s) => s.loadTripAccess);
+  // Undefined until the server answers for the first time: the chat is closed only by its refusal.
+  const chatIsClosed = useSubscriptionStore((s) => Boolean(s.tripAccess[tripId]) && !s.canUseForTrip(tripId, "canAccessGroupChat"));
+  const [accessCheck, setAccessCheck] = useState<"running" | "failed" | "done">("running");
+  const checkAccess = useCallback(() => {
+    setAccessCheck("running");
+    void loadTripAccess(tripId).then(() => setAccessCheck("done"), () => setAccessCheck("failed"));
+  }, [loadTripAccess, tripId]);
+  useEffect(() => {
+    if (!isGuest) checkAccess();
+  }, [checkAccess, isGuest]);
   const { ensureAuth } = useAuthGate(
     t("authGate.descGroup")
   );
   const chatCtx = useOptionalGroupChatState();
   const connected = chatCtx?.connected ?? false;
   const onlineUsers = chatCtx?.onlineUsers ?? [];
+  const canInvite = activeTrip.permissions?.can_invite ?? true;
   const estimate = useTripEstimateSummary(activeTrip);
   const progress = useMemo(() => getTripProgress(activeTrip), [activeTrip]);
   const pointCount = activeTrip.route?.points?.length ?? activeTrip.routePoints?.length ?? 0;
@@ -83,31 +97,23 @@ function MessengerConnected({
 
   const onlineCount = Math.max(onlineUsers.length, connected ? 1 : 0);
 
-  // Дни до поездки
-  const daysLeft = useMemo(() => {
-    const endKey = toDateInputValue(activeTrip.endDate);
-    const todayKey = toDateInputValue(new Date());
-    if (!endKey || !todayKey) return null;
-    const [ey, em, ed] = endKey.split("-").map(Number);
-    const [ty, tm, td] = todayKey.split("-").map(Number);
-    const diff = Math.ceil((Date.UTC(ey, em - 1, ed) - Date.UTC(ty, tm - 1, td)) / 86_400_000);
-    return diff > 0 ? diff : 0;
-  }, [activeTrip.endDate]);
+  const { daysToStart, isOver } = useMemo(() => getTripTiming(activeTrip), [activeTrip]);
 
   // Статус поездки
   const tripStatus = useMemo(() => {
+    if (isOver) return { label: t("groupsMessenger.tripEnded"), icon: CheckCircle2, color: "default" };
     if (progress.percent === 100) return { label: t("groupsMessenger.tripReady"), icon: CheckCircle2, color: "success" };
-    if (daysLeft !== null && daysLeft <= 3) return { label: t("groupsMessenger.tripSoon"), icon: Calendar, color: "warning" };
+    if (daysToStart !== null && daysToStart >= 0 && daysToStart <= 3) return { label: t("groupsMessenger.tripSoon"), icon: Calendar, color: "warning" };
     if (progress.percent >= 60) return { label: t("groupsMessenger.tripPlanning"), icon: Route, color: "info" };
     return { label: t("groupsMessenger.tripStarting"), icon: Users, color: "default" };
-  }, [progress.percent, daysLeft, t]);
+  }, [isOver, progress.percent, daysToStart, t]);
 
   const StatusIcon = tripStatus.icon;
   const [toolbarPortal, setToolbarPortal] = useState<HTMLElement | null>(null);
 
   return (
     <div className={styles.messenger}>
-      <header className={styles.header}>
+      <header className={cn(styles.header, styles.groupHeader)}>
         <div className={styles.headerMain}>
           {showMobileTripSwitcher && (
             <button
@@ -154,9 +160,9 @@ function MessengerConnected({
               {activeTrip.startDate && activeTrip.endDate && (
                 <span>
                   {formatDisplayDate(activeTrip.startDate, i18n.language)} — {formatDisplayDate(activeTrip.endDate, i18n.language)}
-                  {daysLeft !== null && daysLeft > 0 && (
-                    <span className={cn(styles.daysLeft, daysLeft <= 3 && styles.urgent)}>
-                      {' '}{t("groupsMessenger.daysLeft", { count: daysLeft })}
+                  {daysToStart !== null && daysToStart > 0 && (
+                    <span className={cn(styles.daysLeft, daysToStart <= 3 && styles.urgent)}>
+                      {' '}{t("groupsMessenger.daysLeft", { count: daysToStart })}
                     </span>
                   )}
                 </span>
@@ -166,15 +172,17 @@ function MessengerConnected({
         </div>
         <div className={styles.headerActions}>
           <div className={styles.headerToolbarSlot} ref={setToolbarPortal} />
-          <button
-            type="button"
-            className={styles.actionBtn}
-            onClick={() => ensureAuth(onInvite)}
-            title={t("groupsExtra.invite")}
-          >
-            <Plus size={18} />
-            <span className={styles.actionLabel}>{t("groupsExtra.invite")}</span>
-          </button>
+          {canInvite && (
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => ensureAuth(onInvite)}
+              title={t("groupsExtra.invite")}
+            >
+              <Plus size={18} />
+              <span className={styles.actionLabel}>{t("groupsExtra.invite")}</span>
+            </button>
+          )}
           <button
             type="button"
             className={cn(styles.actionBtn, styles.contextBtn)}
@@ -203,12 +211,12 @@ function MessengerConnected({
         <button type="button" className={styles.statPill} onClick={() => onOpenContext("plan")}>
           <Route size={13} />
           <span>{pointCount}</span>
-          <span className={styles.statLabel}>{t("groupsMessenger.routePoints")}</span>
+          <span className={styles.statLabel}>{t("groupsMessenger.routePoints", { count: pointCount })}</span>
         </button>
         <button type="button" className={styles.statPill} onClick={() => onOpenContext("plan")}>
           <Receipt size={13} />
           <span>{estimate.total > 0 ? estimate.total : "—"}</span>
-          <span className={styles.statLabel}>BYN</span>
+          <span className={styles.statLabel}>{estimate.currency}</span>
         </button>
         {estimate.perPerson > 0 && (
           <button type="button" className={styles.statPill} onClick={() => onOpenContext("plan")}>
@@ -224,17 +232,23 @@ function MessengerConnected({
       </div>
 
       <div className={styles.chatArea}>
-        <GroupChat
-          groupId={tripId}
-          currentUserId={user?.id ?? ""}
-          isOpen
-          onClose={() => {}}
-          variant="inline"
-          hideHeader
-          messengerMode
-          onRegisterSend={onRegisterAlisa}
-          toolbarPortal={toolbarPortal}
-        />
+        {chatIsClosed && accessCheck !== "done" ? (
+          <TripChatAccessCheck hasFailed={accessCheck === "failed"} onRetry={checkAccess} />
+        ) : chatIsClosed ? (
+          <TripChatPaywall tripId={tripId} />
+        ) : (
+          <GroupChat
+            groupId={tripId}
+            currentUserId={user?.id ?? ""}
+            isOpen
+            onClose={() => {}}
+            variant="inline"
+            hideHeader
+            messengerMode
+            onRegisterSend={onRegisterAlisa}
+            toolbarPortal={toolbarPortal}
+          />
+        )}
       </div>
     </div>
   );

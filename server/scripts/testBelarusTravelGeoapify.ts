@@ -1,7 +1,7 @@
 import "../src/env.js";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
+import { failedPagesProblem, maxFailedPercent, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
 
 type PriorResult = {
   url: string;
@@ -33,9 +33,11 @@ async function main() {
   const unresolved = attractionRows.filter((row) => row.card!.latitude == null || row.card!.longitude == null);
 
   console.log(`[geoapify] input=${reportPath}`);
-  console.log(`[geoapify] cards=${source.length} attractions=${attractionRows.length} ready-before=${alreadyReady} unresolved=${unresolved.length} lodging=${lodging}`);
+  console.log(`[geoapify] cards=${source.length} attractions=${attractionRows.length} ready-before=${alreadyReady} unresolved=${unresolved.length} lodging=${lodging} failed=${source.filter((row) => row.status === "failed").length}`);
   console.log("[geoapify] No PostgreSQL writes. The preceding dry-run already used Geoapify; this step gates coverage and reports unresolved addresses.");
 
+  const failed = source.filter((row) => row.status === "failed").length;
+  const failedProblem = failedPagesProblem(source.length, failed, maxFailedPercent(process.argv.slice(2)));
   const minCoveragePercent = Number(argValue("--min-coverage") ?? "75");
   const coverageBefore = attractionRows.length ? Math.round((alreadyReady / attractionRows.length) * 1000) / 10 : 0;
 
@@ -61,6 +63,7 @@ async function main() {
     totalCards: source.length,
     attractions: attractionRows.length,
     lodging,
+    failed,
     readyAfterGeoapify: alreadyReady,
     unresolvedAfterGeoapify: unresolved.length,
     coveragePercent: coverageBefore,
@@ -70,11 +73,14 @@ async function main() {
   await fs.writeFile(outPath, `${JSON.stringify({ summary, unresolved: unresolvedRows }, null, 2)}\n`, "utf8");
 
   console.log(`\n[geoapify] summary ${JSON.stringify(summary)}`);
-  if (coverageBefore < minCoveragePercent) {
+  if (failedProblem) {
+    console.log(`[geoapify] FAIL ${failedProblem}; full scrape will NOT start.`);
+    process.exitCode = 1;
+  } else if (coverageBefore < minCoveragePercent) {
     console.log(`[geoapify] FAIL coverage ${coverageBefore}% < required ${minCoveragePercent}%; full scrape will NOT start.`);
     process.exitCode = 1;
   } else {
-    console.log(`[geoapify] PASS coverage ${coverageBefore}% >= required ${minCoveragePercent}%.`);
+    console.log(`[geoapify] PASS coverage ${coverageBefore}% >= required ${minCoveragePercent}%, failed pages: ${failed}.`);
   }
   console.log(`[geoapify] report=${outPath}`);
   console.log("[geoapify] PostgreSQL was NOT modified.");

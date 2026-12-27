@@ -29,6 +29,35 @@
   flex: 1;
 }
 
+// Between two columns the search and the buttons go under the name of the trip instead of over it.
+.groupHeader {
+  .headerMeta {
+    flex-wrap: wrap;
+
+    > span {
+      white-space: normal;
+    }
+  }
+
+  @media (min-width: 481px) {
+    flex-wrap: wrap;
+
+    .headerMain {
+      flex: 1 1 340px;
+    }
+
+    .headerActions {
+      flex: 0 1 auto;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .headerToolbarSlot {
+      flex: 1 1 170px;
+    }
+  }
+}
+
 .tripSwitchBtn {
   display: none;
   align-items: center;
@@ -172,7 +201,7 @@
 }
 
 .contextBtn {
-  @media (min-width: 1024px) {
+  @media (min-width: 1280px) {
     display: none;
   }
 }
@@ -302,7 +331,7 @@
   border-radius: $radius-md;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font: inherit;
   font-size: $fs-13;
   font-weight: $fw-medium;

@@ -3,10 +3,11 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
-import { LockKeyhole, MapPin, Menu } from "lucide-react";
+import { MapPin, Menu } from "lucide-react";
 import { AvatarGroup, Avatar } from "@/components/ui";
 import { GroupChatProvider } from "@/contexts/GroupChatContext";
 import { GroupChat } from "@/components/GroupChat";
+import { TripChatAccessCheck, TripChatPaywall } from "@/components/trip-workspace/TripChatPaywall";
 import { TripChatParticipantsPanel } from "@/components/trip-workspace/TripChatParticipantsPanel";
 import panelStyles from "@/components/trip-workspace/TripChatParticipantsPanel.module.scss";
 import { useTripsStore } from "@/store/tripsStore";
@@ -15,7 +16,6 @@ import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTranslation } from "react-i18next";
 import { useTripWorkspaceMobile } from "@/contexts/TripWorkspaceMobileContext";
 import { cn } from "@/lib/utils";
-import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
 import { postAlesyaQuickReply } from "@/lib/alesyaChatReply";
 import { handleTripChatCardAction } from "@/lib/tripChatCardActions";
 import messengerStyles from "@/components/groups/GroupMessenger.module.scss";
@@ -34,31 +34,36 @@ export function TripChatView({ tripId }: TripChatViewProps) {
   const fetchGroupMessages = useTripsStore((s) => s.fetchGroupMessages);
   const { user, isGuest, isAuthenticated, isHydrated } = useAuthStore();
   const { loadTripAccess, canUseForTrip } = useSubscriptionStore();
-  const tripBilling = useSubscriptionStore((state) => state.tripAccess[tripId]);
   const mobile = useTripWorkspaceMobile();
   const [toolbarPortal, setToolbarPortal] = useState<HTMLElement | null>(null);
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const participantsSheetRef = useRef<HTMLElement>(null);
   useAccessibleOverlay({ open: participantsOpen && Boolean(mobile?.isMobile), containerRef: participantsSheetRef, onClose: () => setParticipantsOpen(false) });
   const [composePrefill, setComposePrefill] = useState<string | null>(null);
+  const clearComposePrefill = useCallback(() => setComposePrefill(null), []);
+  const [accessCheck, setAccessCheck] = useState<"running" | "failed" | "done">("running");
 
   const liveLocations = trip?.liveLocations ?? [];
   const mockMode = isGuest || !isAuthenticated;
   const liveChat = isAuthenticated && !isGuest;
-  const locale = getLocaleFromPath(pathname) ?? DEFAULT_LOCALE;
   const canAccessGroupChat = mockMode || canUseForTrip(tripId, "canAccessGroupChat");
+
+  const checkAccess = useCallback(() => {
+    setAccessCheck("running");
+    void loadTripAccess(tripId).then(() => setAccessCheck("done"), () => setAccessCheck("failed"));
+  }, [tripId, loadTripAccess]);
 
   useEffect(() => {
     if (!isHydrated || !liveChat || !tripId) return;
-    void loadTripAccess(tripId).catch(() => undefined);
-  }, [isHydrated, liveChat, tripId, loadTripAccess]);
+    checkAccess();
+  }, [isHydrated, liveChat, tripId, checkAccess]);
 
   useEffect(() => {
     // Ждём isHydrated — иначе на холодной перезагрузке fetch уходит с пустым
     // access-токеном и сообщения Алеси не подтягиваются.
-    if (!isHydrated || !liveChat || !tripId) return;
+    if (!isHydrated || !liveChat || !tripId || !canAccessGroupChat) return;
     void fetchGroupMessages(tripId);
-  }, [isHydrated, liveChat, tripId, fetchGroupMessages]);
+  }, [isHydrated, liveChat, tripId, canAccessGroupChat, fetchGroupMessages]);
 
   const handleCardAction = useCallback(
     async (label: string) => {
@@ -181,24 +186,10 @@ export function TripChatView({ tripId }: TripChatViewProps) {
             </div>
           )}
           <div className={messengerStyles.chatArea}>
-            {!canAccessGroupChat && liveChat ? (
-              <div className={styles.paywall}>
-                <div className={styles.paywallIcon}><LockKeyhole size={24} /></div>
-                <h2>{t("subscription.upgradeRequired")}</h2>
-                <p>
-                  {tripBilling?.billingMode === "organizer"
-                    ? t("subscription.groupPaymentPending")
-                    : t("subscription.alesyaPaidDesc")}
-                </p>
-                {tripBilling?.billingMode !== "organizer" || tripBilling?.isOrganizer ? (
-                  <button
-                    type="button"
-                    onClick={() => router.push(withLocale(`/dashboard/profile/billing?tripId=${encodeURIComponent(tripId)}`, locale))}
-                  >
-                    {t("subscription.goToBilling")}
-                  </button>
-                ) : null}
-              </div>
+            {!canAccessGroupChat && accessCheck !== "done" ? (
+              <TripChatAccessCheck hasFailed={accessCheck === "failed"} onRetry={checkAccess} />
+            ) : !canAccessGroupChat ? (
+              <TripChatPaywall tripId={tripId} />
             ) : (
               <GroupChat
                 groupId={tripId}
@@ -212,6 +203,7 @@ export function TripChatView({ tripId }: TripChatViewProps) {
                 alesyaBranding
                 toolbarPortal={toolbarPortal}
                 composePrefill={composePrefill}
+                onPrefillUsed={clearComposePrefill}
                 onCardAction={handleCardAction}
               />
             )}

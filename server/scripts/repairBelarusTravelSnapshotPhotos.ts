@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pool, query, queryOne } from "../src/db.js";
 import { importCatalogPhotoFromWebp } from "../src/catalog/photos.js";
+import { findBelarusTravelRow } from "../src/catalog/belarusTravelMatch.js";
 import { stableBelarusTravelId, type BelarusTravelCard } from "../src/catalog/belarusTravel.js";
 
 type SnapshotItem = {
@@ -20,76 +21,8 @@ type SnapshotFile = {
   results: SnapshotItem[];
 };
 
-type CatalogRow = {
-  id: string;
-  name: string;
-  name_ru: string | null;
-  city: string | null;
-  lat: string;
-  lng: string;
-  source_url: string | null;
-  source_reference: string | null;
-};
-
 function argValue(argv: string[], name: string): string | undefined {
   return argv.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
-}
-
-function normalize(value: string | null | undefined): string {
-  return String(value ?? "")
-    .toLowerCase()
-    .replace(/[«»„“”"'’`]/g, "")
-    .replace(/ё/g, "е")
-    .replace(/[^a-zа-я0-9]+/gi, " ")
-    .trim();
-}
-
-function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
-  const rad = (value: number) => value * Math.PI / 180;
-  const dLat = rad(bLat - aLat);
-  const dLng = rad(bLng - aLng);
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
-}
-
-async function resolveParent(item: SnapshotItem, card: BelarusTravelCard): Promise<CatalogRow | null> {
-  const candidateIds = Array.from(new Set([item.id, stableBelarusTravelId(item.url)].filter(Boolean))) as string[];
-  const sourceReference = `belarus.travel:${card.slug}`;
-  const rows = await query<CatalogRow>(
-    `SELECT id, name, name_ru, city, lat::text, lng::text, source_url, source_reference
-     FROM location_catalog
-     WHERE rtrim(COALESCE(source_url, ''), '/') = rtrim($1, '/')
-        OR source_reference = $2
-        OR id = ANY($3::text[])
-        OR lower(name) = lower($4)
-        OR lower(COALESCE(name_ru, '')) = lower($4)
-     ORDER BY
-       CASE WHEN rtrim(COALESCE(source_url, ''), '/') = rtrim($1, '/') THEN 0 ELSE 1 END,
-       CASE WHEN source_reference = $2 THEN 0 ELSE 1 END,
-       CASE WHEN id = ANY($3::text[]) THEN 0 ELSE 1 END,
-       id ASC
-     LIMIT 100`,
-    [card.sourceUrl, sourceReference, candidateIds, card.title],
-  );
-  if (!rows.length) return null;
-
-  const source = card.sourceUrl.replace(/\/$/, "");
-  const direct = rows.find((row) => row.source_url?.replace(/\/$/, "") === source)
-    ?? rows.find((row) => row.source_reference === sourceReference)
-    ?? rows.find((row) => candidateIds.includes(row.id));
-  if (direct) return direct;
-
-  const title = normalize(card.title);
-  const titled = rows.filter((row) => normalize(row.name_ru || row.name) === title);
-  for (const row of titled) {
-    if (card.city && row.city && normalize(card.city) === normalize(row.city)) return row;
-    if (card.latitude != null && card.longitude != null) {
-      const lat = Number(row.lat);
-      const lng = Number(row.lng);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && distanceKm(card.latitude, card.longitude, lat, lng) <= 3) return row;
-    }
-  }
-  return titled.length === 1 ? titled[0]! : null;
 }
 
 async function main() {
@@ -115,7 +48,7 @@ async function main() {
   let done = 0;
   for (const item of items) {
     const card = item.card!;
-    const parent = await resolveParent(item, card);
+    const parent = await findBelarusTravelRow(card, [item.id, stableBelarusTravelId(item.url)]);
     if (!parent) {
       counts["parent:missing"] = (counts["parent:missing"] ?? 0) + 1;
       done += 1;

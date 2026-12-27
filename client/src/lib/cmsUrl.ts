@@ -77,6 +77,11 @@ export function validateCmsActionHref(value: unknown): true | string {
     : "Разрешены внутренние пути (/...), HTTPS, mailto: и tel:. Ссылки //host и javascript: запрещены.";
 }
 
+/** Own validation replaces the `required` check of Payload, so an empty address is refused here. */
+export function validateRequiredCmsActionHref(value: unknown): true | string {
+  return clean(value) ? validateCmsActionHref(value) : "Укажите, куда ведёт ссылка";
+}
+
 export function validateCmsPublicAssetUrl(value: unknown, required = false): true | string {
   const href = clean(value);
   if (!href) return required ? "Укажите путь или HTTPS-ссылку" : true;

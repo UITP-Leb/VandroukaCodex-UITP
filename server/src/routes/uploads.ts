@@ -14,13 +14,14 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const ALLOWED_MIMES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_SIZE = 5 * 1024 * 1024;
+const WRONG_TYPE = "Разрешены только JPG, PNG и WebP";
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_SIZE, files: 1 },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIMES.includes(file.mimetype)) cb(null, true);
-    else cb(new Error(`Недопустимый тип файла: ${file.mimetype}. Разрешены: JPG, PNG, WebP`));
+    else cb(new Error(WRONG_TYPE));
   },
 });
 
@@ -31,6 +32,14 @@ function localAvatarPath(url: string | null | undefined): string | null {
   return path.dirname(resolved) === UPLOAD_DIR ? resolved : null;
 }
 
+/** Deletes an uploaded picture, unless an account still shows it. */
+export async function removeUnusedAvatarFile(url: string | null | undefined): Promise<void> {
+  const file = localAvatarPath(url);
+  if (!file) return;
+  const shown = await queryOne("SELECT 1 FROM users WHERE avatar = $1 LIMIT 1", [`/uploads/avatars/${path.basename(file)}`]);
+  if (!shown) await fs.promises.unlink(file).catch(() => undefined);
+}
+
 uploadsRouter.post("/avatar", requireAuth, (req: AuthedRequest, res: Response) => {
   upload.single("avatar")(req, res, async (err) => {
     if (err) {
@@ -38,7 +47,8 @@ uploadsRouter.post("/avatar", requireAuth, (req: AuthedRequest, res: Response) =
         res.status(400).json({ error: "Файл слишком большой. Максимум 5 MB." });
         return;
       }
-      res.status(400).json({ error: err instanceof Error ? err.message : "Ошибка загрузки файла" });
+      // The other texts of the form parser are written for developers.
+      res.status(400).json({ error: err instanceof Error && err.message === WRONG_TYPE ? WRONG_TYPE : "Ошибка загрузки файла" });
       return;
     }
 
@@ -78,10 +88,7 @@ uploadsRouter.post("/avatar", requireAuth, (req: AuthedRequest, res: Response) =
       );
       if (!user) throw new Error("Failed to update avatar");
 
-      const previousPath = localAvatarPath(previous.avatar);
-      if (previousPath && previousPath !== outputPath) {
-        await fs.promises.unlink(previousPath).catch(() => undefined);
-      }
+      await removeUnusedAvatarFile(previous.avatar);
 
       res.json({ avatar: user.avatar ?? avatarUrl, url: avatarUrl });
     } catch (cause) {

@@ -4,16 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, CalendarDays, MapPin, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { allEvents, CATEGORIES, eventCategoryId, eventsForCalendarSelectionAcrossYears, isAnnualSourceEvent, eventDateConfirmedForYear, annualEventDateNotice, type EventCategoryId } from "@/landing/data/eventsData";
+import { allEvents, categoriesWithEvents, eventCategoryId, eventsForCalendarSelectionAcrossYears, isListedEvent, annualDateIsOpen, annualEventDateNotice, type EventCategoryId } from "@/landing/data/eventsData";
 import { useCmsEvents } from "@/landing/lib/cmsContent";
 import { useLandingCalendar } from "@/landing/lib/useLandingCalendar";
-import { parseCalendarDate } from "@/landing/lib/calendar";
+import { formatEventDate, parseCalendarDate } from "@/landing/lib/calendar";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeEvent, localizedEventCategory } from "@/i18n/eventLocalization";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { cn } from "@/lib/utils";
 import { useTripsStore } from "@/store/tripsStore";
-import { addCalendarEventToTrip, eventHasRouteCoordinates } from "@/lib/calendarEventRoute";
+import { addCalendarEventToTrip, canAddEventToRoute } from "@/lib/calendarEventRoute";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { showToast } from "@/lib/toast";
 import styles from "./DashboardEventsScreen.module.scss";
 
@@ -48,7 +50,7 @@ function DashboardEventsScreenView() {
       showToast.info(t("publicUi.selectTripBeforeEvent"));
       return;
     }
-    if (!eventHasRouteCoordinates(event) || addingEventId) return;
+    if (!canAddEventToRoute(event) || addingEventId) return;
 
     setAddingEventId(event.id);
     try {
@@ -59,8 +61,12 @@ function DashboardEventsScreenView() {
     } catch (error) {
       if (error instanceof Error && error.message === "EVENT_OUTSIDE_TRIP") {
         showToast.info(t("publicUi.eventDateOutsideTrip"));
+      } else if (error instanceof Error && error.message === "EVENT_DATE_MISSING") {
+        showToast.info(t("onboarding.transportReasonSelectDate"));
+      } else if (error instanceof Error && error.message === "EVENT_ALREADY_ADDED") {
+        showToast.info(t("onboarding.alreadyInRoute"));
       } else {
-        showToast.error(t("tripWorkspace.route.nearbySuggestion.addError"));
+        showToast.error(routeSaveErrorText(error, t, "tripWorkspace.route.nearbySuggestion.addError"));
       }
     } finally {
       setAddingEventId(null);
@@ -83,7 +89,7 @@ function DashboardEventsScreenView() {
   }, [handleWheel]);
 
   const visibleDate = yearDays[scrollIndex]?.value ?? new Date();
-  const sourceEvents = useMemo(() => cmsEvents.filter((event) => event.status !== "draft"), [cmsEvents]);
+  const sourceEvents = useMemo(() => cmsEvents.filter(isListedEvent), [cmsEvents]);
   const selection = eventsForCalendarSelectionAcrossYears(sourceEvents, visibleDate, selectedCategories, 9);
   const events = selection.events.map((event) => localizeEvent(event, locale));
 
@@ -141,7 +147,7 @@ function DashboardEventsScreenView() {
       </header>
 
       <div className={styles.categoryRow} aria-label={t("events.dashboardCategories")}>
-        {CATEGORIES.map((category) => (
+        {categoriesWithEvents(sourceEvents).map((category) => (
           <button
             key={category}
             type="button"
@@ -209,8 +215,8 @@ function DashboardEventsScreenView() {
         <div className={styles.eventsPanel}>
           <div className={styles.eventsHead}>
             <div>
-              <span>{events.some((event) => isAnnualSourceEvent(event) && !eventDateConfirmedForYear(event, visibleDate.getFullYear())) ? annualEventDateNotice(locale) : t("events.onSelectedDay")}</span>
-              <strong>{new Intl.DateTimeFormat(localeTag, { day: "numeric", month: "long" }).format(visibleDate)}</strong>
+              <span>{events.some((event) => annualDateIsOpen(event, visibleDate.getFullYear())) ? annualEventDateNotice(locale) : t("events.onSelectedDay")}</span>
+              <strong>{formatLocaleDate(visibleDate, localeTag, { day: "numeric", month: "long" })}</strong>
             </div>
             <Link href={withLocale("/events", locale)} className={styles.openAll}>{t("events.viewAll")}</Link>
           </div>
@@ -220,7 +226,7 @@ function DashboardEventsScreenView() {
               {events.map((event) => (
                 <article key={event.id} className={styles.eventCard}>
                   <Link
-                    href={withLocale(`/event/${event.id}`, locale)}
+                    href={withLocale(`/event/${encodeURIComponent(event.id)}`, locale)}
                     className={styles.eventCardLink}
                   >
                     <div className={styles.imageWrap}>
@@ -244,7 +250,7 @@ function DashboardEventsScreenView() {
                     </div>
                   </Link>
 
-                  {eventHasRouteCoordinates(event) ? (
+                  {canAddEventToRoute(event) ? (
                     <div className={styles.eventActions}>
                       <button
                         type="button"
@@ -279,7 +285,7 @@ function DashboardEventsScreenView() {
           {allFilteredEvents.map((event) => (
             <article key={`all-${event.id}`} className={styles.eventCard}>
               <Link
-                href={withLocale(`/event/${event.id}`, locale)}
+                href={withLocale(`/event/${encodeURIComponent(event.id)}`, locale)}
                 className={styles.eventCardLink}
               >
                 <div className={styles.imageWrap}>
@@ -297,8 +303,8 @@ function DashboardEventsScreenView() {
                 <div className={styles.eventBody}>
                   <h2>{event.title}</h2>
                   <div className={styles.eventMeta}>
-                    {event.dateLabel ? (
-                      <span><CalendarDays size={14} aria-hidden />{event.dateLabel}</span>
+                    {formatEventDate(event, localeTag) ? (
+                      <span><CalendarDays size={14} aria-hidden />{formatEventDate(event, localeTag)}</span>
                     ) : null}
                     {event.location ? (
                       <span><MapPin size={14} aria-hidden />{event.location}</span>
@@ -307,7 +313,7 @@ function DashboardEventsScreenView() {
                 </div>
               </Link>
 
-              {eventHasRouteCoordinates(event) ? (
+              {canAddEventToRoute(event) ? (
                 <div className={styles.eventActions}>
                   <button
                     type="button"

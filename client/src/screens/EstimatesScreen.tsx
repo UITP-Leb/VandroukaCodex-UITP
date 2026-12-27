@@ -16,6 +16,7 @@ import { useTripsStore } from "../store/tripsStore";
 import { useAuthStore } from "../store/authStore";
 import { localizedText } from "../lib/placeDirectory";
 import { showToast } from "../lib/toast";
+import { tripDurationText } from "../lib/tripTravelDates";
 import { cn, formatCurrency } from "../lib/utils";
 import { PaymentHistory } from "../components/PaymentHistory";
 import { ExportMenu } from "../components/ExportMenu";
@@ -56,16 +57,11 @@ interface TableRow {
   cost: number | null;
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function fmt(value: number): string {
-  return formatCurrency(value);
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function EstimatesScreen() {
   const { t, i18n } = useTranslation();
+  const fmt = (value: number) => formatCurrency(value, "BYN", i18n.language);
   const { selectedActivities } = useRouteStore();
   const { activities: savedActivities, load: loadActivities } = useActivitiesStore();
   useEffect(() => {
@@ -142,7 +138,7 @@ export function EstimatesScreen() {
       return {
         id: m.id,
         name: isCurrentUser ? (user?.name ?? m.name) : m.name,
-        avatar: m.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${m.email}`,
+        avatar: m.avatar ?? `https://api.dicebear.com/7.x/avataaars/svg?seed=${m.id}`,
         share,
         role: m.role,
         breakdown,
@@ -281,7 +277,7 @@ export function EstimatesScreen() {
             <div className={styles.summaryValue}>{totalBudget > 0 ? fmt(totalBudget) : "—"}</div>
             <div className={styles.summaryMeta}>
               {routePoints.length > 0
-                ? `${routePoints.length} ${t("trips.points")}`
+                ? `${routePoints.length} ${t("groupsMessenger.routePoints", { count: routePoints.length })}`
                 : selectedActivities.length > 0
                 ? `${selectedActivities.length} ${t("planner.activities")}`
                 : t("estimatesExtra.noData")}
@@ -291,12 +287,12 @@ export function EstimatesScreen() {
             <div className={styles.summaryLabel}>{t("estimatesExtra.perPerson")}</div>
             <div className={styles.summaryValue}>{perPerson > 0 ? fmt(perPerson) : "—"}</div>
             <div className={styles.summaryMeta}>
-              {participantCount} {t("trips.participants")} · {hasPerMemberCosts ? t("estimatesExtra.citySplit") : t("estimatesExtra.equalSplit")}
+              {t("groupChatExtra.participantCount", { count: participantCount })} · {hasPerMemberCosts ? t("estimatesExtra.citySplit") : t("estimatesExtra.equalSplit")}
             </div>
           </div>
           <div className={styles.summaryCard}>
             <div className={styles.summaryLabel}>{t("estimatesExtra.duration")}</div>
-            <div className={styles.summaryValue}>{activeTrip?.route?.totalDuration ?? "—"}</div>
+            <div className={styles.summaryValue}>{(activeTrip?.route && tripDurationText(activeTrip, t)) || "—"}</div>
             <div className={styles.summaryMeta}>{activeTrip?.route ? t("estimatesExtra.byAI") : t("estimatesExtra.noRoute")}</div>
           </div>
         </div>

@@ -62,7 +62,7 @@ export function ChatComposer({ room, composer }: { room: GroupChatRoom; composer
                 type="button"
                 className={styles.mentionItem}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => mentions.select(participant.name)}
+                onClick={() => mentions.select(participant.name, participant.id)}
               >
                 {participant.id === ALESYA_ID ? (
                   <div className={styles.aiAvatar}>{alesyaBranding ? <Sparkles size={16} /> : <Bot size={16} />}</div>
@@ -158,7 +158,9 @@ export function ChatComposer({ room, composer }: { room: GroupChatRoom; composer
       <div className={styles.inputMeta}>
         <span>
           <Users size={13} />
-          {t("groupChatExtra.participantCount", { count: participants.length })}
+          {t("groupChatExtra.participantCount", {
+            count: participants.filter((participant) => participant.id !== ALESYA_ID).length,
+          })}
         </span>
         <span>{t("groupChatExtra.inputHint")}</span>
       </div>

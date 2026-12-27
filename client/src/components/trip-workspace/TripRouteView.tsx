@@ -1,18 +1,19 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Download, FileSpreadsheet, List, Map as MapIcon, MapPin, Plus } from "lucide-react";
+import { AlertCircle, Download, FileSpreadsheet, List, Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useTranslation } from "react-i18next";
 import { Avatar, AvatarGroup, Badge, Button, Loader } from "@/components/ui";
 import { TripRouteSkeleton } from "@/components/trip-workspace/TripPageSkeletons";
-import { useIsMobile } from "@/hooks/useMediaQuery";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
+import { dragAccessibility } from "@/lib/dragAccessibility";
 import { buildExternalMapPlaceUrl, buildExternalMapRouteUrl, type ExternalMapProvider } from "@/lib/externalMapLinks";
-import { ORIGIN_STOP_ID } from "@/lib/routeLegRouting";
+import { ORIGIN_STOP_ID, routeStopNumbers } from "@/lib/routeLegRouting";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import type { RouteStop } from "@/types/tripRoute";
@@ -57,16 +58,22 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
   const routeSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const isMobile = useIsMobile();
+  // The same width at which the styles leave one column: the list or the map.
+  const isMobile = useMediaQuery("(max-width: 1023px)");
+  const focusedStopIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!focusStopId || stops.length === 0) return;
+    if (!focusStopId) focusedStopIdRef.current = null;
+    // The link leads to its stop once: later changes of the route leave the reader where they are.
+    if (!focusStopId || focusedStopIdRef.current === focusStopId || stops.length === 0) return;
     const focusedStop = stops.find((stop) => stop.id === focusStopId && stop.type !== "free-day");
     if (!focusedStop) return;
 
     setActiveStopId(focusedStop.id);
     const frame = requestAnimationFrame(() => {
+      focusedStopIdRef.current = focusStopId;
       document
         .getElementById(`route-stop-${encodeURIComponent(focusedStop.id)}`)
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -94,6 +101,7 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
     () => (originStop ? [originStop, ...stops] : stops).filter((stop) => stop.type !== "free-day"),
     [originStop, stops]
   );
+  const stopNumbers = useMemo(() => routeStopNumbers(stops), [stops]);
   const exporter = useRouteExport(route, mapPanelRef);
   const nearby = useRouteSuggestions(route, routeMapStops);
   const { setActiveSuggestionId } = nearby;
@@ -320,7 +328,19 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
                 </div>
               </div>
             )}
-            {stops.length === 0 && (
+            {stops.length === 0 && route.loadFailed && (
+              <div className={styles.emptyRouteState} role="alert">
+                <div className={styles.emptyRouteIcon} aria-hidden><AlertCircle size={22} /></div>
+                <div className={styles.emptyRouteCopy}>
+                  <strong>{t("tripWorkspace.route.loadError")}</strong>
+                  <span>{t("tripWorkspace.locations.loadErrorHint")}</span>
+                </div>
+                <Button size="sm" variant="primary" onClick={() => void route.refetch()}>
+                  {t("common.retry")}
+                </Button>
+              </div>
+            )}
+            {stops.length === 0 && !route.loadFailed && (
               <div className={styles.emptyRouteState}>
                 <div className={styles.emptyRouteIcon} aria-hidden><MapPin size={22} /></div>
                 <div className={styles.emptyRouteCopy}>
@@ -337,7 +357,12 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
                 </Button>
               </div>
             )}
-            <DndContext sensors={routeSensors} collisionDetection={closestCenter} onDragEnd={handleRouteDragEnd}>
+            <DndContext
+              sensors={routeSensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleRouteDragEnd}
+              accessibility={dragAccessibility(t, (id) => stops.find((stop) => stop.id === id)?.name ?? "")}
+            >
               <SortableContext items={stops.map((stop) => stop.id)} strategy={verticalListSortingStrategy}>
                 {stops.map((stop, index) => (
                   <SortableTimelineItem
@@ -361,7 +386,7 @@ export function TripRouteView({ tripId }: TripRouteViewProps) {
                     <div className={styles.timelineContent}>
                       <RouteStopCard
                         stop={stop}
-                        index={index + 1}
+                        index={stopNumbers.get(stop.id) ?? index + 1}
                         time={stopTimes[stop.id] ?? stop.time}
                         isActive={stop.id === activeStopId}
                         imageFailed={failedStopImageIds.has(stop.id)}

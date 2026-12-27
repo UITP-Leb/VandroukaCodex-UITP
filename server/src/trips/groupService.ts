@@ -1,7 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { DbClient } from "../db.js";
 import { query, queryOne, withTransaction } from "../db.js";
 import { uuid } from "../lib/ids.js";
+import { reserveNotice } from "../notifications/outgoingNotices.js";
+import { revokeShareLinksOfTripInTx } from "./shareService.js";
 
 export const GROUP_MEMBER_LIMIT = 8;
 export const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -11,7 +13,7 @@ export type InviteStatus = "pending" | "accepted" | "declined" | "revoked" | "ex
 
 export class GroupServiceError extends Error {
   constructor(
-    public readonly status: 400 | 403 | 404 | 409,
+    public readonly status: 400 | 403 | 404 | 409 | 429,
     public readonly code: string,
     message: string
   ) {
@@ -29,6 +31,16 @@ export function hashInviteToken(token: string): string {
 
 export function generateInviteToken(): string {
   return randomBytes(32).toString("base64url");
+}
+
+/**
+ * The token of an invitation without an address. It is computed, not stored: an unused link can
+ * be handed out again, while the database still knows nothing but its hash.
+ */
+export function inviteLinkToken(inviteId: string): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET is required for invitation links");
+  return createHmac("sha256", secret).update(`trip-invite-link:v1:${inviteId}`).digest("base64url");
 }
 
 export function effectiveInviteStatus(
@@ -168,15 +180,56 @@ export async function currentGroupCapacity(tripId: string) {
 export type CreatedInvite = {
   id: string;
   email: string | null;
-  status: "pending" | "already_member";
+  status: "pending" | "already_member" | "group_full" | "delivery_failed";
+  /** Only a new or a renewed invitation has a token, and only that one is delivered. */
   token?: string;
+  /** The counted letter, see reserveNotice. */
+  noticeId?: string;
   expiresAt?: string;
 };
 
+/** Gives an unused link out again for its full lifetime: every new one would take a place in the group. */
+async function renewInviteLink(client: DbClient, tripId: string, actorId: string): Promise<CreatedInvite | null> {
+  const active = await client.query<{ id: string; token_hash: string }>(
+    `SELECT id, token_hash FROM trip_group_invites
+     WHERE trip_id = $1 AND email IS NULL AND status = 'pending'
+     ORDER BY created_at DESC
+     FOR UPDATE`,
+    [tripId]
+  );
+  // A link with a random token cannot be repeated and stays as it is until it is used or expires.
+  const link = active.rows.find((row) => hashInviteToken(inviteLinkToken(row.id)) === row.token_hash);
+  if (!link) return null;
+  const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS).toISOString();
+  await client.query("UPDATE trip_group_invites SET expires_at = $1, updated_at = now() WHERE id = $2", [
+    expiresAt,
+    link.id,
+  ]);
+  await auditGroupMutation(client, { tripId, actorUserId: actorId, eventType: "invite.resent", targetRef: link.id });
+  return { id: link.id, email: null, status: "pending", token: inviteLinkToken(link.id), expiresAt };
+}
+
+/** Counts the letter before anything changes, so a refusal leaves the link of an earlier letter valid. */
+async function reserveInviteLetter(client: DbClient, actorId: string, email: string): Promise<string | null> {
+  const notice = await reserveNotice(client, { kind: "trip-invite", senderId: actorId, email });
+  return notice.state === "granted" ? notice.id : null;
+}
+
+function inviteLimitError(): GroupServiceError {
+  return new GroupServiceError(429, "INVITE_RATE_LIMITED", "Too many invitations, try again later");
+}
+
+/**
+ * Invites every address that still fits into the group and reports the others as `group_full`.
+ * An address with an active invitation keeps it: its link stays valid and no second message is
+ * sent, unless the first one never arrived or the organizer asked to send it again.
+ * An invitation without an address is one link per trip until somebody uses it.
+ */
 export async function createGroupInvites(
   tripId: string,
   actorId: string,
-  requestedEmails: Array<string | null>
+  requestedEmails: Array<string | null>,
+  options: { resend?: boolean } = {}
 ): Promise<{ tripName: string; invites: CreatedInvite[] }> {
   return withTransaction(async (client) => {
     const trip = await lockTrip(client, tripId);
@@ -203,25 +256,42 @@ export async function createGroupInvites(
           results.push({ id: "", email, status: "already_member" });
           continue;
         }
+      } else {
+        const link = await renewInviteLink(client, tripId, actorId);
+        if (link) {
+          results.push(link);
+          continue;
+        }
       }
 
       const existing = email
-        ? await client.query<{ id: string }>(
-            `SELECT id FROM trip_group_invites
+        ? await client.query<{ id: string; expires_at: string; delivery_failed_at: string | null }>(
+            `SELECT id, expires_at, delivery_failed_at FROM trip_group_invites
              WHERE trip_id = $1 AND lower(email) = $2 AND status = 'pending'
              FOR UPDATE`,
             [tripId, email]
           )
-        : { rows: [] as Array<{ id: string }> };
+        : { rows: [] };
+      const active = existing.rows[0];
 
-      if (!existing.rows[0] && capacity.blocked) {
-        throw new GroupServiceError(409, "GROUP_FULL", "All 8 participant slots are occupied or reserved");
+      if (active && !active.delivery_failed_at && !options.resend) {
+        results.push({ id: active.id, email, status: "pending", expiresAt: active.expires_at });
+        continue;
+      }
+      if (!active && capacity.blocked) {
+        results.push({ id: "", email, status: "group_full" });
+        continue;
+      }
+      const noticeId = email ? await reserveInviteLetter(client, actorId, email) : undefined;
+      if (noticeId === null) {
+        results.push({ id: active?.id ?? "", email, status: "delivery_failed", expiresAt: active?.expires_at });
+        continue;
       }
 
-      const token = generateInviteToken();
+      const id = existing.rows[0]?.id ?? uuid();
+      const token = email ? generateInviteToken() : inviteLinkToken(id);
       const tokenHash = hashInviteToken(token);
       const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS).toISOString();
-      const id = existing.rows[0]?.id ?? uuid();
 
       if (existing.rows[0]) {
         await client.query(
@@ -257,15 +327,28 @@ export async function createGroupInvites(
         });
       }
 
-      results.push({ id, email, status: "pending", token, expiresAt });
+      results.push({ id, email, status: "pending", token, expiresAt, noticeId });
     }
 
+    if (results.every((invite) => invite.status === "group_full")) {
+      throw new GroupServiceError(409, "GROUP_FULL", "All 8 participant slots are occupied or reserved");
+    }
+    if (results.every((invite) => invite.status === "delivery_failed")) throw inviteLimitError();
     await client.query(
       "UPDATE trips SET workspace_mode = 'group', updated_at = now() WHERE id = $1",
       [tripId]
     );
     return { tripName: trip.name, invites: results };
   });
+}
+
+/** Remembers whether the message left, so that the next attempt repeats only the failed ones. */
+export async function recordInviteDelivery(inviteId: string, token: string, delivered: boolean): Promise<void> {
+  await query(
+    `UPDATE trip_group_invites SET delivery_failed_at = CASE WHEN $3 THEN NULL ELSE now() END
+     WHERE id = $1 AND token_hash = $2`,
+    [inviteId, hashInviteToken(token), delivered]
+  );
 }
 
 async function inviteTripByToken(token: string): Promise<{ trip_id: string } | undefined> {
@@ -306,7 +389,8 @@ export async function inspectGroupInvite(token: string): Promise<{
     await expirePendingInvites(client, lookup.trip_id);
     const result = await client.query<InviteRow & LockedTrip & { participants: string }>(
       `SELECT gi.id, gi.trip_id, gi.email, gi.status, gi.expires_at, gi.accepted_by, gi.responded_by,
-              t.owner_id, t.name, t.start_date, t.end_date, t.group_status, t.workspace_mode,
+              t.owner_id, t.name, t.start_date::text AS start_date, t.end_date::text AS end_date,
+              t.group_status, t.workspace_mode,
               (SELECT COUNT(*)::text FROM trip_members tm WHERE tm.trip_id = t.id) AS participants
        FROM trip_group_invites gi
        JOIN trips t ON t.id = gi.trip_id
@@ -355,6 +439,11 @@ async function assertInviteRecipient(client: DbClient, invite: InviteRow, userId
   }
 }
 
+async function isTripMember(client: DbClient, tripId: string, userId: string): Promise<boolean> {
+  const member = await client.query("SELECT 1 FROM trip_members WHERE trip_id = $1 AND user_id = $2", [tripId, userId]);
+  return member.rows.length > 0;
+}
+
 export async function acceptGroupInvite(
   token: string,
   userId: string
@@ -366,8 +455,12 @@ export async function acceptGroupInvite(
     assertGroupWorkspace(trip);
     await assertInviteRecipient(client, invite, userId);
 
+    const isMember = await isTripMember(client, invite.trip_id, userId);
+    // A link lets one person in: somebody who is in the trip already must not use it up.
+    if (isMember && (!invite.email || invite.status === "accepted")) {
+      return { tripId: invite.trip_id, alreadyAccepted: true };
+    }
     if (invite.status === "accepted") {
-      if (invite.accepted_by === userId) return { tripId: invite.trip_id, alreadyAccepted: true };
       throw new GroupServiceError(409, "INVITE_ALREADY_USED", "Invite has already been used");
     }
     if (invite.status === "declined" && invite.responded_by === userId) {
@@ -379,11 +472,7 @@ export async function acceptGroupInvite(
     }
     assertActiveGroup(trip);
 
-    const existing = await client.query<{ ok: number }>(
-      "SELECT 1 AS ok FROM trip_members WHERE trip_id = $1 AND user_id = $2",
-      [invite.trip_id, userId]
-    );
-    if (!existing.rows[0]) {
+    if (!isMember) {
       const capacity = await groupCapacity(client, invite.trip_id);
       if (capacity.accepted >= GROUP_MEMBER_LIMIT) {
         throw new GroupServiceError(409, "GROUP_FULL", "The group already has 8 accepted participants");
@@ -396,24 +485,30 @@ export async function acceptGroupInvite(
       );
     }
 
-    await client.query(
+    // Other invitations to the same address have nobody to wait for and would keep a place.
+    const closed = await client.query<{ id: string }>(
       `UPDATE trip_group_invites
        SET status = 'accepted', accepted_by = $1, responded_by = $1,
            accepted_at = now(), responded_at = now(), updated_at = now()
-       WHERE id = $2`,
-      [userId, invite.id]
+       WHERE id = $2
+          OR (trip_id = $3 AND status = 'pending'
+              AND lower(email) = (SELECT lower(trim(email)) FROM users WHERE id = $1))
+       RETURNING id`,
+      [userId, invite.id, invite.trip_id]
     );
     await client.query(
       "UPDATE trips SET workspace_mode = 'group', updated_at = now() WHERE id = $1",
       [invite.trip_id]
     );
-    await auditGroupMutation(client, {
-      tripId: invite.trip_id,
-      actorUserId: userId,
-      eventType: "invite.accepted",
-      targetRef: invite.id,
-    });
-    return { tripId: invite.trip_id, alreadyAccepted: Boolean(existing.rows[0]) };
+    for (const { id } of closed.rows) {
+      await auditGroupMutation(client, {
+        tripId: invite.trip_id,
+        actorUserId: userId,
+        eventType: "invite.accepted",
+        targetRef: id,
+      });
+    }
+    return { tripId: invite.trip_id, alreadyAccepted: isMember };
   });
 }
 
@@ -426,6 +521,10 @@ export async function declineGroupInvite(
     const invite = await lockInviteByToken(client, token);
     await assertInviteRecipient(client, invite, userId);
     if (invite.status === "declined" && invite.responded_by === userId) {
+      return { tripId: invite.trip_id, alreadyDeclined: true };
+    }
+    // The link still waits for the person it was made for.
+    if (!invite.email && (await isTripMember(client, invite.trip_id, userId))) {
       return { tripId: invite.trip_id, alreadyDeclined: true };
     }
     if (invite.status === "accepted") throw new GroupServiceError(409, "INVITE_ALREADY_USED", "Invite was accepted");
@@ -524,7 +623,10 @@ export async function resendGroupInvite(
       const capacity = await groupCapacity(client, tripId);
       if (capacity.blocked) throw new GroupServiceError(409, "GROUP_FULL", "All 8 participant slots are occupied or reserved");
     }
-    const token = generateInviteToken();
+    const noticeId = invite.email ? await reserveInviteLetter(client, actorId, invite.email) : undefined;
+    if (noticeId === null) throw inviteLimitError();
+    // An unused link stays the one link of the trip; a new token would leave the shared copies dead.
+    const token = !invite.email && invite.status === "pending" ? inviteLinkToken(inviteId) : generateInviteToken();
     const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS).toISOString();
     await client.query(
       `UPDATE trip_group_invites
@@ -540,7 +642,7 @@ export async function resendGroupInvite(
       eventType: "invite.resent",
       targetRef: inviteId,
     });
-    return { id: inviteId, email: invite.email, status: "pending", token, expiresAt };
+    return { id: inviteId, email: invite.email, status: "pending", token, expiresAt, noticeId };
   });
 }
 
@@ -572,6 +674,7 @@ export async function setGroupStatus(
         [tripId]
       );
       revokedInvites = revoked.rowCount ?? 0;
+      await revokeShareLinksOfTripInTx(client, tripId);
     }
     await auditGroupMutation(client, {
       tripId,

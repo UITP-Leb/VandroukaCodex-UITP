@@ -180,6 +180,8 @@ export interface PendingInvite {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+  /** The message did not reach the person. */
+  deliveryFailed?: boolean;
 }
 
 export interface TripPermissions {
@@ -250,6 +252,8 @@ export interface Trip {
   chatNextCursor?: string | null;
   chatHasMore?: boolean;
   lastReadMessageId?: string;
+  /** Unread messages counted by the server while no chat of this trip is open. */
+  chatUnread?: number;
   /** True while the initial chat history fetch is in flight */
   groupMessagesLoading?: boolean;
   /** Trip creation wizard JSON (server-persisted) */

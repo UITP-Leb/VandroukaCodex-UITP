@@ -1,10 +1,11 @@
 "use client";
 
 import { Pencil, Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Badge, Button, Input, Modal, Select } from "@/components/ui";
+import { v4 as uuidv4 } from "uuid";
+import { Badge, Button, EmptyState, Input, Modal, Select } from "@/components/ui";
 import {
   createEmptyBudget,
   formatBudgetAmount,
@@ -12,6 +13,8 @@ import {
   type BudgetCategoryId,
   type TripBudgetSnapshot,
 } from "@/types/tripBudget";
+import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { ApiError } from "@/lib/apiClient";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { convertCurrency } from "@/lib/currencyRates";
@@ -111,8 +114,9 @@ function createEmptyBudgetState(): TripBudgetSnapshot {
 }
 
 function budgetStatusTone(spentPercent: number, categories: BudgetCategory[]) {
-  if (spentPercent >= 95 || categories.some((c) => c.spent > c.limit)) return "danger" as const;
-  if (spentPercent >= 80 || categories.some((c) => c.spent >= c.limit)) return "warning" as const;
+  const limited = categories.filter((c) => c.limit > 0);
+  if (spentPercent >= 95 || limited.some((c) => c.spent > c.limit)) return "danger" as const;
+  if (spentPercent >= 80 || limited.some((c) => c.spent >= c.limit)) return "warning" as const;
   return "success" as const;
 }
 
@@ -125,6 +129,11 @@ function distributeLimitsEvenly(total: number, categories: BudgetCategory[]) {
     next[c.id] = String(perCategory + (index === 0 ? remainder : 0));
   });
   return next;
+}
+
+function budgetErrorText(error: unknown, t: TFunction, fallbackKey: string): string {
+  const overCap = error instanceof ApiError && error.body?.code === "BUDGET_CAP_EXCEEDED";
+  return t(overCap ? "tripWorkspace.budget.capExceeded" : fallbackKey);
 }
 
 function convertBudgetValue(value: number, from: string, to: string) {
@@ -160,15 +169,16 @@ function localizedExpenseTitle(title: string, t: TFunction): string {
   if (/^Meals estimate:/i.test(title)) return t("tripWorkspace.budget.generatedMeals");
   if (/^Estimated route transport$/i.test(title)) return t("tripWorkspace.budget.generatedTransport");
   if (/^Miscellaneous reserve/i.test(title)) return t("tripWorkspace.budget.generatedReserve");
+  if (/^Participant transport:/i.test(title)) return t("tripWorkspace.budget.categories.transport");
   return title;
 }
 
 function localizedExpenseSource(source: string | undefined, t: TFunction): string {
   if (!source) return "";
-  if (["configured-fallback", "estimated", "provider-estimate", "stale-provider-estimate"].includes(source)) {
+  if (["configured-fallback", "estimated", "provider-estimate", "stale-provider-estimate", "participant-manual-estimate"].includes(source)) {
     return t("tripWorkspace.budget.generatedEstimateSource");
   }
-  return source;
+  return "";
 }
 
 function CategoryRow({
@@ -216,12 +226,12 @@ function CategoryRow({
 }
 
 export function TripBudgetView({ tripId }: TripBudgetViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user, isGuest } = useAuthStore();
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
   const updateBudget = useTripsStore((s) => s.updateBudget);
   const updateTrip = useTripsStore((s) => s.updateTrip);
-  const { data: apiBudget, isLoading, hasLoaded, refetch } = useTripBudget(tripId);
+  const { data: apiBudget, isLoading, error: loadError, refetch } = useTripBudget(tripId);
 
   const [budget, setBudget] = useState<TripBudgetSnapshot>(() => createEmptyBudgetState());
   const [ledger, setLedger] = useState<BudgetExpense[]>([]);
@@ -232,6 +242,9 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [categoryDetail, setCategoryDetail] = useState<BudgetCategory | null>(null);
   const [savingBudget, setSavingBudget] = useState(false);
+  const [savingExpense, setSavingExpense] = useState(false);
+  // One id per entered expense: repeating the same save after a lost answer records it once.
+  const pendingExpense = useRef<{ entry: string; id: string } | null>(null);
 
   const [expenseTitle, setExpenseTitle] = useState("");
   const [expenseAmount, setExpenseAmount] = useState("");
@@ -246,15 +259,6 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
   const [draftCategoryLimits, setDraftCategoryLimits] = useState<Record<string, string>>({});
   const [draftCategoryLimit, setDraftCategoryLimit] = useState("");
   const [draftAllocation, setDraftAllocation] = useState({ transport: 30, stay: 45, food: 15, fun: 10 });
-
-  useEffect(() => {
-    const onBudgetUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ tripId?: string }>).detail;
-      if (detail?.tripId === tripId) void refetch();
-    };
-    window.addEventListener("trip-budget-updated", onBudgetUpdated);
-    return () => window.removeEventListener("trip-budget-updated", onBudgetUpdated);
-  }, [refetch, tripId]);
 
   // Extract 4 main category percentages from current limits
   const initAllocationFromLimits = useCallback((total: number, limits: Record<string, string>) => {
@@ -340,6 +344,7 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
     if (categoryId) setExpenseCategory(categoryId);
     setExpenseTitle("");
     setExpenseAmount("");
+    pendingExpense.current = null;
     const participants = (trip?.members ?? []).filter((member) => member.membershipId);
     const own = participants.find((member) => member.id === user?.id);
     setExpenseSplitPolicy("individual");
@@ -379,10 +384,10 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
       await refetch();
       showToast.success(successMessage);
       return true;
-    } catch {
+    } catch (error) {
       setBudget(previous);
       if (isGuest) updateBudget(tripId, previous.totalBudget);
-      showToast.error(t("tripWorkspace.budget.budgetSaveError"));
+      showToast.error(budgetErrorText(error, t, "tripWorkspace.budget.budgetSaveError"));
       return false;
     } finally {
       setSavingBudget(false);
@@ -456,14 +461,19 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
   };
 
   const handleSaveExpense = async () => {
+    if (savingExpense) return;
     const amount = Number.parseFloat(expenseAmount.replace(",", "."));
     if (!expenseTitle.trim() || !Number.isFinite(amount) || amount <= 0) {
       showToast.error(t("tripWorkspace.budget.expenseInvalid"));
       return;
     }
     if (!isGuest) {
+      const entry = JSON.stringify([expenseCategory, expenseTitle.trim(), amount, budget.currency]);
+      if (pendingExpense.current?.entry !== entry) pendingExpense.current = { entry, id: uuidv4() };
+      setSavingExpense(true);
       try {
         await createTripBudgetExpense(tripId, {
+          id: pendingExpense.current.id,
           category_id: expenseCategory,
           title: expenseTitle.trim(),
           amount,
@@ -471,11 +481,17 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
           paid_by: user?.id,
           split_policy: "individual",
         });
-        refetch();
-      } catch {
-        showToast.error(t("tripWorkspace.budget.expenseSaveError"));
-        return;
+        pendingExpense.current = null;
+        // The loaded budget already has the expense, adding it to the shown totals as well would count it twice.
+        await refetch();
+        setAddExpenseOpen(false);
+        showToast.success(t("tripWorkspace.budget.expenseAdded"));
+      } catch (error) {
+        showToast.error(budgetErrorText(error, t, "tripWorkspace.budget.expenseSaveError"));
+      } finally {
+        setSavingExpense(false);
       }
+      return;
     }
 
     setBudget((prev) => {
@@ -524,15 +540,14 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
       };
 
       setBudget(nextBudget);
-      updateBudget(tripId, nextBudget.totalBudget);
+      if (isGuest) updateBudget(tripId, nextBudget.totalBudget);
 
       if (!isGuest) {
         try {
           await saveTripBudget(tripId, { currency: draftCurrency });
-          await refetch();
+          await Promise.all([refetch(), useTripsStore.getState().syncTrip(tripId)]);
         } catch {
           setBudget(previous);
-          if (isGuest) updateBudget(tripId, previous.totalBudget);
           showToast.error(t("tripWorkspace.budget.budgetSaveError"));
           return;
         }
@@ -550,8 +565,22 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
     showToast.success(t("tripWorkspace.budget.currencyChanged", { currency: draftCurrency }));
   };
 
-  if (!isGuest && isLoading && !hasLoaded) {
-    return <TripBudgetSkeleton />;
+  if (!isGuest && !apiBudget) {
+    if (!loadError || isLoading) return <TripBudgetSkeleton />;
+    return (
+      <div className={styles.root} data-trip-id={tripId}>
+        <header className={styles.header}>
+          <div className={styles.headerText}>
+            <h1 className={styles.title}>{t("tripWorkspace.budget.title")}</h1>
+            <p className={styles.subtitle}>{t("tripWorkspace.budget.subtitle")}</p>
+          </div>
+        </header>
+        <EmptyState
+          title={t("tripWorkspace.budget.loadError")}
+          actions={<Button size="sm" variant="outline" onClick={() => void refetch()}>{t("common.retry")}</Button>}
+        />
+      </div>
+    );
   }
 
   const ledgerRows = ledger.slice(0, 8);
@@ -563,10 +592,16 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
     .map((category, index) => ({
       category,
       color: CHART_COLORS[index % CHART_COLORS.length],
-      value: Math.max(category.limit, category.spent),
+      value: category.spent,
     }))
     .filter((segment) => segment.value > 0);
   const chartGradient = buildConicGradient(chartSegments);
+  // The hole of the ring is narrow: a long sum goes there without cents, the card above has the exact one.
+  const chartTotal = formatBudgetAmount(
+    budget.totalSpent >= 1000 ? Math.round(budget.totalSpent) : budget.totalSpent,
+    budget.currency
+  );
+  const chartLabel = t("tripWorkspace.budget.spent");
 
   return (
     <div className={styles.root} data-trip-id={tripId}>
@@ -665,8 +700,8 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
           <div className={styles.totalFooter}>
             {budget.totalBudget > 0 && <span>{t("tripWorkspace.budget.percentSpent", { percent: spentPercent })}</span>}
             {budget.totalBudget > 0 && <span>
-              {t("tripWorkspace.budget.remaining", {
-                amount: formatBudgetAmount(remaining, budget.currency),
+              {t(remaining < 0 ? "tripWorkspace.budget.overspent" : "tripWorkspace.budget.remaining", {
+                amount: formatBudgetAmount(Math.abs(remaining), budget.currency),
               })}
             </span>}
           </div>
@@ -679,20 +714,20 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
               {t("tripWorkspace.budget.addExpense")}
             </button>
           </div>
-          <div className={styles.chartPanel}>
-            {budget.totalSpent > 0 && <div
+          {budget.totalSpent > 0 && <div className={styles.chartPanel}>
+            <div
               className={styles.donutChart}
               style={{ background: chartGradient }}
               role="img"
               aria-label={t("tripWorkspace.budget.categoryChart")}
             >
               <div className={styles.donutCenter}>
-                <strong>{formatBudgetAmount(budget.totalSpent, budget.currency)}</strong>
-                <span>{t("tripWorkspace.budget.spent")}</span>
+                <strong style={{ "--length": chartTotal.length } as CSSProperties}>{chartTotal}</strong>
+                <span style={{ "--length": chartLabel.length } as CSSProperties}>{chartLabel}</span>
               </div>
-            </div>}
+            </div>
             <div className={styles.chartLegend}>
-              {chartSegments.length ? chartSegments.slice(0, 6).map((segment) => (
+              {chartSegments.slice(0, 6).map((segment) => (
                 <button
                   key={segment.category.id}
                   type="button"
@@ -703,9 +738,9 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
                   <span>{t(segment.category.labelKey)}</span>
                   <strong>{formatBudgetAmount(segment.value, budget.currency)}</strong>
                 </button>
-              )) : null}
+              ))}
             </div>
-          </div>
+          </div>}
           <div className={styles.categoryList}>
             {budget.categories.map((category) => (
               <CategoryRow
@@ -768,7 +803,7 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
             <Button variant="outline" onClick={() => setAddExpenseOpen(false)}>
               {t("common.cancel")}
             </Button>
-            <Button variant="primary" onClick={() => void handleSaveExpense()}>
+            <Button variant="primary" disabled={savingExpense} onClick={() => void handleSaveExpense()}>
               {t("common.save")}
             </Button>
           </div>
@@ -924,7 +959,7 @@ export function TripBudgetView({ tripId }: TripBudgetViewProps) {
               <div>
                 <strong>{localizedExpenseTitle(row.title, t)}</strong>
                 <span>
-                  {new Date(row.createdAt).toLocaleDateString()}
+                  {new Date(row.createdAt).toLocaleDateString([BROWSER_LOCALE_TAGS[normalizeAppLocale(i18n.language)], "ru-BY"])}
                   {row.day ? ` · ${t("tripWorkspace.budget.day", { day: row.day })}` : ""}
                   {localizedExpenseSource(row.source, t) ? ` · ${localizedExpenseSource(row.source, t)}` : ""}
                 </span>

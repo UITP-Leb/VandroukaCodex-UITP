@@ -1,5 +1,6 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent } from "./contentAccess";
 import { validateCmsRichTextLinks } from "@/lib/cmsUrl";
@@ -111,7 +112,7 @@ export const Pages: CollectionConfig = {
             }
             return validateCmsRichTextLinks(value);
           },
-          admin: { description: "До 15 000 символов. Форматирование и иллюстрации сохраняются редактором." },
+          admin: { description: "До 15 000 символов. Форматирование сохраняется на сайте. Иллюстрации добавляйте блоками страницы." },
         },
       ],
     },
@@ -127,16 +128,29 @@ export const Pages: CollectionConfig = {
   ],
   hooks: {
     beforeValidate: [
-      ({ data, originalDoc }) => {
+      async ({ data, originalDoc, req }) => {
         if (!data) return data;
         const merged = { ...(originalDoc ?? {}), ...data } as Record<string, unknown>;
         const slug = normalizedSlug(merged.slug);
         const locale = String(merged.locale ?? "ru");
-        if (!slug) throw new Error("Укажите адрес страницы (slug)");
+        if (!slug) throw editorError("Укажите адрес страницы (slug)");
         if (RESERVED_DYNAMIC_SLUGS.has(slug)) {
-          throw new Error(`Адрес «/${slug}» занят системной страницей BELTRIP и не может быть создан через CMS`);
+          throw editorError(`Адрес «/${slug}» занят системной страницей BELTRIP и не может быть создан через CMS`);
         }
-        return { ...data, slug, locale, page_key: `${slug}:${locale}` };
+        const page_key = `${slug}:${locale}`;
+        // The unique key is a hidden field: its own refusal would name a field that the form does not show.
+        const same = await req.payload.find({
+          collection: "pages",
+          overrideAccess: true,
+          where: { page_key: { equals: page_key } },
+          depth: 0,
+          limit: 1,
+          pagination: false,
+        });
+        if (same.docs[0] && same.docs[0].id !== originalDoc?.id) {
+          throw editorError(`Страница «/${slug}» на этом языке уже есть. Измените её или укажите другой адрес.`);
+        }
+        return { ...data, slug, locale, page_key };
       },
     ],
     beforeChange: [
@@ -163,17 +177,17 @@ export const Pages: CollectionConfig = {
               pagination: false,
             });
             if (blocks.totalDocs > 0) {
-              throw new Error("Нельзя менять slug или язык страницы, пока к ней привязаны блоки. Сначала перенесите или удалите блоки страницы.");
+              throw editorError("Нельзя менять slug или язык страницы, пока к ней привязаны блоки. Сначала перенесите или удалите блоки страницы.");
             }
           }
         }
 
         if (String(merged.status ?? "draft") === "published") {
           if (!String(merged.metaTitle ?? "").trim()) {
-            throw new Error("Перед публикацией страницы заполните SEO-заголовок");
+            throw editorError("Перед публикацией страницы заполните SEO-заголовок");
           }
           if (!String(merged.metaDescription ?? "").trim()) {
-            throw new Error("Перед публикацией страницы заполните SEO-описание");
+            throw editorError("Перед публикацией страницы заполните SEO-описание");
           }
         }
 
@@ -195,7 +209,7 @@ export const Pages: CollectionConfig = {
           pagination: false,
         });
         if (blocks.totalDocs > 0) {
-          throw new Error("Нельзя удалить страницу, пока к ней привязаны блоки. Сначала удалите или перенесите блоки страницы.");
+          throw editorError("Нельзя удалить страницу, пока к ней привязаны блоки. Сначала удалите или перенесите блоки страницы.");
         }
       },
     ],

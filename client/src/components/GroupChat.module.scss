@@ -1,4 +1,5 @@
 @use '../styles/tokens' as *;
+@use '../styles/mixins' as *;
 
 $chat-widget-max: min(50cqw, 36rem);
 $chat-bubble-radius: $radius-2xl;
@@ -228,7 +229,7 @@ $chat-bubble-tail-radius: 14px;
   }
 
   .messageBlockOwn .messageContent.own {
-    max-width: 80%;
+    max-width: 80cqw;
   }
 
   .messageAttachments {
@@ -422,10 +423,13 @@ $chat-bubble-tail-radius: 14px;
     border-bottom: none;
     background: transparent;
     gap: 6px;
+    flex-shrink: 1;
+    min-width: 0;
 
     .searchBox {
       width: min(220px, 36vw);
-      flex: none;
+      min-width: 0;
+      flex: 0 1 auto;
     }
   }
 }
@@ -492,6 +496,7 @@ $chat-bubble-tail-radius: 14px;
   color: var(--c-text);
   font: inherit;
   font-size: $fs-13;
+  @include phone-field-text;
   outline: 0;
   box-sizing: border-box;
 
@@ -618,6 +623,7 @@ $chat-bubble-tail-radius: 14px;
     color: var(--c-text);
     font: inherit;
     font-size: $fs-13;
+    @include phone-field-text;
     text-decoration: none;
     box-shadow: none;
     appearance: none;
@@ -788,7 +794,18 @@ $chat-bubble-tail-radius: 14px;
   }
 }
 
+// Its height holds the rows that are not drawn: as a flexible item it would be squeezed to the window.
+.virtualList {
+  flex-shrink: 0;
+}
+
+// The rows stand one under another without the gap of the list, so they bring it themselves.
+.virtualRow:not([data-index="0"]) {
+  padding-top: var(--message-gap);
+}
+
 .messages {
+  --message-gap: 14px;
   container-type: inline-size;
   container-name: chat-messages;
   flex: 1;
@@ -796,7 +813,7 @@ $chat-bubble-tail-radius: 14px;
   padding: 16px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--message-gap);
   background: var(--c-bg);
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
@@ -865,6 +882,7 @@ $chat-bubble-tail-radius: 14px;
   display: flex;
   gap: 12px;
   align-items: flex-start;
+  max-width: 100%;
   animation: message-pop 220ms $ease-out both;
 
   &.own {
@@ -897,16 +915,11 @@ $chat-bubble-tail-radius: 14px;
   min-width: 0;
   flex: 1;
 
+  // A share of the chat, not of the row, which is itself as narrow as a short message.
   &.own {
     align-items: flex-end;
-    max-width: 80%;
+    max-width: 80cqw;
     flex: 0 1 auto;
-  }
-
-  @media (max-width: 420px) {
-    &.own {
-      max-width: 80%;
-    }
   }
 }
 
@@ -945,9 +958,9 @@ $chat-bubble-tail-radius: 14px;
   line-height: $lh-relaxed;
   white-space: pre-wrap;
   word-break: normal;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   max-width: 100%;
-  min-width: min-content;
+  min-width: 0;
   flex: 1 1 auto;
   box-shadow: var(--shadow-xs);
 }
@@ -976,6 +989,16 @@ $chat-bubble-tail-radius: 14px;
   .ownBubble & {
     background: color-mix(in srgb, var(--c-chat-user-text) 16%, transparent);
     color: var(--c-chat-user-text);
+  }
+}
+
+.messageLink {
+  color: var(--c-brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+
+  .ownBubble & {
+    color: inherit;
   }
 }
 
@@ -1048,7 +1071,7 @@ $chat-bubble-tail-radius: 14px;
   color: var(--c-brand);
 
   .ownBubble & {
-    color: rgba(255, 255, 255, 0.9);
+    color: color-mix(in srgb, var(--c-chat-user-text) 90%, transparent);
   }
 }
 
@@ -1062,7 +1085,7 @@ $chat-bubble-tail-radius: 14px;
   text-overflow: ellipsis;
 
   .ownBubble & {
-    color: rgba(255, 255, 255, 0.72);
+    color: color-mix(in srgb, var(--c-chat-user-text) 90%, transparent);
   }
 }
 
@@ -1503,6 +1526,7 @@ $chat-bubble-tail-radius: 14px;
   color: var(--c-text);
   font: inherit;
   font-size: $fs-14;
+  @include phone-field-text;
   line-height: $lh-relaxed;
 
   &::placeholder {
@@ -1672,6 +1696,7 @@ $chat-bubble-tail-radius: 14px;
   background: var(--c-surface);
   color: var(--c-text);
   font: inherit;
+  @include phone-field-text;
   resize: vertical;
 }
 
@@ -1692,7 +1717,8 @@ $chat-bubble-tail-radius: 14px;
 .editCancel {
   border: 1px solid var(--c-border);
   background: transparent;
-  color: var(--c-text-muted);
+  // It stands in the author's own message, on the brand colour.
+  color: inherit;
 }
 
 .editSave {
@@ -1742,8 +1768,8 @@ $chat-bubble-tail-radius: 14px;
   }
 
   .messages {
+    --message-gap: 12px;
     padding: 14px 12px 16px;
-    gap: 12px;
   }
 
   .bubble {
@@ -1791,7 +1817,6 @@ $chat-bubble-tail-radius: 14px;
     border-radius: $radius-xl;
   }
 
-  .messageContent.own,
   .messageBlockOther {
     max-width: 80%;
   }
@@ -1813,8 +1838,7 @@ $chat-bubble-tail-radius: 14px;
       gap: 8px;
     }
 
-    .messageBlockOther,
-    .messageBlockOwn .messageContent.own {
+    .messageBlockOther {
       max-width: 80%;
     }
 
@@ -1894,7 +1918,8 @@ $chat-bubble-tail-radius: 14px;
 }
 @media (max-width: 420px) {
   .tripMessenger .inputArea { padding-inline: 8px; }
-  .tripMessenger .messageBlockOther, .tripMessenger .messageBlockOwn .messageContent.own { max-width: 94%; }
+  .tripMessenger .messageBlockOther { max-width: 94%; }
+  .tripMessenger .messageBlockOwn .messageContent.own { max-width: 94cqw; }
 }
 @media (prefers-reduced-motion: reduce) { .tripMessenger .sendButton { transition: none; } }
 
@@ -1947,5 +1972,16 @@ $chat-bubble-tail-radius: 14px;
     width: 100% !important;
     max-width: 100% !important;
     height: min(420px, 58dvh);
+  }
+}
+
+// The chat between two columns is as narrow as on a phone: an answer with cards needs its whole width.
+@container chat-messages (max-width: 480px) {
+  .messageBlockOther:has(.messageAttachmentsRow),
+  .messageBlockOwn:has(.messageAttachmentsRow),
+  .messageAttachments,
+  .messageAttachmentsOwn .messageAttachments {
+    max-width: 100%;
+    width: 100%;
   }
 }

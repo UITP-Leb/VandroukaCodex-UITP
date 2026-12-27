@@ -55,7 +55,7 @@
   border-radius: $radius-full;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   cursor: pointer;
   transition: opacity $dur-fast $ease-out;
 
@@ -169,7 +169,12 @@
   opacity: 0;
   transition: opacity $dur-fast $ease-out, color $dur-fast $ease-out;
 
-  li:hover & {
+  li:hover &,
+  &:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
     opacity: 1;
   }
 
@@ -195,7 +200,7 @@
   border-radius: $radius-md;
   border: none;
   background: var(--c-brand);
-  color: #fff;
+  color: var(--c-text-inverse);
   font: inherit;
   font-size: $fs-13;
   font-weight: $fw-medium;
@@ -243,7 +248,7 @@
   .confirmOk {
     background: var(--c-danger);
     border-color: var(--c-danger);
-    color: #fff;
+    color: var(--c-text-inverse);
   }
 }
 
@@ -344,5 +349,7 @@
 @media (max-width: 1024px) {
   .sidebar { min-width: 0; }
   .newBtn, .deleteBtn { min-width: 44px; min-height: 44px; }
+  // The larger button keeps clear of the avatar, which opens the trip.
+  .deleteBtn { left: 0; bottom: 0; }
   .itemName { overflow-wrap: anywhere; }
 }

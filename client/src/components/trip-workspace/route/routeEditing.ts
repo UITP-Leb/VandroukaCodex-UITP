@@ -2,9 +2,11 @@
 import type { TFunction } from "i18next";
 import { arrayMove } from "@dnd-kit/sortable";
 import { catalogCleanName } from "@/lib/catalogLocations";
-import { ORIGIN_STOP_ID } from "@/lib/routeLegRouting";
+import { ORIGIN_STOP_ID, defaultLegMode } from "@/lib/routeLegRouting";
 import { haversineDistanceKm, type RouteNearbySuggestion } from "@/lib/routeNearbySuggestions";
+import type { TripLocationSelection } from "@/hooks/useTripWorkspaceSections";
 import type { TripGoal } from "@/onboarding/onboardingTypes";
+import type { Trip } from "@/store/tripsStore";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 
 const VALID_TRIP_GOALS = new Set<TripGoal>([
@@ -77,20 +79,22 @@ export function suggestionInsertionPlacement(
   };
 }
 
-export function rebuildLegsForStops(nextStops: RouteStop[], currentLegs: RouteLeg[]): RouteLeg[] {
+/** A leg belongs to one ordered pair of stops. A new pair starts with the usual transport of the trip. */
+export function rebuildLegsForStops(
+  nextStops: RouteStop[],
+  currentLegs: RouteLeg[],
+  preferredTransport?: string | null,
+): RouteLeg[] {
   const legByPair = new Map(currentLegs.map((leg) => [`${leg.fromStopId}:${leg.toStopId}`, leg]));
   return nextStops.slice(0, -1).map((stop, index) => {
     const next = nextStops[index + 1]!;
-    const existing = legByPair.get(`${stop.id}:${next.id}`);
-    return {
-      id: existing?.id ?? `route-leg-${stop.id}-${next.id}`,
+    return legByPair.get(`${stop.id}:${next.id}`) ?? {
+      id: `route-leg-${stop.id}-${next.id}`,
       fromStopId: stop.id,
       toStopId: next.id,
-      mode: existing?.mode ?? currentLegs[Math.min(index, Math.max(0, currentLegs.length - 1))]?.mode ?? "drive",
-      duration: existing?.duration ?? "—",
-      distance: existing?.distance ?? "—",
-      via: existing?.via,
-      bookedBookingId: existing?.bookedBookingId,
+      mode: defaultLegMode(stop.coordinates, next.coordinates, preferredTransport),
+      duration: "—",
+      distance: "—",
     };
   });
 }
@@ -187,6 +191,30 @@ export function stopChronologyValue(stop: RouteStop, timeOverride?: string): num
   const minutes = parseClockMinutes(timeOverride ?? stop.time);
   if (minutes == null) return null;
   return stop.day * 24 * 60 + minutes;
+}
+
+/**
+ * What removing a chosen place means for one member. A place chosen by several people loses only
+ * the choice of this member; `null` means that it belongs to others and has to stay.
+ */
+export function ownChoiceRemoval(
+  selection: Pick<TripLocationSelection, "addedBy" | "assignedMembershipIds">,
+  trip: Pick<Trip, "members" | "permissions"> | undefined,
+  currentMembershipId: string | null,
+): { remaining: string[] } | null {
+  const legacyMembershipId = selection.addedBy
+    ? trip?.members?.find((member) => member.id === selection.addedBy)?.membershipId
+    : undefined;
+  const assigned = selection.assignedMembershipIds.length > 0
+    ? selection.assignedMembershipIds
+    : legacyMembershipId
+      ? [legacyMembershipId]
+      : [];
+  if (currentMembershipId && assigned.includes(currentMembershipId)) {
+    return { remaining: assigned.filter((membershipId) => membershipId !== currentMembershipId) };
+  }
+  // Nobody is named in an old selection: the organizer may still remove it.
+  return trip?.permissions?.role === "organizer" && assigned.length === 0 ? { remaining: [] } : null;
 }
 
 /** Places and events that are already in the route or selected for the trip. */

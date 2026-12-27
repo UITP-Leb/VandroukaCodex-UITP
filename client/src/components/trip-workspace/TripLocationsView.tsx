@@ -17,30 +17,30 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { Button, Input, Modal, Select } from "@/components/ui";
 import { CatalogImage } from "@/components/trip-workspace/CatalogImage";
-import { prefetchCatalogPhotos } from "@/lib/catalogPhoto";
+import { catalogPhotoApiUrl, prefetchCatalogPhotos } from "@/lib/catalogPhoto";
 import { catalogDisplayName, catalogDescription, defaultVisitDuration } from "@/lib/catalogLocations";
-import { catalogLocalizedCityLabel, citiesMatchingTranslation } from "@/lib/catalogLocalization";
+import { catalogLocalizedCityLabel, catalogLocalizedMeta, citiesMatchingTranslation } from "@/lib/catalogLocalization";
 import {
   LOCATION_CATEGORIES,
   type CatalogLocation,
   type LocationCategory,
 } from "@/types/tripLocationsCatalog";
 import { showToast } from "@/lib/toast";
-import { api, ApiError } from "@/lib/apiClient";
+import { api } from "@/lib/apiClient";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { cn } from "@/lib/utils";
 import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { useTripsStore } from "@/store/tripsStore";
 import { useAuthStore } from "@/store/authStore";
 import {
-  addLocationSelection,
-  removeLocationSelection,
-  updateLocationSelection,
   useLocationCatalog,
   useTripLocations,
   type LocationCatalogPage,
   type TripLocationSelection,
 } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { placeAssignments, saveOwnChoice } from "@/lib/ownPlaceChoice";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import { emitTripSync } from "@/lib/tripSyncBus";
 import type { RoutePlaceInput } from "@/lib/tripLocationRouteSync";
@@ -72,22 +72,14 @@ function mapsUrl(coords: [number, number]): string {
   }).toString()}`;
 }
 
-function routePointLimitFromError(error: unknown): number | null {
-  if (!(error instanceof ApiError) || error.body?.code !== "ROUTE_POINT_LIMIT") return null;
-  const value = Number(error.body?.maxRoutePoints ?? 5);
-  return Number.isFinite(value) && value > 0 ? value : 5;
-}
-
 function LocationImage({
   place,
   label,
   variant = "card",
-  onFailure,
 }: {
   place: CatalogLocation;
   label: string;
   variant?: "card" | "hero";
-  onFailure?: () => void;
 }) {
   return (
     <CatalogImage
@@ -95,7 +87,6 @@ function LocationImage({
       alt={label}
       className={variant === "hero" ? styles.heroImage : styles.cardImage}
       loading={variant === "hero" ? "eager" : "lazy"}
-      onError={onFailure}
     />
   );
 }
@@ -118,8 +109,9 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
   const [city, setCity] = useState("");
   const [minPriceInput, setMinPriceInput] = useState("");
   const [maxPriceInput, setMaxPriceInput] = useState("");
+  const [debouncedMinPrice, setDebouncedMinPrice] = useState("");
+  const [debouncedMaxPrice, setDebouncedMaxPrice] = useState("");
   const [detailPlace, setDetailPlace] = useState<CatalogLocation | null>(null);
-  const [failedPhotoIds, setFailedPhotoIds] = useState<Set<string>>(() => new Set());
   const placeCacheRef = useRef(new Map<string, CatalogLocation>());
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
   const [mapLocations, setMapLocations] = useState<CatalogLocation[]>([]);
@@ -127,24 +119,32 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
   const [mapError, setMapError] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+      setDebouncedMinPrice(minPriceInput);
+      setDebouncedMaxPrice(maxPriceInput);
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [maxPriceInput, minPriceInput, query]);
 
-  useEffect(() => {
+  // Another filter opens its first page in the same render: an effect would first ask for the old page of it.
+  const filterKey = JSON.stringify([category, city, debouncedQuery, debouncedMinPrice, debouncedMaxPrice]);
+  const [pageFilterKey, setPageFilterKey] = useState(filterKey);
+  if (pageFilterKey !== filterKey) {
+    setPageFilterKey(filterKey);
     setPage(1);
-  }, [category, city, debouncedQuery, minPriceInput, maxPriceInput]);
+  }
 
   const minPrice = useMemo(() => {
-    if (!minPriceInput.trim()) return undefined;
-    const value = Number(minPriceInput);
+    if (!debouncedMinPrice.trim()) return undefined;
+    const value = Number(debouncedMinPrice);
     return Number.isFinite(value) && value >= 0 ? value : undefined;
-  }, [minPriceInput]);
+  }, [debouncedMinPrice]);
   const maxPrice = useMemo(() => {
-    if (!maxPriceInput.trim()) return undefined;
-    const value = Number(maxPriceInput);
+    if (!debouncedMaxPrice.trim()) return undefined;
+    const value = Number(debouncedMaxPrice);
     return Number.isFinite(value) && value >= 0 ? value : undefined;
-  }, [maxPriceInput]);
+  }, [debouncedMaxPrice]);
   const invalidPriceRange = minPrice !== undefined && maxPrice !== undefined && maxPrice < minPrice;
 
   const buildCatalogParams = useCallback((requestedPage: number, limit: number, includePhotoOnly: boolean) => {
@@ -227,6 +227,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
     data: catalogPage,
     isLoading: catalogLoading,
     hasLoaded: catalogLoaded,
+    isPrevious: catalogIsPrevious,
     error: catalogError,
     refetch: refetchCatalog,
   } = useLocationCatalog({
@@ -239,7 +240,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
     maxPrice: invalidPriceRange ? undefined : maxPrice,
     limit: PAGE_SIZE,
   });
-  const { data: tripLocations, isLoading: selectedLoading, hasLoaded: selectedLoaded, refetch } = useTripLocations(tripId);
+  const { data: tripLocations, hasLoaded: selectedLoaded, refetch } = useTripLocations(tripId);
 
   const catalogRetryRef = useRef(false);
 
@@ -258,14 +259,19 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
   const totalCount = catalogPage?.total ?? 0;
   const cities = catalogPage?.cities ?? [];
   const totalPages = catalogPage?.totalPages ?? 0;
-  const pageFetching = catalogLoading && catalogLoaded;
+  // The cards still belong to the previous page or filter until the answer comes.
+  const pageFetching = catalogIsPrevious;
+  const catalogAwaited = !catalogPage && !catalogError;
+  // Only the very first answer is awaited with the skeleton: later it would take away the field being typed in.
+  const [catalogAnswered, setCatalogAnswered] = useState(false);
+  if (!catalogAnswered && !catalogAwaited) setCatalogAnswered(true);
 
   useEffect(() => {
     for (const place of catalogLocations) {
       placeCacheRef.current.set(place.id, place);
     }
     prefetchCatalogPhotos(
-      catalogLocations.filter((place) => place.hasStoredPhoto).map((place) => place.id)
+      catalogLocations.filter((place) => place.hasStoredPhoto).map((place) => catalogPhotoApiUrl(place.id, place.image))
     );
   }, [catalogLocations]);
 
@@ -376,7 +382,8 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       setRoutePoints(
         tripId,
         places.map((p) => {
-          const cachedDuration = placeCacheRef.current.get(p.id)?.duration?.trim();
+          const cachedPlace = placeCacheRef.current.get(p.id);
+          const cachedDuration = cachedPlace && catalogLocalizedMeta(cachedPlace, "duration", locale);
           const existingDuration = trip?.routePoints.find((point) => point.id === p.id)?.estimatedTime?.trim();
           return {
             id: p.id,
@@ -414,7 +421,6 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
 
   const setCityFilter = (next: string) => {
     setCity(next);
-    setPage(1);
     const params = new URLSearchParams(searchParams.toString());
     if (next) params.set("city", next);
     else params.delete("city");
@@ -447,11 +453,6 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
     return Array.from(byPhysicalPlace.values());
   }, [catalogLocations, locale, routePointIds]);
 
-  const filtered = useMemo(
-    () => dedupedCatalogLocations.filter((place) => !failedPhotoIds.has(place.id)),
-    [dedupedCatalogLocations, failedPhotoIds]
-  );
-
   const rangeStart = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const rangeEnd = totalCount === 0 ? 0 : Math.min(page * PAGE_SIZE, totalCount);
 
@@ -476,12 +477,10 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
   );
   const currentMembershipId = user?.id ? membershipByUserId.get(user.id) : undefined;
 
-  const effectiveAssignments = useCallback((selection: TripLocationSelection): string[] => {
-    if (selection.assignedMembershipIds.length > 0) return selection.assignedMembershipIds;
-    if (!selection.addedBy) return [];
-    const legacyMembershipId = membershipByUserId.get(selection.addedBy);
-    return legacyMembershipId ? [legacyMembershipId] : [];
-  }, [membershipByUserId]);
+  const effectiveAssignments = useCallback(
+    (selection: TripLocationSelection) => placeAssignments(selection, trip),
+    [trip]
+  );
 
   const selectionParticipantNames = useCallback((selection: TripLocationSelection): string[] =>
     effectiveAssignments(selection)
@@ -517,6 +516,9 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
     labels.set(place.id, { name, description });
 
     const persistedSelection = selectionByCatalogId.get(place.id);
+    const ownChoice = {
+      tripId, placeId: place.id, membershipId: currentMembershipId, selection: persistedSelection, trip,
+    };
 
     // In a group trip each participant owns their own activity choice. The
     // route remains the union of all participants' choices.
@@ -543,7 +545,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         skipServerSyncRef.current = true;
         try {
           await ensureTripOnServer(tripId);
-          await removeLocationSelection(tripId, persistedSelection.selectionId, persistedSelection.revision);
+          await saveOwnChoice(ownChoice, false);
           emitTripSync({ type: "location:removed", tripId, placeId: place.id, placeName: name });
           dispatchItineraryUpdated(tripId);
           await refetch();
@@ -552,6 +554,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
           skipServerSyncRef.current = false;
           applyRoutePoints(previousIds);
           showToast.error(t("tripWorkspace.locations.saveError"));
+          void refetch();
         } finally {
           setSavingRoute(false);
           skipServerSyncRef.current = false;
@@ -563,10 +566,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       skipServerSyncRef.current = true;
       try {
         await ensureTripOnServer(tripId);
-        await updateLocationSelection(tripId, persistedSelection.selectionId, {
-          revision: persistedSelection.revision,
-          assignedMembershipIds: nextAssignments,
-        });
+        await saveOwnChoice(ownChoice, !selectedByMe);
         dispatchItineraryUpdated(tripId);
         await refetch();
         if (selectedByMe) {
@@ -576,6 +576,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         }
       } catch {
         showToast.error(t("tripWorkspace.locations.saveError"));
+        void refetch();
       } finally {
         setSavingRoute(false);
         skipServerSyncRef.current = false;
@@ -603,8 +604,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         skipServerSyncRef.current = true;
         try {
           await ensureTripOnServer(tripId);
-          if (!persistedSelection) throw new Error("Selection metadata is not loaded");
-          await removeLocationSelection(tripId, persistedSelection.selectionId, persistedSelection.revision);
+          await saveOwnChoice(ownChoice, false);
           emitTripSync({ type: "location:removed", tripId, placeId: place.id, placeName: name });
           dispatchItineraryUpdated(tripId);
           await refetch();
@@ -613,6 +613,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
           skipServerSyncRef.current = false;
           applyRoutePoints(previousIds);
           showToast.error(t("tripWorkspace.locations.saveError"));
+          void refetch();
         } finally {
           setSavingRoute(false);
           skipServerSyncRef.current = false;
@@ -637,12 +638,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       skipServerSyncRef.current = true;
       try {
         await ensureTripOnServer(tripId);
-        await addLocationSelection(
-          tripId,
-          place.id,
-          "manual",
-          currentMembershipId ? [currentMembershipId] : undefined
-        );
+        await saveOwnChoice(ownChoice, true);
         emitTripSync({
           type: "location:added",
           tripId,
@@ -656,12 +652,8 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       } catch (error) {
         skipServerSyncRef.current = false;
         applyRoutePoints(previousIds);
-        const maxRoutePoints = routePointLimitFromError(error);
-        showToast.error(
-          maxRoutePoints
-            ? t("tripWorkspace.locations.freeRoutePointLimit", { max: maxRoutePoints })
-            : t("tripWorkspace.locations.saveError")
-        );
+        showToast.error(routeSaveErrorText(error, t, "tripWorkspace.locations.saveError"));
+        void refetch();
       } finally {
         setSavingRoute(false);
         skipServerSyncRef.current = false;
@@ -703,7 +695,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
     !isGuest && currentMembershipId && detailSelection && effectiveAssignments(detailSelection).includes(currentMembershipId)
   );
 
-  if (!isGuest && !catalogLoaded && !selectedLoaded && (catalogLoading || selectedLoading)) {
+  if (catalogAwaited && !catalogAnswered) {
     return <TripLocationsSkeleton />;
   }
 
@@ -823,7 +815,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       ) : (
 <>
       <div className={cn(styles.grid, pageFetching && styles.gridLoading)}>
-        {filtered.map((place, index) => {
+        {dedupedCatalogLocations.map((place, index) => {
           const isInGroupRoute = routePointIds.has(place.id);
           const selection = selectionByCatalogId.get(place.id);
           const assignedNames = selection ? selectionParticipantNames(selection) : [];
@@ -837,7 +829,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
             : null;
           const durationLabel = place.durationKey && place.duration
             ? t(place.durationKey, place.duration)
-            : place.duration?.trim() || defaultVisitDuration(locale);
+            : catalogLocalizedMeta(place, "duration", locale) || defaultVisitDuration(locale);
 
           return (
             <article
@@ -845,6 +837,8 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
               className={cn(styles.card, isInGroupRoute && styles.cardAdded)}
               onClick={() => setDetailPlace(place)}
               onKeyDown={(e) => {
+                // A key pressed on a button inside the card belongs to that button.
+                if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   setDetailPlace(place);
@@ -854,16 +848,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
               role="button"
             >
               <div className={styles.cardImageWrap}>
-                <LocationImage
-                  place={place}
-                  label={name}
-                  onFailure={() => setFailedPhotoIds((current) => {
-                    if (current.has(place.id)) return current;
-                    const next = new Set(current);
-                    next.add(place.id);
-                    return next;
-                  })}
-                />
+                <LocationImage place={place} label={name} />
 
               </div>
 
@@ -877,8 +862,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
                       ? t("tripWorkspace.locations.selectedBy", { names: assignedNames.join(", ") })
                       : t("tripWorkspace.locations.addedBy", {
                           name: selection.addedByName ?? t("tripWorkspace.locations.unknownAuthor"),
-                          date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" })
-                            .format(new Date(selection.addedAt)),
+                          date: formatLocaleDate(new Date(selection.addedAt), locale, { dateStyle: "medium", timeStyle: "short" }),
                         })}
                     {selection.source === "alesya" ? ` · ${t("tripWorkspace.locations.sourceAlesya")}` : ""}
                   </p>
@@ -986,7 +970,11 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
         </div>
       )}
 
-      {viewMode === "list" && !catalogError && filtered.length === 0 && !pageFetching && (
+      {viewMode === "list" && catalogAwaited && (
+        <div className={styles.empty} role="status"><p>{t("common.loading")}</p></div>
+      )}
+
+      {viewMode === "list" && catalogPage && !catalogError && dedupedCatalogLocations.length === 0 && !pageFetching && (
         <div className={styles.empty}>
           <p>{t("tripWorkspace.locations.noResults")}</p>
           <Button size="sm" variant="outline" onClick={clearFilters}>
@@ -1053,8 +1041,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
                     ? t("tripWorkspace.locations.selectedBy", { names: detailAssignedNames.join(", ") })
                     : t("tripWorkspace.locations.addedBy", {
                         name: detailSelection.addedByName ?? t("tripWorkspace.locations.unknownAuthor"),
-                        date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" })
-                          .format(new Date(detailSelection.addedAt)),
+                        date: formatLocaleDate(new Date(detailSelection.addedAt), locale, { dateStyle: "medium", timeStyle: "short" }),
                       })}
                 </p>
               )}
@@ -1073,7 +1060,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
                   <span>
                     {detailPlace.durationKey && detailPlace.duration
                       ? t(detailPlace.durationKey, detailPlace.duration)
-                      : detailPlace.duration?.trim() || defaultVisitDuration(locale)}
+                      : catalogLocalizedMeta(detailPlace, "duration", locale) || defaultVisitDuration(locale)}
                   </span>
                 </div>
               </div>

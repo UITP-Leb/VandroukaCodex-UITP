@@ -13,8 +13,14 @@ import {
   TOP_BELARUS_ATTRACTIONS,
   TOP_BELARUS_ATTRACTIONS_COUNT,
 } from "../src/seeds/attractions.js";
+import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js";
+import type { LocationRow } from "../src/rag/indexer.js";
 
-const EXPECTED_CANONICAL_COUNT = 228;
+// The indexer module needs a connection string to load; nothing here connects.
+process.env.DATABASE_URL ??= "postgresql://localhost/unused";
+const { locationToChunk } = await import("../src/rag/indexer.js");
+
+const EXPECTED_CANONICAL_COUNT = 227;
 const STALE_AFTER_DAYS = 365;
 const now = Date.now();
 
@@ -130,8 +136,18 @@ const ragIndexerSource = readFileSync(resolve("src/rag/indexer.ts"), "utf8");
 const publicVisibilityGuard = [publicCatalogSource, guestCatalogSource].every(
   (source) => /content_status = 'published'/.test(source) && /is_active = true/.test(source),
 );
+// Internal references decide whether a fact is confirmed. They must not get into the text or the metadata.
+const INTERNAL = "internal-reference";
+const indexed = JSON.stringify(locationToChunk({
+  id: "policy-check", name: "Place", description: "Text", category: "culture", rating: "4", rating_scale: "5", rating_count: 10,
+  entry_fee: "12", working_hours: "10:00-18:00", entry_fee_verified_at: "2026-07-31", working_hours_verified_at: "2026-07-31",
+  ...Object.fromEntries([
+    "supplier_email", "contact_email", "source_url", "source_reference", "rating_source_url", "entry_fee_source_url",
+    "entry_fee_source_reference", "working_hours_source_url", "working_hours_source_reference",
+  ].map((field) => [field, `${INTERNAL}:${field}`])),
+} as unknown as LocationRow));
 const ragPolicyGuard = /content_status = 'published'/.test(ragIndexerSource) &&
-  !/supplier_email|contact_email|source_reference/.test(ragIndexerSource);
+  indexed.includes("12 BYN") && !indexed.includes(INTERNAL);
 
 const blocking = [
   finding("duplicate-stable-id", duplicateIds),
@@ -176,8 +192,8 @@ const report = {
     locale: {
       ru: TOP_BELARUS_ATTRACTIONS.filter((place) => place.name && place.description).length,
       en: TOP_BELARUS_ATTRACTIONS.filter((place) => place.nameEn && place.descriptionEn).length,
-      beFallbackToRu: TOP_BELARUS_ATTRACTIONS_COUNT,
-      zhFallbackToRu: TOP_BELARUS_ATTRACTIONS_COUNT,
+      beFallbackToRu: ids.filter((id) => !(id in ATTRACTION_TRANSLATIONS)).length,
+      zhFallbackToRu: ids.filter((id) => !(id in ATTRACTION_TRANSLATIONS)).length,
     },
     region: Object.fromEntries(Object.entries(regionCounts).sort(([a], [b]) => a.localeCompare(b))),
     status: { published: TOP_BELARUS_ATTRACTIONS_COUNT, draft: 0, pending: 0, rejected: 0, archived: 0 },

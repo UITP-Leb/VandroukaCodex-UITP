@@ -6,7 +6,10 @@ import {
   clearTokens,
   ApiError,
   getAccessToken,
+  interfaceLanguageHeader,
+  restoreSession,
   setAuthRejectedHandler,
+  setSessionUserHandler,
   tryRefreshTokens,
 } from "../lib/apiClient";
 import { getPublicApiBase } from "../lib/backendUrl";
@@ -16,8 +19,17 @@ import {
   isDevAuthEnabled,
   loginDevUserViaBackend,
 } from "../lib/devAuth";
+import { clearOnboardingDraft } from "../lib/onboardingDraft";
+import { clearAccountStores } from "./accountState";
+
+/** Empties everything this browser keeps about the person who was signed in. */
+function clearAccountData() {
+  clearPersistedTripsForAuth();
+  clearAccountStores();
+}
 
 function clearPersistedTripsForAuth() {
+  clearOnboardingDraft();
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { useTripsStore } = require("./tripsStore");
@@ -41,6 +53,7 @@ export interface User {
 export type RecentAccount = Pick<User, "id" | "email" | "name" | "avatar">;
 
 const RECENT_ACCOUNTS_KEY = "vandrouka-recent-accounts";
+const AUTH_STORAGE_KEY = "auth-storage";
 
 function persistableAvatar(avatar?: string): string | undefined {
   if (!avatar) return undefined;
@@ -107,6 +120,8 @@ export interface RegisterResult {
   email?: string;
   /** Sent back with the e-mail code, so this registration's password is the one that applies. */
   registrationId?: string;
+  /** No letter was sent: `message` explains the code to type. */
+  temporaryVerification?: boolean;
   message?: string;
   user?: User;
   accessToken?: string;
@@ -121,7 +136,8 @@ async function browserAuthSession<T>(action: "login" | "register", payload: Reco
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(res.status, data.error ?? data.message ?? "Authentication failed", data);
+    // Without a text of the server the form shows its own one.
+    throw new ApiError(res.status, data.error ?? data.message ?? "", data);
   }
   return data as T;
 }
@@ -135,6 +151,8 @@ interface AuthState {
   isLoading: boolean;
   isHydrated: boolean; // true после восстановления токена при старте
   sessionExpiresAt: number | null;
+  /** The person signed out: the next sign-in does not return to the page they left. */
+  signedOut: boolean;
   resetEmailSent: boolean;
   resetEmail: string | null;
 
@@ -163,6 +181,7 @@ export const useAuthStore = create<AuthState>()(
       isLoading: false,
       isHydrated: false,
       sessionExpiresAt: null,
+      signedOut: false,
       resetEmailSent: false,
       resetEmail: null,
 
@@ -173,7 +192,7 @@ export const useAuthStore = create<AuthState>()(
 
           initTokens(data.accessToken);
           rememberAccount(data.user);
-          clearPersistedTripsForAuth();
+          clearAccountData();
           set({
             user: data.user,
             isAuthenticated: true,
@@ -197,7 +216,7 @@ export const useAuthStore = create<AuthState>()(
           if (data.accessToken && data.user) {
             initTokens(data.accessToken);
             rememberAccount(data.user);
-            clearPersistedTripsForAuth();
+            clearAccountData();
             set({
               user: data.user,
               isAuthenticated: true,
@@ -221,7 +240,7 @@ export const useAuthStore = create<AuthState>()(
       loginWithOAuth: ({ accessToken, user }) => {
         initTokens(accessToken);
         rememberAccount(user);
-        clearPersistedTripsForAuth();
+        clearAccountData();
         set({
           user,
           isAuthenticated: true,
@@ -262,7 +281,7 @@ export const useAuthStore = create<AuthState>()(
           );
           initTokens(data.accessToken);
           rememberAccount(data.user);
-          clearPersistedTripsForAuth();
+          clearAccountData();
           set({
             user: data.user,
             isAuthenticated: true,
@@ -282,12 +301,13 @@ export const useAuthStore = create<AuthState>()(
         // Clear local identity first. Network cleanup must never leave another
         // account visible or let an in-flight refresh restore this session.
         clearTokens();
-        clearPersistedTripsForAuth();
+        clearAccountData();
         set({
           user: null,
           isAuthenticated: false,
           isGuest: false,
           sessionExpiresAt: null,
+          signedOut: true,
           resetEmailSent: false,
           resetEmail: null,
         });
@@ -315,7 +335,7 @@ export const useAuthStore = create<AuthState>()(
           formData.append("avatar", file);
           return fetch(`${apiBase}/uploads/avatar`, {
             method: "POST",
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            headers: { ...interfaceLanguageHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
             body: formData,
           });
         };
@@ -334,8 +354,8 @@ export const useAuthStore = create<AuthState>()(
           }
           return data.url || data.avatar;
         }
-        const errData = await res.json().catch(() => ({ error: "Upload failed" }));
-        throw new Error(errData.error || "Upload failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new ApiError(res.status, errData.error ?? "", errData);
       },
 
       sendPasswordReset: async (email) => {
@@ -356,7 +376,7 @@ export const useAuthStore = create<AuthState>()(
       checkSessionExpiry: () => {
         const { sessionExpiresAt, isAuthenticated } = get();
         if (isAuthenticated && sessionExpiresAt && Date.now() > sessionExpiresAt) {
-          void get().logout();
+          get().expireRejectedSession();
         }
       },
 
@@ -375,7 +395,7 @@ export const useAuthStore = create<AuthState>()(
 
       expireRejectedSession: () => {
         clearTokens();
-        clearPersistedTripsForAuth();
+        clearAccountData();
         set({
           user: null,
           isAuthenticated: false,
@@ -383,6 +403,7 @@ export const useAuthStore = create<AuthState>()(
           isLoading: false,
           isHydrated: true,
           sessionExpiresAt: null,
+          signedOut: false,
           resetEmailSent: false,
           resetEmail: null,
         });
@@ -418,32 +439,28 @@ export const useAuthStore = create<AuthState>()(
             return;
           }
 
-          try {
-            const res = await fetch("/api/auth/session", { credentials: "include", cache: "no-store" });
-            if (res.status >= 500) {
-              // Временная проблема сервера не должна стирать persisted UI-сессию.
-              set({ isHydrated: true });
-              return;
-            }
-            const data = await res.json().catch(() => ({}));
-            if (res.ok && data.accessToken && data.user) {
-              initTokens(data.accessToken);
-              rememberAccount(data.user);
-              set({
-                user: data.user,
-                isAuthenticated: true,
-                isGuest: false,
-                sessionExpiresAt: Date.now() + SESSION_TTL_MS,
-                isHydrated: true,
-              });
-              return;
-            }
-          } catch {
+          const session = await restoreSession();
+          if (session.status === "refreshed") {
+            const user = session.user as User;
+            rememberAccount(user);
+            set({
+              user,
+              isAuthenticated: true,
+              isGuest: false,
+              sessionExpiresAt: Date.now() + SESSION_TTL_MS,
+              isHydrated: true,
+            });
+            return;
+          }
+          // Временная проблема сервера не должна стирать persisted UI-сессию, а вход
+          // или выход, случившийся за время запроса, важнее его ответа.
+          if (session.status === "unavailable" || session.status === "superseded") {
             set({ isHydrated: true });
             return;
           }
 
           clearTokens();
+          if (get().user) clearAccountData();
           set({
             user: null,
             isAuthenticated: false,
@@ -458,7 +475,7 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: "auth-storage",
+      name: AUTH_STORAGE_KEY,
       partialize: (state) => ({
         user: state.user
           ? (() => {
@@ -477,3 +494,40 @@ export const useAuthStore = create<AuthState>()(
 setAuthRejectedHandler(() => {
   useAuthStore.getState().expireRejectedSession();
 });
+
+/** Who is signed in according to the tab that wrote last: all tabs share the session cookies. */
+function persistedUserId(): string | null {
+  try {
+    return JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? "null")?.state?.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+setSessionUserHandler((owner) => {
+  const { user, isGuest } = useAuthStore.getState();
+  if (!user || isGuest || user.id === owner.id) return true;
+  clearAccountData();
+  useAuthStore.setState({ user: owner as User, sessionExpiresAt: Date.now() + SESSION_TTL_MS });
+  // Open screens and unsaved forms belong to the previous person.
+  if (persistedUserId() === owner.id) window.location.reload();
+  return false;
+});
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== AUTH_STORAGE_KEY) return;
+    const { user, isGuest } = useAuthStore.getState();
+    // Read again: by now the other tab may have signed in after it signed out.
+    const owner = persistedUserId();
+    if (!user || isGuest || owner === user.id) return;
+    if (owner) {
+      window.location.reload();
+      return;
+    }
+    // Signed out in another tab, which also ends the session on the server.
+    clearTokens();
+    clearAccountData();
+    useAuthStore.setState({ user: null, isAuthenticated: false, isGuest: false, sessionExpiresAt: null, signedOut: true });
+  });
+}

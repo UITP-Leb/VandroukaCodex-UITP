@@ -16,6 +16,15 @@ export const tripQueryKeys = {
     ["api", `/trips/${tripId}/workspace?sections=${sections}`] as const,
 };
 
+/** Loads the given parts of a trip again on every page that shows them, whatever their query string. */
+export function invalidateTripSections(queryClient: QueryClient, tripId: string, sections: Iterable<string>) {
+  const paths = [...sections].map((section) => `/trips/${tripId}/${section}`);
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey: [kind, path] }) =>
+      kind === "api" && typeof path === "string" && paths.includes(path.split("?")[0]!),
+  });
+}
+
 type WorkspacePrefetchResponse = {
   route?: { stops: unknown[]; legs: unknown[] };
   budget?: Record<string, unknown>;
@@ -27,24 +36,22 @@ type WorkspacePrefetchResponse = {
 const DEFAULT_WORKSPACE_SECTIONS = "route,budget,bookings,locations";
 
 export async function prefetchTripWorkspaceSections(queryClient: QueryClient, tripId: string) {
+  const startedAt = Date.now();
   const { api } = await import("@/lib/apiClient");
   const sections = DEFAULT_WORKSPACE_SECTIONS;
   const data = await api.get<WorkspacePrefetchResponse>(
     `/trips/${tripId}/workspace?sections=${sections}`
   );
 
-  if (data.route !== undefined) {
-    queryClient.setQueryData(tripQueryKeys.route(tripId), data.route);
-  }
-  if (data.budget !== undefined) {
-    queryClient.setQueryData(tripQueryKeys.budget(tripId), data.budget);
-  }
-  if (data.bookings !== undefined) {
-    queryClient.setQueryData(tripQueryKeys.bookings(tripId), data.bookings);
-  }
-  if (data.locations !== undefined) {
-    queryClient.setQueryData(tripQueryKeys.locations(tripId), data.locations);
-  }
+  // A page may have loaded or saved something newer while this answer was on its way.
+  const showUnlessNewer = (queryKey: readonly string[], section: unknown) => {
+    if (section === undefined || (queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) >= startedAt) return;
+    queryClient.setQueryData(queryKey, section);
+  };
+  showUnlessNewer(tripQueryKeys.route(tripId), data.route);
+  showUnlessNewer(tripQueryKeys.budget(tripId), data.budget);
+  showUnlessNewer(tripQueryKeys.bookings(tripId), data.bookings);
+  showUnlessNewer(tripQueryKeys.locations(tripId), data.locations);
 
   queryClient.setQueryData(tripQueryKeys.workspace(tripId, sections), data);
 }

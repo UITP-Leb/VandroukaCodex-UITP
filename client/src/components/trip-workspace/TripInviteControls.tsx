@@ -5,10 +5,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Input, Modal } from "@/components/ui";
 import modalStyles from "@/components/ui/Modal.module.scss";
+import { inviteErrorText, isInviteEmail } from "@/lib/inviteEmails";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useAuthGate } from "@/hooks/useAuthGate";
 import { useAuthStore } from "@/store/authStore";
+import { InviteDeliveryError } from "@/store/trips/membersSlice";
 import { useTripsStore } from "@/store/tripsStore";
 import styles from "./TripGroupView.module.scss";
 import panelStyles from "./TripChatParticipantsPanel.module.scss";
@@ -26,7 +28,6 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
   const { isGuest } = useAuthStore();
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
   const sendInvites = useTripsStore((s) => s.sendInvites);
-  const updateTrip = useTripsStore((s) => s.updateTrip);
   const { ensureAuth, gate } = useAuthGate(
     t("authGate.descGroup")
   );
@@ -37,7 +38,6 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
   const [sending, setSending] = useState(false);
 
   const members = trip?.members ?? [];
-  const isSolo = trip?.workspaceMode !== "group";
   const pendingInvites = trip?.pendingInvites?.filter((invite) => invite.status === "pending") ?? [];
   const activeReservations = pendingInvites.length;
   const hasCapacity = members.length + activeReservations < 8;
@@ -51,7 +51,7 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
 
   const addEmail = (): boolean => {
     const email = emailInput.trim().toLowerCase();
-    if (!email || !email.includes("@")) {
+    if (!isInviteEmail(email)) {
       showToast.error(t("tripWorkspace.group.invalidEmail"));
       return false;
     }
@@ -74,7 +74,7 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
     if (batch.length === 0) return null;
 
     for (const email of batch) {
-      if (!email.includes("@")) {
+      if (!isInviteEmail(email)) {
         showToast.error(t("tripWorkspace.group.invalidEmail"));
         return null;
       }
@@ -100,18 +100,21 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
     const count = batch.length;
     try {
       if (isGuest) return;
-      if (isSolo) {
-        await updateTrip(trip.id, { workspaceMode: "group" });
-      }
-      await sendInvites(trip.id, batch);
+      // The server turns a solo trip into a group together with the first invitation.
+      await sendInvites(trip.id, batch, { resend: true });
       setInviteEmails([]);
       setEmailInput("");
       setInviteOpen(false);
       showToast.success(
         t("tripWorkspace.group.invitesSent", { count })
       );
-    } catch {
-      showToast.error(t("tripWorkspace.group.inviteError"));
+    } catch (error) {
+      if (error instanceof InviteDeliveryError) {
+        // The others are invited: a repeat must not send them a second letter with a new link.
+        setInviteEmails(error.failures.map((failure) => failure.email));
+        setEmailInput("");
+      }
+      showToast.error(inviteErrorText(error, t));
     } finally {
       setSending(false);
     }
@@ -123,7 +126,11 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
 
   return (
     <>
-      <div className={cn(variant === "panel" ? panelStyles.inviteActions : styles.soloActions, className)}>
+      {/* A disabled button takes no pointer events, so the reason stands on its frame. */}
+      <div
+        className={cn(variant === "panel" ? panelStyles.inviteActions : styles.soloActions, className)}
+        title={hasCapacity ? undefined : t("tripWorkspace.group.groupFull")}
+      >
         <Button
           type="button"
           variant="primary"
@@ -189,7 +196,11 @@ export function TripInviteControls({ tripId, variant = "panel", className }: Tri
             {inviteEmails.map((email) => (
               <li key={email}>
                 <span>{email}</span>
-                <button type="button" onClick={() => setInviteEmails((prev) => prev.filter((e) => e !== email))}>
+                <button
+                  type="button"
+                  aria-label={t("onboarding.remove", { name: email })}
+                  onClick={() => setInviteEmails((prev) => prev.filter((e) => e !== email))}
+                >
                   <X size={14} />
                 </button>
               </li>

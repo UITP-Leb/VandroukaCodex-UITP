@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { SessionProvider } from "next-auth/react";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { QueryProvider } from "@/components/QueryProvider";
 import { Toaster } from "@/lib/toast";
@@ -19,15 +18,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <SessionProvider>
-      <QueryProvider>
-        <ThemeProvider>
-          <ErrorBoundary>
-            {children}
-          </ErrorBoundary>
-          <Toaster />
-        </ThemeProvider>
-      </QueryProvider>
-    </SessionProvider>
+    // authStore restores the session. The provider of Auth.js would ask for it again after every
+    // sign-in and sign-out and bring the cookies of the previous session.
+    <QueryProvider>
+      <ThemeProvider>
+        <ErrorBoundary>
+          {children}
+        </ErrorBoundary>
+        <Toaster />
+      </ThemeProvider>
+    </QueryProvider>
   );
 }

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_DIR="${REPO_DIR:-/var/www/vandrouka-git}"
-SERVER_DIR="${SERVER_DIR:-/var/www/vandrouka/server}"
+# The active release. The checkout and the shared folder keep no installed code.
+REPO_DIR="${REPO_DIR:-/var/www/vandrouka-current}"
+SERVER_DIR="${SERVER_DIR:-$REPO_DIR/server}"
 CLIENT_DIR="${CLIENT_DIR:-$REPO_DIR/client}"
 PUBLIC_URL="${PUBLIC_URL:-https://beltripplanner.com}"
 
@@ -23,18 +24,15 @@ if [ ! -f "$REPO_DIR/data/events-2024-05-05.json" ]; then
   exit 2
 fi
 
-echo "[official-content] 1/4 Release verified Belarus.by catalog + high-resolution photos + RAG..."
+echo "[official-content] 1/3 Release verified Belarus.by catalog + high-resolution photos + RAG..."
 cd "$SERVER_DIR"
 NODE_ENV=production npm run catalog:release:belarus-by
 
-echo "[official-content] 2/4 Sync the 05.05.2024 source document into Payload Events..."
+echo "[official-content] 2/3 Sync the 05.05.2024 source document into Payload Events..."
 cd "$CLIENT_DIR"
 NODE_ENV=production npm run cms:sync-events-document
 
-echo "[official-content] 3/4 Revalidate public content cache..."
-curl -fsS -X POST "http://127.0.0.1:3000/api/admin/revalidate" >/dev/null 2>&1 || true
-
-echo "[official-content] 4/4 Public smoke checks..."
+echo "[official-content] 3/3 Public smoke checks..."
 tmp_events="$(mktemp)"
 trap 'rm -f "$tmp_events"' EXIT
 curl -fsS "$PUBLIC_URL/api/cms/events" > "$tmp_events"
@@ -73,7 +71,9 @@ const assertItems = (name, min = 1) => {
     if (!item.id || !item.name || !Array.isArray(item.coordinates) || item.coordinates.length !== 2) {
       throw new Error(`${name}: public card is missing id/name/coordinates`);
     }
-    if (!item.image || item.hasStoredPhoto !== true) {
+    // The catalog also shows the pictures that the project itself supplied: they lie beside the site, not in the photo table.
+    const suppliedPicture = String(item.image || '').startsWith('/catalog-static/');
+    if (!item.image || (item.hasStoredPhoto !== true && !suppliedPicture)) {
       throw new Error(`${name}: public card is missing a rights-approved stored photo`);
     }
     const [lat, lng] = item.coordinates.map(Number);

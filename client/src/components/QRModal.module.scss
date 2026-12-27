@@ -100,6 +100,10 @@
 
 .canvas {
   display: block;
+  // The library sets the drawn size inline; on a narrow screen the frame is smaller than that.
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
   transition: opacity $dur-base $ease-out;
 }
 
@@ -162,7 +166,7 @@
   @include transition-colors;
   @include focus-ring;
 
-  &:hover { background: var(--c-brand); color: #fff; }
+  &:hover { background: var(--c-brand); color: var(--c-text-inverse); }
 }
 
 // ── Hint ──────────────────────────────────────────────────────────────────────

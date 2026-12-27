@@ -55,7 +55,7 @@ const WALKABLE_LEG_KM = 2;
 
 function clampDays(value: number | undefined): number {
   if (!value || !Number.isFinite(value)) return 3;
-  return Math.max(1, Math.min(14, Math.round(value)));
+  return Math.max(1, Math.round(value));
 }
 
 function normalizeCount(value: number | undefined): number {
@@ -521,7 +521,8 @@ export function buildRoutePlanFromPlaces(
   }
 
   const orderedStops = stops
-    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time) || a.id.localeCompare(b.id))
+    // Equal times keep the traveller's order: the sort is stable.
+    .sort((a, b) => a.day - b.day || timeMinutes(a.time) - timeMinutes(b.time))
     .map((stop, position) => ({
       ...stop,
       showStart: position === 0,

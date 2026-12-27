@@ -1,13 +1,11 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { lockTrip, query, runInTransaction, type DbClient } from "../../db.js";
+import { query, runInTransaction, type DbClient } from "../../db.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { optionalAuth, requireAuth } from "../../auth/middleware.js";
 import { assertTripMember } from "../access.js";
-import { touchTrip } from "../onboarding.js";
-import { resolveTripBudgetCurrency, syncRouteEntryFeesToBudget } from "../budgetSync.js";
 import { loadLocationsSection } from "../sectionLoaders.js";
-import { rebuildRouteFromLocationSelectionsInTx } from "../routeFromSelections.js";
+import { changeSelectionsInTx } from "../selectionChanges.js";
 import { hub } from "../../ws/hub.js";
 import {
   ActivitySelectionError,
@@ -19,10 +17,12 @@ import {
   type ActivitySelectionSource,
 } from "../activitySelections.js";
 import { sendCachedJson } from "../../lib/httpCache.js";
+import { clientErrorStatus } from "../../lib/httpErrors.js";
 import { cached, cacheTtlMs } from "../../lib/asyncTtlCache.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import {
   catalogPhotoPublicPath,
+  catalogPhotoVersion,
   getStoredCatalogPhoto,
 } from "../../catalog/photos.js";
 import {
@@ -35,6 +35,7 @@ import {
   validatePublicRemoteUrl,
 } from "../../catalog/contracts.js";
 import { PUBLIC_TOURIST_CANONICAL_SQL } from "../../catalog/publicPolicy.js";
+import { wishScoreSql, wishWordPatterns } from "../../catalog/wishSearch.js";
 
 export const catalogRouter = Router();
 
@@ -129,6 +130,7 @@ type CatalogRow = {
   photo_source_page_url: string | null;
   photo_verified_at: Date | string | null;
   photo_is_approved: boolean | null;
+  photo_content_hash: string | null;
   has_stored_photo?: boolean;
   total_count?: string;
 };
@@ -216,7 +218,7 @@ function mapCatalogRow(r: CatalogRow) {
       source: r.duration_source,
       verifiedAt: r.duration_verified_at,
     } : null,
-    image: photoPublishable ? catalogPhotoPublicPath(r.id) : staticInternalImage,
+    image: photoPublishable ? catalogPhotoPublicPath(r.id, r.photo_content_hash) : staticInternalImage,
     hasStoredPhoto: photoPublishable,
     photo: photoPublishable ? {
       attribution: r.photo_attribution,
@@ -289,7 +291,7 @@ const PUBLIC_COLUMNS = `lc.id, lc.name_key, lc.name, lc.description_key, lc.desc
   lcp.attribution AS photo_attribution, lcp.license_code AS photo_license_code,
   lcp.license_url AS photo_license_url, lcp.source_page_url AS photo_source_page_url,
   lcp.verified_at AS photo_verified_at, lcp.is_approved AS photo_is_approved,
-  (lcp.catalog_id IS NOT NULL) AS has_stored_photo`;
+  lcp.content_hash AS photo_content_hash, (lcp.catalog_id IS NOT NULL) AS has_stored_photo`;
 
 const routeCoordinateSchema = z.tuple([z.number(), z.number()]);
 const routeSuggestionCorridorSchema = z.object({
@@ -449,6 +451,7 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
   const matchedCities = q && typeof req.query.matchedCities === "string"
     ? [...new Set(req.query.matchedCities.split(",").map((name) => name.trim().slice(0, 120)).filter(Boolean))].slice(0, 20)
     : [];
+  const wish = typeof req.query.wish === "string" ? req.query.wish.trim().slice(0, 500) : "";
   const rawTheme = typeof req.query.theme === "string" ? req.query.theme.slice(0, 240) : "";
   const requestedThemes = rawTheme.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 8);
   const themes = normalizeCatalogThemeTags(requestedThemes);
@@ -545,6 +548,13 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
     );
   }
 
+  let wishScore: string | null = null;
+  if (wish) {
+    params.push(wishWordPatterns(wish));
+    wishScore = wishScoreSql(`$${params.length}`);
+    conditions.push(`${wishScore} > 0`);
+  }
+
   const verifiedPrice = "(lc.entry_fee IS NOT NULL)";
   if (priceQuery.unknownPrice === "only") {
     conditions.push(`NOT ${verifiedPrice}`);
@@ -595,6 +605,7 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
          lc.id ASC`
       : `lc.category ASC, COALESCE(lc.city, '') ASC, COALESCE(lc.name_ru, lc.name) ASC, lc.id ASC`;
   params.push(limit, offset);
+  const wishOrder = wishScore ? `${wishScore} DESC, ` : "";
 
   const cacheKey = `catalog:query:${req.originalUrl}`;
   const payload = await cached(cacheKey, CATALOG_PUBLIC_CACHE_TTL_MS, async () => {
@@ -615,7 +626,7 @@ catalogRouter.get("/", optionalAuth, async (req, res) => {
        FROM location_catalog lc
        LEFT JOIN location_catalog_photos lcp ON lcp.catalog_id = lc.id
        WHERE ${where}
-       ORDER BY ${orderBy}
+       ORDER BY ${wishOrder}${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );
@@ -764,14 +775,16 @@ catalogRouter.get("/:catalogId/photo.webp", optionalAuth, async (req, res) => {
   const photo = await getStoredCatalogPhoto(catalogId);
   if (!photo) return res.status(404).end();
 
+  // Only the address of this very file may be kept for good; any other one is checked again soon.
+  const immutable = req.query.v === catalogPhotoVersion(photo.content_hash);
   const etag = `"${photo.content_hash}"`;
+  res.setHeader("Cache-Control", immutable ? "public, max-age=31536000, immutable" : "public, max-age=300, must-revalidate");
+  res.setHeader("ETag", etag);
   if (req.headers["if-none-match"] === etag) {
     return res.status(304).end();
   }
 
   res.setHeader("Content-Type", "image/webp");
-  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-  res.setHeader("ETag", etag);
   res.setHeader("Content-Length", String(photo.byte_size));
   res.send(photo.webp);
 });
@@ -798,6 +811,7 @@ function sendSelectionError(res: Response, error: unknown) {
   if (error instanceof ActivitySelectionError) {
     return res.status(error.status).json({ error: error.message, code: error.code, current: error.current });
   }
+  if (clientErrorStatus(error)) throw error;
   console.error("[locations] selection mutation failed:", error);
   return res.status(500).json({ error: "Failed to save location selections", code: "ACTIVITY_SAVE_FAILED" });
 }
@@ -807,27 +821,13 @@ async function routeSelectionLimitForUser(userId: string, tripId: string): Promi
   return billing.tier === "FREE" ? 5 : null;
 }
 
-/**
- * Saved places, the route, the calendar and entry fees in the budget change
- * together or not at all. The group is notified after the commit.
- */
+/** The group is notified after the commit. */
 async function changeTripSelections<T>(
   tripId: string,
-  trip: Parameters<typeof resolveTripBudgetCurrency>[0],
-  change: (client: DbClient) => Promise<{ value: T; changed: boolean }>
+  trip: Parameters<typeof changeSelectionsInTx>[2],
+  change: (client: DbClient) => Promise<{ value: T; changed: boolean; position?: number }>
 ): Promise<T> {
-  const result = await runInTransaction(async (client) => {
-    if (!(await lockTrip(client, tripId))) {
-      throw new ActivitySelectionError(404, "TRIP_NOT_FOUND", "Trip not found");
-    }
-    const outcome = await change(client);
-    if (outcome.changed) {
-      await rebuildRouteFromLocationSelectionsInTx(client, tripId);
-      await touchTrip(tripId);
-      await syncRouteEntryFeesToBudget(tripId, resolveTripBudgetCurrency(trip));
-    }
-    return outcome;
-  });
+  const result = await runInTransaction((client) => changeSelectionsInTx(client, tripId, trip, change));
   if (result.changed) hub.broadcast(tripId, { type: "activity_selections_updated", tripId });
   return result.value;
 }
@@ -838,7 +838,9 @@ locationsRouter.put("/selections", async (req: AuthedRequest, res) => {
   if (!access) return res.status(404).json({ error: "Trip not found" });
 
   const parsed = selectionsSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+  // A request without the list must not be taken for an empty one: that clears the route.
+  const requested = parsed.success ? parsed.data.location_ids ?? parsed.data.locationIds : undefined;
+  if (!parsed.success || !requested) return res.status(400).json({ error: "Invalid payload" });
   if (access.role !== "organizer") {
     return res.status(403).json({
       error: "Only the organizer can replace the shared activity list",
@@ -846,7 +848,7 @@ locationsRouter.put("/selections", async (req: AuthedRequest, res) => {
     });
   }
 
-  const ids = [...new Set(parsed.data.location_ids ?? parsed.data.locationIds ?? [])];
+  const ids = [...new Set(requested)];
 
   try {
     const maxSelections = await routeSelectionLimitForUser(req.user!.sub, tripId);
@@ -900,7 +902,7 @@ locationsRouter.post("/selections", async (req: AuthedRequest, res) => {
         maxSelections,
         position: parsed.data.position,
       });
-      return { value: row, changed: true };
+      return { value: row, changed: true, position: parsed.data.position };
     });
     return res.status(201).json({ selection, snapshot: await loadLocationsSection(tripId) });
   } catch (error) {

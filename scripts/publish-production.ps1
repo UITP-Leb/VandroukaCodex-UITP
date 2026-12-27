@@ -11,7 +11,20 @@ if ($branch -ne "deploy") {
   throw "STOP: current branch is '$branch', expected 'deploy'."
 }
 
-if (-not (git status --porcelain)) {
+# A commit whose push failed earlier still has to be published, although the working tree is clean.
+$published = git ls-remote origin refs/heads/deploy
+if ($LASTEXITCODE -ne 0) { throw "The repository origin does not answer." }
+$unpushed = 1 # The first publication creates the branch.
+if ($published) {
+  git fetch origin deploy
+  if ($LASTEXITCODE -ne 0) { throw "git fetch failed." }
+  $unpushed = [int](git rev-list --count FETCH_HEAD..HEAD)
+  if ([int](git rev-list --count HEAD..FETCH_HEAD) -gt 0) {
+    throw "STOP: origin/deploy has commits that are missing here. Get them first: git pull origin deploy"
+  }
+}
+
+if ($unpushed -eq 0 -and -not (git status --porcelain)) {
   Write-Host "No changes to publish."
   exit 0
 }
@@ -52,16 +65,16 @@ git diff --cached --check
 if ($LASTEXITCODE -ne 0) { throw "git diff --cached --check failed." }
 
 $staged = git diff --cached --name-only
-if (-not $staged) {
+if ($staged) {
+  Write-Host "===== STAGED FILES ====="
+  $staged | ForEach-Object { Write-Host $_ }
+
+  Write-Host "===== COMMIT ====="
+  git commit -m "$Message"
+  if ($LASTEXITCODE -ne 0) { throw "Commit failed." }
+} elseif ($unpushed -eq 0) {
   throw "Nothing safe was staged. Review git status manually."
 }
-
-Write-Host "===== STAGED FILES ====="
-$staged | ForEach-Object { Write-Host $_ }
-
-Write-Host "===== COMMIT ====="
-git commit -m "$Message"
-if ($LASTEXITCODE -ne 0) { throw "Commit failed." }
 
 Write-Host "===== PUSH ====="
 git push origin deploy

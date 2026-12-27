@@ -369,8 +369,9 @@
 .routeDragHandle {
   @include flex-center;
   position: absolute;
-  top: $space-3;
-  right: $space-12;
+  // On the rail below the dot: the card keeps all its width for its own buttons.
+  top: 44px;
+  left: -5px;
   z-index: 8;
   width: 30px;
   height: 30px;

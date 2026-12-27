@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import type { DefaultSession } from "next-auth";
 import type { Provider } from "next-auth/providers";
 
+import { LANGUAGE_COOKIE_KEY, isSupportedLocale } from "@/i18n/locales";
 import { getBackendApiUrl } from "@/lib/backendUrl";
 
 function canonicalAuthUrl(): string {
@@ -13,7 +15,8 @@ function canonicalAuthUrl(): string {
     ""
   ).trim();
 
-  if (process.env.NODE_ENV !== "production") return configured || "http://localhost:3000";
+  // The QA stack serves the production build on a loopback address.
+  if (process.env.NODE_ENV !== "production" || process.env.APP_ENV === "qa") return configured || "http://localhost:3000";
 
   try {
     const url = new URL(configured);
@@ -57,16 +60,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Never retain a previous Vandrouka identity when OAuth account
         // changes or backend exchange fails.
         delete token.vandrouka;
+        const language = (await cookies()).get(LANGUAGE_COOKIE_KEY)?.value;
         const res = await fetch(`${BACKEND}/auth/oauth`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "x-service-token": process.env.SERVICE_TOKEN ?? "",
+            ...(isSupportedLocale(language) ? { "Accept-Language": language } : {}),
           },
           body: JSON.stringify({
             provider: account.provider,
             providerId: account.providerAccountId,
             email: profile.email ?? token.email,
+            emailVerified: typeof profile.email_verified === "boolean" ? profile.email_verified : undefined,
             name: profile.name ?? token.name ?? "User",
             avatar: (profile as Record<string, unknown>).picture ?? (profile as Record<string, unknown>).image ?? null,
           }),
@@ -112,6 +118,7 @@ interface VandroukaTokenData {
   accessToken: string;
   refreshToken: string;
   user: VandroukaUser;
+  passwordCleared?: boolean;
 }
 
 interface VandroukaSessionData {

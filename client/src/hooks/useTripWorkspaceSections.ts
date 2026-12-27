@@ -41,9 +41,11 @@ function useTripSection<T>(path: string | null, options?: { skipAuth?: boolean }
     enabled: Boolean(path),
   });
 
+  // The query object is new after every render; its refetch is not.
+  const { refetch: refetchQuery } = query;
   const refetch = useCallback(async () => {
-    await query.refetch();
-  }, [query]);
+    await refetchQuery();
+  }, [refetchQuery]);
 
   return {
     data: query.data ?? null,
@@ -55,7 +57,7 @@ function useTripSection<T>(path: string | null, options?: { skipAuth?: boolean }
 }
 
 export function useTripRoute(tripId: string) {
-  return useTripSection<{ stops: unknown[]; legs: unknown[] }>(
+  return useTripSection<{ stops: unknown[]; legs: unknown[]; revision?: string }>(
     tripId ? `/trips/${tripId}/route` : null
   );
 }
@@ -174,9 +176,11 @@ export function useLocationCatalog(options?: {
     placeholderData: (previous) => previous,
   });
 
+  // The query object is new after every render; its refetch is not.
+  const { refetch: refetchQuery } = query;
   const refetch = useCallback(async () => {
-    await query.refetch();
-  }, [query]);
+    await refetchQuery();
+  }, [refetchQuery]);
 
   return {
     data: query.data ?? null,
@@ -184,6 +188,8 @@ export function useLocationCatalog(options?: {
     error: query.error instanceof Error ? query.error : query.error ? new Error(String(query.error)) : null,
     refetch,
     hasLoaded: query.isFetched,
+    /** The data still belong to the previous page or filter. */
+    isPrevious: query.isPlaceholderData,
   };
 }
 
@@ -306,8 +312,9 @@ export async function saveTripCalendarEvent(tripId: string, payload: Record<stri
   return api.put(`/trips/${tripId}/calendar/events`, payload);
 }
 
-export async function saveTripCalendarEvents(tripId: string, events: Record<string, unknown>[]) {
-  return api.put(`/trips/${tripId}/calendar/events/batch`, { events });
+/** Changes existing events. `order` lists the events of their days as the visitor sees them. */
+export async function saveTripCalendarEvents(tripId: string, events: Record<string, unknown>[], order: string[]) {
+  return api.put(`/trips/${tripId}/calendar/events/batch`, { events, order });
 }
 
 export async function syncTripRouteFromCalendar(tripId: string) {

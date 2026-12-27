@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { QaReport, assert } from "./lib.mjs";
+import { QaReport, assert, baseUrl } from "./lib.mjs";
+
+const served = await fetch(baseUrl, { redirect: "manual", signal: AbortSignal.timeout(5_000) })
+  .then(() => true, (error) => error.name === "TimeoutError");
+if (served) {
+  console.error(`The platform runs at ${baseUrl}. Stop it first (npm run qa:env:down): the build replaces the files that it serves.`);
+  process.exit(1);
+}
 
 const report = new QaReport("static");
 const npmCommand = process.platform === "win32" ? "cmd" : "npm";

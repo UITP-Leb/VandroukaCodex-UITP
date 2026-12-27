@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  KeyboardSensor,
   PointerSensor,
   TouchSensor,
   pointerWithin,
@@ -12,6 +13,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { saveTripCalendarEvents, syncTripRouteFromCalendar } from "@/hooks/useTripWorkspaceSections";
@@ -21,7 +23,8 @@ import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import type { CalendarDay } from "@/types/tripCalendar";
 import {
   applyDragEnd,
-  calendarEventPayload,
+  calendarChanges,
+  calendarSaveErrorKey,
   findEventDay,
   isMovableCalendarEvent,
   moveEventBetweenDays,
@@ -35,18 +38,10 @@ export const calendarCollisionDetection: CollisionDetection = (args) => {
   return rectIntersection(args);
 };
 
-async function persistCalendarDays(tripId: string, days: CalendarDay[], dates: Iterable<string>) {
+async function persistCalendarMove(tripId: string, before: CalendarDay[], after: CalendarDay[], eventId: string) {
   await ensureTripOnServer(tripId);
-  const uniqueDates = [...new Set(dates)];
-  const events: Record<string, unknown>[] = [];
-  for (const date of uniqueDates) {
-    const day = days.find((d) => d.date === date);
-    if (!day) continue;
-    day.events.forEach((event, position) => {
-      events.push(calendarEventPayload(event, day.date, position));
-    });
-  }
-  if (events.length > 0) await saveTripCalendarEvents(tripId, events);
+  const { events, order } = calendarChanges(before, after, eventId);
+  if (events.length > 0) await saveTripCalendarEvents(tripId, events, order);
   await syncTripRouteFromCalendar(tripId);
   dispatchItineraryUpdated(tripId);
 }
@@ -62,13 +57,19 @@ export function useCalendarDrag({
   calendar: TripCalendarData;
 }) {
   const { t } = useTranslation();
-  const { days, refetch, refetchLocations, refetchRoute, setDays } = calendar;
+  const { days, loadedCalendar, refetch, refetchLocations, refetchRoute, resetDays, setDays } = calendar;
   const [activeId, setActiveId] = useState<string | null>(null);
-  const dragSnapshotRef = useRef<{ eventId: string; date: string; position: number } | null>(null);
+  const dragSnapshotRef = useRef<{
+    days: CalendarDay[];
+    loadedCalendar: TripCalendarData["loadedCalendar"];
+    date: string;
+    position: number;
+  } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const handleDragStart = ({ active }: DragStartEvent) => {
     const activeEventId = String(active.id);
@@ -79,7 +80,18 @@ export function useCalendarDrag({
     if (!event || !isMovableCalendarEvent(event)) return;
     setActiveId(activeEventId);
     const position = day?.events.findIndex((e) => e.id === activeEventId) ?? 0;
-    dragSnapshotRef.current = { eventId: activeEventId, date, position };
+    dragSnapshotRef.current = { days, loadedCalendar, date, position };
+  };
+
+  /** Escape, a rotated phone or a drop outside the calendar: the card returns to its day. */
+  const handleDragCancel = () => {
+    const snapshot = dragSnapshotRef.current;
+    dragSnapshotRef.current = null;
+    setActiveId(null);
+    if (!snapshot) return;
+    // Another member's change may have arrived during the drag: it must stay on the screen.
+    if (snapshot.loadedCalendar === loadedCalendar) setDays(snapshot.days);
+    else resetDays();
   };
 
   const handleDragOver = ({ active, over }: DragOverEvent) => {
@@ -100,15 +112,18 @@ export function useCalendarDrag({
   };
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over) {
+      handleDragCancel();
+      return;
+    }
     const activeEventId = String(active.id);
     const snapshot = dragSnapshotRef.current;
     dragSnapshotRef.current = null;
     setActiveId(null);
-    if (!over) return;
     if (!snapshot) return;
 
     const overId = String(over.id);
-    const { next, changed } = applyDragEnd(days, activeEventId, overId);
+    const { next, changed } = applyDragEnd(days, activeEventId, overId, snapshot.date);
     const finalDays = changed ? next : days;
     const finalDate = findEventDay(finalDays, activeEventId);
     const finalDay = finalDays.find((day) => day.date === finalDate);
@@ -121,8 +136,7 @@ export function useCalendarDrag({
     if (!didMove || !finalDate) return;
 
     if (!isGuest) {
-      const datesToPersist = new Set<string>([snapshot.date, finalDate]);
-      void persistCalendarDays(tripId, finalDays, datesToPersist)
+      void persistCalendarMove(tripId, snapshot.days, finalDays, activeEventId)
         .then(async () => {
           // Calendar is allowed to reverse-sync the canonical route. Refresh
           // both views immediately so a card drag changes route order, legs
@@ -130,8 +144,9 @@ export function useCalendarDrag({
           await Promise.all([refetch(), refetchRoute(), refetchLocations()]);
           showToast.success(t("tripWorkspace.calendar.eventMoved"));
         })
-        .catch(() => {
-          showToast.error(t("tripWorkspace.calendar.saveError"));
+        .catch((error) => {
+          resetDays();
+          showToast.error(t(calendarSaveErrorKey(error)));
           void Promise.all([refetch(), refetchRoute(), refetchLocations()]);
         });
     } else {
@@ -141,5 +156,5 @@ export function useCalendarDrag({
 
   const activeEvent = activeId ? (days.flatMap((d) => d.events).find((e) => e.id === activeId) ?? null) : null;
 
-  return { activeEvent, activeId, handleDragEnd, handleDragOver, handleDragStart, sensors };
+  return { activeEvent, activeId, handleDragCancel, handleDragEnd, handleDragOver, handleDragStart, sensors };
 }

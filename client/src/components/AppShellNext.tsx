@@ -28,6 +28,7 @@ import { getAccessToken } from "@/lib/apiClient";
 import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTripsStore } from "@/store/tripsStore";
 import { subscriptionTierName } from "@/lib/subscriptionI18n";
+import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useHotkey } from "@/hooks/useHotkey";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -53,7 +54,7 @@ export function AppShellNext({ children }: { children: ReactNode }) {
   const { isGuest } = useAuthStore();
   const profileAvatar = useProfileStore((s) => s.profile.avatar);
   const userAvatar = user?.avatar || profileAvatar || undefined;
-  const { tier, subscription, loadSubscription, reset: resetSubscription } = useSubscriptionStore();
+  const { tier, isLoaded: isPlanKnown, subscription, loadSubscription, reset: resetSubscription } = useSubscriptionStore();
   const activeTripId = useTripsStore((s) => s.activeTrip);
   const activeTrip = useTripsStore((s) => s.trips.find((tr) => tr.id === s.activeTrip) ?? null);
   const navPathFor = useCallback(
@@ -94,6 +95,25 @@ export function AppShellNext({ children }: { children: ReactNode }) {
     if (!compactNav) setMoreOpen(false);
   }, [compactNav]);
   const [isNavigating, setIsNavigating] = useState(false);
+  const [verificationPaused, setVerificationPaused] = useState(false);
+
+  async function sendVerificationAgain() {
+    setVerificationPaused(true);
+    const token = getAccessToken();
+    const res = await fetch("/api/auth/verification-code", {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      showToast.error(data?.error ?? t("auth.errorSending"));
+      setVerificationPaused(false);
+      return;
+    }
+    showToast.success(t("auth.verifyCodeSent"));
+    // The next letter is worth asking for only when this one had time to arrive.
+    window.setTimeout(() => setVerificationPaused(false), 60_000);
+  }
 
   useEffect(() => {
     setIsNavigating(false);
@@ -290,7 +310,7 @@ export function AppShellNext({ children }: { children: ReactNode }) {
         </nav>
 
         <div className={styles.sidebarFooter}>
-          <div className={styles.footerBlock}>
+          {isPlanKnown && <div className={styles.footerBlock}>
             <div className={styles.footerBlockRow}>
               <span className={styles.planName}>
                 {t("home.yourPlan")} {subscriptionTierName(t, tier)}
@@ -309,7 +329,7 @@ export function AppShellNext({ children }: { children: ReactNode }) {
                 {t("subscription.trialDaysLeft", { count: trialDaysLeft })}
               </div>
             )}
-          </div>
+          </div>}
 
           <button
             type="button"
@@ -358,15 +378,8 @@ export function AppShellNext({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 className={styles.verifyBannerBtn}
-                onClick={async () => {
-                  try {
-                    const token = getAccessToken();
-                    await fetch("/api/auth/verification-code", {
-                      method: "POST",
-                      headers: token ? { Authorization: `Bearer ${token}` } : {},
-                    });
-                  } catch { /* ignore */ }
-                }}
+                disabled={verificationPaused}
+                onClick={() => void sendVerificationAgain()}
               >
                 {t("appShell.sendVerificationAgain")}
               </button>
@@ -434,14 +447,8 @@ export function AppShellNext({ children }: { children: ReactNode }) {
                 type="button"
                 className={styles.tabFab}
                 aria-label={t("home.createRoute")}
-                onClick={async () => {
-                  const { createTrip, setActiveTrip } = useTripsStore.getState();
-                  const id = await createTrip(t("aiFallback.newTrip"));
-                  setActiveTrip(id);
-                  // Небольшая задержка чтобы store успел обновиться до рендера ChatScreen
-                  await new Promise((r) => setTimeout(r, 50));
-                  router.push(hrefFor("/dashboard/trips"));
-                }}
+                // An empty trip made here would stay out of every list: the wizard creates the trip.
+                onClick={() => router.push(hrefFor("/onboarding"))}
               >
                 <span className={styles.tabFabIcon}>+</span>
               </button>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPayload } from "payload";
 import config from "@payload-config";
 import { normalizeAppLocale } from "@/i18n/locales";
+import { publicCmsPage } from "@/lib/publicCmsPage";
 import { isPayloadDatabaseReachable } from "../../payloadDatabase";
 
 function safeSlug(value: string) {
@@ -44,7 +45,6 @@ export async function GET(
             and: [
               { slug: { equals: slug } },
               { locale: { equals: requestedLocale } },
-              { status: { equals: "published" } },
             ],
           },
           sort: "-updatedAt",
@@ -66,18 +66,17 @@ export async function GET(
         }),
       ]);
       const page = pageResult.docs[0] as unknown as Record<string, unknown> | undefined;
+      // Blocks keep their own status, but a page taken off the site takes them along.
+      if (page && page.status !== "published") return null;
       const blocks = blocksResult.docs;
       if (!page && blocks.length === 0) return null;
-      return {
-        ...(page ?? {
-          id: `blocks:${slug}:${requestedLocale}`,
-          slug,
-          locale: requestedLocale,
-          status: "published",
-          title: "",
-        }),
-        blocks,
-      };
+      return publicCmsPage(page ?? {
+        id: `blocks:${slug}:${requestedLocale}`,
+        slug,
+        locale: requestedLocale,
+        status: "published",
+        title: "",
+      }, blocks);
     };
 
     const localized = await findContent(locale);

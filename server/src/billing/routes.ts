@@ -12,6 +12,7 @@ import {
   grantLocalPaidSubscription,
   grantTesterSubscription,
   localPaidShortcutAvailable,
+  qaPlanSwitchAvailable,
   resolveMockPayment,
   revokeTesterSubscription,
   setQaPaidOverride,
@@ -40,9 +41,11 @@ const testerClaimRateLimit = rateLimit({
 
 function billingError(res: Response, error: unknown) {
   const candidate = error as { status?: number; code?: string; message?: string };
-  return res.status(candidate?.status ?? 500).json({
-    error: candidate?.message ?? "Billing error",
-    code: candidate?.code ?? "BILLING_ERROR",
+  // Everything but the refusals of the billing service belongs to the common handler.
+  if (!candidate?.status) throw error;
+  return res.status(candidate.status).json({
+    error: candidate.message ?? "Billing error",
+    code: candidate.code ?? "BILLING_ERROR",
   });
 }
 
@@ -57,6 +60,7 @@ billingRouter.get("/plans", (_req, res) => {
       webpayAdapterEnabled: webpayAdapterEnabled(),
       annualEnabled: annualBillingEnabled(),
       localPaidShortcutAvailable: localPaidShortcutAvailable(),
+      qaPlanSwitchAvailable: qaPlanSwitchAvailable(),
     },
     items: listBillingPlans().map((plan) => ({
       ...plan,

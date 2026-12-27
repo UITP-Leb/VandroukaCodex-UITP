@@ -37,7 +37,9 @@ const readiness = async (_req: express.Request, res: express.Response) => {
     // passing the same runtime configuration as a named object.
     const readinessQuery = { text: "SELECT 1", query_timeout: 3000 };
     await pool.query(readinessQuery);
-    res.json({ ok: true, database: "ready", email: emailDeliveryStatus() });
+    // The load scripts refuse a server that runs in production mode.
+    const environment = process.env.APP_ENV || process.env.NODE_ENV || "development";
+    res.json({ ok: true, environment, database: "ready", email: emailDeliveryStatus() });
   } catch (err) {
     console.error("[health] PostgreSQL readiness failed:", err);
     res.status(503).json({ ok: false, database: "unavailable" });

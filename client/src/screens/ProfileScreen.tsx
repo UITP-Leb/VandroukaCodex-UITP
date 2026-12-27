@@ -25,7 +25,7 @@ import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useMemo, u
 import { usePathname, useRouter } from "next/navigation";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { useAuthStore } from "@/store/authStore";
+import { forgetRecentAccount, useAuthStore } from "@/store/authStore";
 import {
   type PrivacySettings,
   type ProfileData,
@@ -35,7 +35,9 @@ import {
 } from "@/store/profileStore";
 import { useFriendsStore } from "@/store/friendsStore";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 import { api, ApiError } from "@/lib/apiClient";
+import { authErrorMessage } from "@/lib/authErrorMessage";
 import { cn } from "@/lib/utils";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeToggle } from "@/components/ui/ThemeSwitcher";
@@ -203,18 +205,21 @@ function EditProfileSection({
 }) {
   const { t } = useTranslation();
   const { profile } = useProfileStore();
-  const [draft, setDraft] = useState(profile);
+  // Only the fields changed here: the others follow the server and are not sent back to it.
+  const [edits, setEdits] = useState<Partial<ProfileData>>({});
   const [saving, setSaving] = useState(false);
+  const draft = { ...profile, ...edits };
+  const edit = (change: Partial<ProfileData>) => setEdits((current) => ({ ...current, ...change }));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft.name.trim()) return setStatus(t("profileScreen.status.nameRequired"));
-    if (!/^\S+@\S+\.\S+$/.test(draft.email)) return setStatus(t("profileScreen.status.validEmailRequired"));
+    if (edits.name !== undefined && !edits.name.trim()) return setStatus(t("profileScreen.status.nameRequired"));
+    if (edits.email !== undefined && !/^\S+@\S+\.\S+$/.test(edits.email)) return setStatus(t("profileScreen.status.validEmailRequired"));
     setSaving(true);
     setStatus("");
     try {
-      const response = await api.patch<{ profile?: ProfileData; security?: SecuritySettings }>("/profile", { profile: draft });
-      const saved = response.profile ? { ...draft, ...response.profile } : draft;
+      const response = await api.patch<{ profile?: ProfileData; security?: SecuritySettings; pendingEmail?: string }>("/profile", { profile: edits });
+      const saved: Partial<ProfileData> = { ...edits, ...response.profile };
       useProfileStore.setState((state) => ({
         profile: { ...state.profile, ...saved },
         security: response.security ? { ...state.security, ...response.security } : state.security,
@@ -224,36 +229,38 @@ function EditProfileSection({
         user: state.user
           ? {
               ...state.user,
-              name: saved.name,
-              email: saved.email,
-              avatar: saved.avatar,
+              name: saved.name ?? state.user.name,
+              email: saved.email ?? state.user.email,
+              avatar: saved.avatar ?? state.user.avatar,
               isVerified: response.security?.emailVerified ?? state.user.isVerified,
             }
           : state.user,
       }));
-      setDraft(saved);
-      setStatus(t("profileScreen.status.profileSaved"));
+      setEdits({});
+      setStatus(response.pendingEmail
+        ? t("profileScreen.status.emailChangePending", { email: response.pendingEmail })
+        : t("profileScreen.status.profileSaved"));
       onDone?.();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setStatus(t("profileScreen.status.emailInUse"));
-      else setStatus(t("common.saveFailed"));
+      else setStatus(authErrorMessage(error, t, "common.saveFailed"));
     } finally {
       setSaving(false);
     }
   }
 
   function cancel() {
-    setDraft(profile);
+    setEdits({});
     setStatus("");
     onDone?.();
   }
 
   return (
     <form className={cn(styles.formGrid, embedded && styles.inlineFormGrid)} onSubmit={save}>
-      <Field label={t("profileScreen.fields.name")}><input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
-      <Field label={t("profileScreen.fields.email")}><input type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></Field>
-      <Field label={t("profileScreen.fields.homeCity")}><input value={draft.homeCity} onChange={(event) => setDraft({ ...draft, homeCity: event.target.value })} /></Field>
-      <Field label={t("profileScreen.fields.bio")}><textarea value={draft.bio} onChange={(event) => setDraft({ ...draft, bio: event.target.value })} /></Field>
+      <Field label={t("profileScreen.fields.name")}><input value={draft.name} maxLength={80} onChange={(event) => edit({ name: event.target.value })} /></Field>
+      <Field label={t("profileScreen.fields.email")}><input type="email" value={draft.email} onChange={(event) => edit({ email: event.target.value })} /></Field>
+      <Field label={t("profileScreen.fields.homeCity")}><input value={draft.homeCity} maxLength={120} onChange={(event) => edit({ homeCity: event.target.value })} /></Field>
+      <Field label={t("profileScreen.fields.bio")}><textarea value={draft.bio} maxLength={2000} onChange={(event) => edit({ bio: event.target.value })} /></Field>
       <div className={styles.formActions}>
         <button type="submit" className={styles.primaryBtn} disabled={saving}><Save size={18} />{saving ? t("common.loading") : t("profileScreen.saveProfile")}</button>
         <button type="button" className={styles.secondaryBtn} onClick={cancel}><RotateCcw size={18} />{t("profileScreen.cancelChanges")}</button>
@@ -286,7 +293,7 @@ function SecuritySection({ setStatus }: { setStatus: (message: string) => void }
       if (!response.ok) throw new Error(data.error ?? t("auth.verifyError"));
       setStatus(data.message ?? t("auth.verifyCodeSent"));
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : t("auth.verifyError"));
+      setStatus(authErrorMessage(error, t, "auth.verifyError"));
     } finally {
       setSendingVerification(false);
     }
@@ -303,6 +310,8 @@ function SecuritySection({ setStatus }: { setStatus: (message: string) => void }
         </div>
       </section>
       <section className={styles.accountLinks}>
+        <button type="button" onClick={() => router.push(withLocale("/dashboard/profile/edit", locale))}><UserRound size={18} /><span>{t("profileScreen.quickEdit")}</span><ChevronRight size={16} /></button>
+        <button type="button" onClick={() => router.push(withLocale("/dashboard/settings", locale))}><KeyRound size={18} /><span>{t("settings.password")}</span><ChevronRight size={16} /></button>
         <button type="button" onClick={() => router.push(withLocale("/dashboard/profile/privacy", locale))}><Shield size={18} /><span>{t("profileScreen.nav.privacy")}</span><ChevronRight size={16} /></button>
         <button type="button" onClick={() => router.push(withLocale("/dashboard/profile/danger", locale))}><Trash2 size={18} /><span>{t("profileScreen.nav.danger")}</span><ChevronRight size={16} /></button>
       </section>
@@ -356,16 +365,17 @@ function NotificationsSection({ setStatus }: { setStatus: (message: string) => v
 function PrivacySection({ setStatus }: { setStatus: (message: string) => void }) {
   const { t } = useTranslation();
   const { privacy, exportRemoteProfile } = useProfileStore();
-  const [draft, setDraft] = useState(privacy);
+  const [edits, setEdits] = useState<Partial<PrivacySettings>>({});
+  const draft = { ...privacy, ...edits };
+  const edit = (change: Partial<PrivacySettings>) => setEdits((current) => ({ ...current, ...change }));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setStatus("");
     try {
-      const response = await api.patch<{ privacy?: PrivacySettings }>("/profile", { privacy: draft });
-      const saved = response.privacy ? { ...draft, ...response.privacy } : draft;
-      useProfileStore.setState((state) => ({ privacy: { ...state.privacy, ...saved } }));
-      setDraft(saved);
+      const response = await api.patch<{ privacy?: PrivacySettings }>("/profile", { privacy: edits });
+      useProfileStore.setState((state) => ({ privacy: { ...state.privacy, ...edits, ...response.privacy } }));
+      setEdits({});
       setStatus(t("profileScreen.status.privacySaved"));
     } catch {
       setStatus(t("common.saveFailed"));
@@ -386,22 +396,22 @@ function PrivacySection({ setStatus }: { setStatus: (message: string) => void })
   return (
     <form className={styles.formGrid} onSubmit={save}>
       <Field label={t("profileScreen.privacy.profileVisibility")}>
-        <select value={draft.profileVisibility} onChange={(event) => setDraft({ ...draft, profileVisibility: event.target.value as PrivacySettings["profileVisibility"] })}>
+        <select value={draft.profileVisibility} onChange={(event) => edit({ profileVisibility: event.target.value as PrivacySettings["profileVisibility"] })}>
           <option value="Public">{t("profileScreen.visibility.Public")}</option>
           <option value="Friends">{t("profileScreen.visibility.Friends")}</option>
           <option value="Private">{t("profileScreen.visibility.Private")}</option>
         </select>
       </Field>
       <Field label={t("profileScreen.privacy.sharedTripsVisibility")}>
-        <select value={draft.sharedTripsVisibility} onChange={(event) => setDraft({ ...draft, sharedTripsVisibility: event.target.value as PrivacySettings["sharedTripsVisibility"] })}>
+        <select value={draft.sharedTripsVisibility} onChange={(event) => edit({ sharedTripsVisibility: event.target.value as PrivacySettings["sharedTripsVisibility"] })}>
           <option value="Friends">{t("profileScreen.visibility.Friends")}</option>
           <option value="Invite-only">{t("profileScreen.visibility.InviteOnly")}</option>
           <option value="Private">{t("profileScreen.visibility.Private")}</option>
         </select>
       </Field>
       <div className={styles.fullField}>
-        <Toggle label={t("profileScreen.privacy.friendDiscovery")} desc={t("profileScreen.privacy.friendDiscoveryDesc")} checked={draft.friendDiscovery} onChange={(value) => setDraft({ ...draft, friendDiscovery: value })} />
-        <Toggle label={t("profileScreen.privacy.analytics")} desc={t("profileScreen.privacy.analyticsDesc")} checked={draft.analytics} onChange={(value) => setDraft({ ...draft, analytics: value })} />
+        <Toggle label={t("profileScreen.privacy.friendDiscovery")} desc={t("profileScreen.privacy.friendDiscoveryDesc")} checked={draft.friendDiscovery} onChange={(value) => edit({ friendDiscovery: value })} />
+        <Toggle label={t("profileScreen.privacy.analytics")} desc={t("profileScreen.privacy.analyticsDesc")} checked={draft.analytics} onChange={(value) => edit({ analytics: value })} />
       </div>
       <button type="submit" className={styles.primaryBtn}><Save size={18} />{t("profileScreen.privacy.savePrivacy")}</button>
       <button type="button" className={styles.secondaryBtn} onClick={downloadExport}><Download size={18} />{t("profileScreen.privacy.exportData")}</button>
@@ -414,6 +424,7 @@ function SupportSection({ setStatus }: { setStatus: (message: string) => void })
   const { supportTickets, submitSupportTicket } = useProfileStore();
   const [type, setType] = useState("Bug report");
   const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
   const faqs = useMemo(() => (["createTrip", "inviteFriends", "invoices"] as const).map((item) => ({
     id: `profile-support-${item}`,
     page: "profile-support",
@@ -422,12 +433,20 @@ function SupportSection({ setStatus }: { setStatus: (message: string) => void })
     answer: t(`profileScreen.support.faqItems.${item}.answer`),
   })), [t]);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (message.trim().length < 8) return setStatus(t("profileScreen.status.supportMinChars"));
-    submitSupportTicket(type, message.trim());
-    setMessage("");
-    setStatus(t("profileScreen.status.supportCreated"));
+    setSending(true);
+    setStatus("");
+    try {
+      await submitSupportTicket(type, message.trim());
+      setMessage("");
+      setStatus(t("profileScreen.status.supportCreated"));
+    } catch {
+      setStatus(t("groupChatExtra.sendError"));
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -457,8 +476,8 @@ function SupportSection({ setStatus }: { setStatus: (message: string) => void })
             <option value="Contact support">{t("profileScreen.support.types.support")}</option>
             <option value="Feedback">{t("profileScreen.support.types.feedback")}</option>
           </select></Field>
-          <Field label={t("profileScreen.support.message")}><textarea value={message} onChange={(event) => setMessage(event.target.value)} /></Field>
-          <button type="submit" className={cn(styles.primaryBtn, styles.supportSubmit)}><Send size={17} />{t("profileScreen.support.sendRequest")}</button>
+          <Field label={t("profileScreen.support.message")}><textarea value={message} maxLength={4000} onChange={(event) => setMessage(event.target.value)} /></Field>
+          <button type="submit" className={cn(styles.primaryBtn, styles.supportSubmit)} disabled={sending}><Send size={17} />{t("profileScreen.support.sendRequest")}</button>
         </form>
       </div>
       <section className={cn(styles.card, styles.ticketCard)}>
@@ -470,7 +489,7 @@ function SupportSection({ setStatus }: { setStatus: (message: string) => void })
           <div key={ticket.id} className={styles.ticketItem}>
             <span>{t(`profileScreen.support.typeValues.${ticket.type}`)}</span>
             <strong>{t(`profileScreen.ticketStatus.${ticket.status}`)}</strong>
-            <small>{new Date(ticket.createdAt).toLocaleDateString(i18n.language)}</small>
+            <small>{formatLocaleDate(new Date(ticket.createdAt), i18n.language)}</small>
           </div>
         ))}</div> : <p className={styles.supportEmpty}>{t("profileScreen.support.noTickets")}</p>}
       </section>
@@ -485,6 +504,7 @@ function DangerSection({ setStatus }: { setStatus: (message: string) => void }) 
   const locale = getLocaleFromPath(pathname ?? "") ?? DEFAULT_LOCALE;
   const { exportRemoteProfile, markDeleted } = useProfileStore();
   const logout = useAuthStore((state) => state.logout);
+  const userId = useAuthStore((state) => state.user?.id);
   const [confirm, setConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
   const deleteToken = t("profileScreen.danger.deleteToken");
@@ -505,6 +525,7 @@ function DangerSection({ setStatus }: { setStatus: (message: string) => void }) 
     setDeleting(true);
     try {
       await api.delete("/auth/me");
+      if (userId) forgetRecentAccount(userId);
       markDeleted();
       await logout();
       router.replace(withLocale("/", locale));
@@ -583,7 +604,7 @@ export function ProfileScreen({ section = "overview" }: { section?: ProfileSecti
       }));
       setStatus(t("profileScreen.status.avatarUpdated"));
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : t("profile.avatarUploadError"));
+      setStatus(authErrorMessage(error, t, "profile.avatarUploadError"));
     } finally {
       event.target.value = "";
     }
@@ -629,6 +650,7 @@ export function ProfileScreen({ section = "overview" }: { section?: ProfileSecti
               key={item.id}
               type="button"
               className={section === item.id ? styles.active : undefined}
+              aria-current={section === item.id ? "page" : undefined}
               onClick={() => router.push(withLocale(item.path, locale))}
             >
               {item.icon}<span>{t(item.shortLabelKey)}</span>

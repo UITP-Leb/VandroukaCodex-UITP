@@ -28,7 +28,7 @@ The Admin dashboard is operational only. Product analytics/PostHog reporting is 
 
 ## CMS content behavior
 
-`site-texts` overlays the bundled i18n dictionaries. Draft/missing values fall back to the bundled RU/BE/EN/ZH text. `npm run admin:sync-site-content` is idempotent: it creates missing translation/link/settings rows and keeps existing editor values unless an explicit overwrite mode is requested. Internal Admin UI keys (`adminDashboard.*`) are intentionally not content-managed: old imported rows are hidden, future syncs skip them, and public CMS endpoints do not serve them.
+`site-texts` overlays the bundled i18n dictionaries. Draft/missing values fall back to the bundled RU/BE/EN/ZH text. `npm run admin:sync-site-content` is idempotent: it creates missing translation rows, refreshes texts that no editor has saved, removes such copies when the release no longer has the text, and keeps editor values unless an explicit overwrite mode is requested. Default links, pages, media and imported legacy posts are created once and recorded in `cms.content_seed_log`; a deleted default is not created again. Internal Admin UI keys (`adminDashboard.*`) are intentionally not content-managed: old imported rows are hidden, future syncs skip them, and public CMS endpoints do not serve them.
 
 `page-blocks` supplement or replace a page body without code changes. Supported kinds are section, callout, image, CTA and FAQ. CTA targets are restricted to an internal `/...` path, HTTPS URL, `mailto:` or `tel:`. Public static pages currently support `about`, `tariffs`, `contacts`, `privacy`, `terms`, `payment-info`, `cooperation` and `faq`.
 
@@ -47,6 +47,8 @@ A `review` media item is never public. `permission` media requires a verified ti
 
 Client/Next server requires `DATABASE_URL`, `PAYLOAD_SECRET`, `SERVICE_TOKEN` and `NEXT_PUBLIC_APP_URL`. Customer-facing analytics variables may still be configured for the product, but server-side PostHog query credentials are not required for Payload Admin.
 
+Uploaded CMS files go to `server/uploads/cms` next to the client folder, which Express serves as `/uploads/cms`. Set `CMS_MEDIA_UPLOAD_DIR` only when Express serves its uploads from another folder.
+
 Express uses the same `DATABASE_URL`/`SERVICE_TOKEN` and `PUBLIC_APP_URL`. Its `/api/cms/site-content` route mirrors settings, links, translations and approved media for the standalone landing.
 
 Nginx must route Payload collection/auth endpoints to Next before a generic `/api/` Express catch-all:
@@ -63,6 +65,16 @@ location ~* ^/api/(admin-users|site-media|site-settings|site-links|site-texts|bl
 }
 ```
 
+The admin panel uploads videos up to 80 MB. Nginx accepts 1 MB by default and answers 413 itself, so allow the size for these routes only:
+
+```nginx
+location ^~ /api/admin/content/ {
+    client_max_body_size 85m;
+    proxy_pass http://vandrouka_client;
+    # the same proxy_* lines as above
+}
+```
+
 After Nginx changes run `nginx -t`, reload it, and probe a Payload auth endpoint through the public domain. An invalid admin login must return a Payload authentication response, not Express `404`.
 
 ## Migrations for this CMS generation
@@ -71,6 +83,8 @@ The append-only migrations are:
 
 - `20260824_090000_cms_site_content_calendar` — site settings/links/texts/media plus event calendar fields and localized pages.
 - `20260824_110000_cms_finish_admin_auth` — `page_blocks` and its Payload lock relation.
+- `20261226_002200_events_archive_categories` — reviewed categories for the untouched rows of the 2024 archive.
+- `20261226_002900_events_owned_photo` — the "owned" photo source of an event.
 
 Apply with:
 

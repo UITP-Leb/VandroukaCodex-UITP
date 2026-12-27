@@ -1,13 +1,26 @@
 /** Route, budget, bookings and the shared checklist. */
 import { api } from "../../lib/apiClient";
-import type { TripTask } from "../../types/trip";
+import type { TripBooking, TripTask } from "../../types/trip";
 import { getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
+
+const BOOKING_CATEGORIES: TripBooking["category"][] = ["transport", "accommodation", "food", "activities", "other"];
+
+function mapApiBooking(row: any): TripBooking {
+  return {
+    ...row,
+    category: BOOKING_CATEGORIES.includes(row.category) ? row.category : "other",
+    splitWith: row.splitWith ?? [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
 
 export const createPlanSlice: TripsSlice<
   | "setRoute"
   | "setRoutePoints"
   | "updateBudget"
+  | "fetchBookings"
   | "addBooking"
   | "updateBooking"
   | "removeBooking"
@@ -45,15 +58,30 @@ export const createPlanSlice: TripsSlice<
     }));
   },
 
-  addBooking: (tripId, booking) => {
+  fetchBookings: async (tripId) => {
+    if (getIsGuest()) return;
+    const { saved } = await api.get<{ saved: any[] }>(`/trips/${tripId}/bookings`);
+    const bookings = saved.map(mapApiBooking);
+    set((state) => ({
+      trips: state.trips.map((t) => (t.id === tripId ? { ...t, bookings } : t)),
+    }));
+  },
+
+  addBooking: async (tripId, booking) => {
+    let saved = booking;
+    if (!getIsGuest()) {
+      const { createdAt: _createdAt, updatedAt: _updatedAt, ...payload } = booking;
+      saved = mapApiBooking(await api.post<any>(`/trips/${tripId}/bookings`, payload));
+    }
     set((state) => ({
       trips: state.trips.map((t) =>
-        t.id === tripId ? { ...t, bookings: [...t.bookings, booking] } : t
+        t.id === tripId ? { ...t, bookings: [...t.bookings.filter((item) => item.id !== saved.id), saved] } : t
       ),
     }));
   },
 
-  updateBooking: (tripId, bookingId, updates) => {
+  updateBooking: async (tripId, bookingId, updates) => {
+    if (!getIsGuest()) await api.patch(`/trips/${tripId}/bookings/${bookingId}`, updates);
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId
@@ -63,7 +91,8 @@ export const createPlanSlice: TripsSlice<
     }));
   },
 
-  removeBooking: (tripId, bookingId) => {
+  removeBooking: async (tripId, bookingId) => {
+    if (!getIsGuest()) await api.delete(`/trips/${tripId}/bookings/${bookingId}`);
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId

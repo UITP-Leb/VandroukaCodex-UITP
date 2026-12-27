@@ -11,10 +11,11 @@ const { Pool } = requireFromServer("pg");
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
 const client = await pool.connect();
 
+// The same records as in fixtures.mjs: another name here would rename a place that other suites look for.
 const rows = [
   ["qa-poi-mir-culture", "Мирский замок", "culture", "Мир", 53.4515, 26.4731, 0, "published"],
   ["qa-poi-naliboki-nature", "Налибокская пуща", "nature", "Ивенец", 53.91, 26.47, 0, "published"],
-  ["qa-poi-brest-entertainment", "QA Brest entertainment", "entertainment", "Брест", 52.0839, 23.6566, 12, "published"],
+  ["qa-poi-brest-entertainment", "Брестская крепость", "entertainment", "Брест", 52.0839, 23.6566, 12, "published"],
   ["qa-poi-minsk-food", "QA Belarusian cafe", "food", "Минск", 53.9006, 27.559, 25, "published"],
   ["qa-poi-unknown-price", "QA Unknown price museum", "culture", "Минск", 53.91, 27.57, null, "published"],
   ["qa-poi-draft-hidden", "QA Draft hidden", "culture", "Минск", 53.92, 27.58, 0, "draft"],

@@ -35,6 +35,10 @@ export interface AppEvent {
   sourceDateRaw?: string;
   latitude?: number | null;
   longitude?: number | null;
+  /** A ceremony of one year, not a series: it has no season in later years. */
+  oneOff?: boolean;
+  /** Id of the record that describes the same event: this one opens by its address only. */
+  duplicateOf?: string;
 }
 
 export const EVENT_CATEGORY_SOURCE = {
@@ -54,10 +58,22 @@ export type EventCategoryId = keyof typeof EVENT_CATEGORY_SOURCE;
 export const CATEGORIES = Object.keys(EVENT_CATEGORY_SOURCE) as EventCategoryId[];
 
 export function eventCategoryId(sourceCategory: string): EventCategoryId {
+  if (sourceCategory === "СПОРТИВНЫЙ") return "active";
   return (
     Object.entries(EVENT_CATEGORY_SOURCE).find(([, value]) => value === sourceCategory)?.[0] ??
     "festival"
   ) as EventCategoryId;
+}
+
+/** Filters that lead to at least one event. */
+export function categoriesWithEvents(source: AppEvent[]): EventCategoryId[] {
+  const used = new Set(source.map((event) => eventCategoryId(event.category)));
+  return CATEGORIES.filter((category) => used.has(category));
+}
+
+/** Lists leave out drafts and the second record of the same event. */
+export function isListedEvent(event: AppEvent): boolean {
+  return event.status !== "draft" && !event.duplicateOf;
 }
 
 /**
@@ -101,16 +117,12 @@ export function curateCalendarEvents(source: AppEvent[], snapshot: AppEvent[] = 
     if (!cms) return historic;
     usedIds.add(cms.id);
     // Automatic CMS bootstrap imports the OLD 2024 document. It is an archive
-    // fallback, not an editorial override of the verified 179-event snapshot.
+    // fallback, not an editorial override of the verified 179-event snapshot:
+    // a field that the snapshot leaves empty was removed from it on purpose.
     // Deliberately verified/published CMS edits may supersede that snapshot.
     const legacyCmsSeed = cms.status === "archived" && cms.verificationStatus === "historical";
     if (legacyCmsSeed) {
-      return {
-        ...cms,
-        ...historic,
-        id: historic.id,
-        image: historic.image || cms.image,
-      };
+      return { ...historic, image: historic.image || cms.image };
     }
     return {
       ...historic,
@@ -118,6 +130,8 @@ export function curateCalendarEvents(source: AppEvent[], snapshot: AppEvent[] = 
       id: historic.id,
       image: cms.image || historic.image,
       status: cms.status ?? historic.status,
+      // An editor who fills in the second record wants it to be seen.
+      duplicateOf: undefined,
     };
   });
   const historicIds = new Set(snapshot.map((event) => event.id));
@@ -226,13 +240,12 @@ export function nearestEvents(
   fromDate: Date,
   categories: EventCategoryId[] = [],
   limit = 12,
-  selectedYear = fromDate.getFullYear(),
 ) {
   const from = normalizedDay(fromDate);
   return source
     .filter((event) => {
       const start = parseCalendarDate(event.eventDate);
-      if (!start || start.getFullYear() !== selectedYear || normalizedDay(start) < from) return false;
+      if (!start || normalizedDay(start) < from) return false;
       return categories.length === 0 || categories.includes(eventCategoryId(event.category));
     })
     .sort((a, b) => {
@@ -303,7 +316,7 @@ export function eventsForCalendarSelection(
     };
   }
 
-  const nearest = nearestEvents(source, selectedDate, categories, limit, selectedDate.getFullYear());
+  const nearest = nearestEvents(source, selectedDate, categories, limit);
   if (nearest.length) return { events: nearest, mode: "nearest" as const };
 
   return { events: [] as AppEvent[], mode: "empty" as const };
@@ -311,17 +324,23 @@ export function eventsForCalendarSelection(
 
 
 /**
- * A source card in the verified set of 179 describes an annual EVENT SERIES.
+ * A source card in the verified set of 179 describes an annual EVENT SERIES,
+ * unless it is marked as a one-off.
  * Its historic eventDate is evidence about that edition, never evidence that
  * the same calendar day is confirmed in a later year.
  */
 export function isAnnualSourceEvent(event: AppEvent): boolean {
   const index = Number(event.sourceIndex ?? event.sourceRow);
-  return Number.isInteger(index) && index >= 1 && index <= 179;
+  return !event.oneOff && Number.isInteger(index) && index >= 1 && index <= 179;
 }
 
 export function eventDateConfirmedForYear(event: AppEvent, year: number): boolean {
   return eventYear(event) === year && parseCalendarDate(event.eventDate) !== null;
+}
+
+/** For the notice "date to be confirmed": the date of a later year than the one on the screen is confirmed as well. */
+export function annualDateIsOpen(event: AppEvent, year: number): boolean {
+  return isAnnualSourceEvent(event) && !eventDateConfirmedForYear(event, Math.max(year, eventYear(event) ?? 0));
 }
 
 /**
@@ -341,6 +360,18 @@ function historicSeasonMonths(event: AppEvent): number[] {
     cursor.setMonth(cursor.getMonth() + 1);
   }
   return [...months];
+}
+
+/** Days from the selected day to the historic edition within that month. A record known only by month comes last. */
+function seasonalDistance(event: AppEvent, selectedDate: Date): number {
+  const start = parseCalendarDate(event.eventDate);
+  if (!start) return 32;
+  const end = parseCalendarDate(event.eventEndDate) ?? start;
+  const month = selectedDate.getMonth();
+  const day = selectedDate.getDate();
+  const first = start.getMonth() === month ? start.getDate() : 1;
+  const last = end.getMonth() === month ? end.getDate() : 31;
+  return Math.max(first - day, day - last, 0);
 }
 
 /**
@@ -364,18 +395,35 @@ export function eventsForCalendarSelectionAcrossYears(
   const broad = broadDateEventsForMonth(source, year, month, categories, source.length);
   const exact = combineExactAndBroad(confirmed, broad, source.length);
   const seen = new Set(exact.map((event) => event.id));
+  // Confirmed events of the other days of this month: hidden, they would be harder to find than unconfirmed ones.
+  const sameMonth = source
+    .filter((event) => !seen.has(event.id) && belongsToCategory(event)
+      && parseCalendarDate(event.eventDate) !== null && eventIntersectsMonth(event, year, month))
+    .sort((a, b) => seasonalDistance(a, selectedDate) - seasonalDistance(b, selectedDate));
+  const isOver = (event: AppEvent) =>
+    normalizedDay((parseCalendarDate(event.eventEndDate) ?? parseCalendarDate(event.eventDate))!) < normalizedDay(selectedDate);
+  const coming = sameMonth.filter((event) => !isOver(event));
+  for (const event of sameMonth) seen.add(event.id);
   // If the CMS publishes a real edition this year, suppress the old edition
   // of that same annual series in seasonal recommendations.
   const confirmedSeries = new Set(source
     .filter((event) => eventDateConfirmedForYear(event, year))
     .map((event) => Number(event.sourceIndex ?? event.sourceRow))
     .filter((index) => Number.isInteger(index) && index >= 1 && index <= 179));
+  // In other years the newest edition stands for the series: together with the older ones it would be listed twice.
+  const newestEdition = new Map<number, number>();
+  for (const event of source) {
+    const index = Number(event.sourceIndex ?? event.sourceRow);
+    if (historicSeasonMonths(event).length) newestEdition.set(index, Math.max(newestEdition.get(index) ?? 0, eventYear(event) ?? 0));
+  }
 
   const seasonal = source
     .filter((event) => isAnnualSourceEvent(event) && eventYear(event) !== year && belongsToCategory(event)
       && !confirmedSeries.has(Number(event.sourceIndex ?? event.sourceRow))
+      && newestEdition.get(Number(event.sourceIndex ?? event.sourceRow)) === (eventYear(event) ?? 0)
       && historicSeasonMonths(event).includes(month))
-    .sort((a, b) => (parseCalendarDate(a.eventDate)?.getDate() ?? 32) - (parseCalendarDate(b.eventDate)?.getDate() ?? 32)
+    .sort((a, b) => seasonalDistance(a, selectedDate) - seasonalDistance(b, selectedDate)
+      || (parseCalendarDate(a.eventDate)?.getDate() ?? 32) - (parseCalendarDate(b.eventDate)?.getDate() ?? 32)
       || a.title.localeCompare(b.title, "ru"))
     .filter((event) => {
       if (seen.has(event.id)) return false;
@@ -383,12 +431,14 @@ export function eventsForCalendarSelectionAcrossYears(
       return true;
     });
 
-  const events = [...exact, ...seasonal].slice(0, limit);
-  if (events.length) {
-    const mode = confirmed.length ? ("day" as const) : broad.length ? ("broad" as const) : ("seasonal" as const);
+  if (exact.length || coming.length || seasonal.length) {
+    const events = [...exact, ...coming, ...seasonal, ...sameMonth.filter(isOver)].slice(0, limit);
+    const mode = confirmed.length ? ("day" as const)
+      : broad.length ? ("broad" as const)
+      : coming.length ? ("nearest" as const) : ("seasonal" as const);
     return { events, mode };
   }
-  const nearest = nearestEvents(source, selectedDate, categories, limit, year);
+  const nearest = nearestEvents(source, selectedDate, categories, Math.min(limit, 12));
   if (nearest.length) return { events: nearest, mode: "nearest" as const };
   return { events: [] as AppEvent[], mode: "empty" as const };
 }

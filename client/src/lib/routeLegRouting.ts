@@ -1,40 +1,52 @@
 import type { Coordinates } from "@/lib/mapApi";
 import type { RouteLeg, RouteLegMode, RouteStop } from "@/types/tripRoute";
+import { localizedValue } from "@/i18n/locales";
 import { haversineKm } from "@/lib/routeGeo";
 import { estimateTransportMetrics } from "@/lib/transportEstimator";
 
 export const ORIGIN_STOP_ID = "__trip_origin__";
 
+/** The number of a stop, the same in the list and on the map. The departure point has none. */
+export function routeStopNumbers(stops: RouteStop[]): Map<string, number> {
+  const numbered = stops.filter((stop) => stop.id !== ORIGIN_STOP_ID && stop.type !== "free-day");
+  return new Map(numbered.map((stop, index) => [stop.id, index + 1]));
+}
+
 export const PLACEHOLDER_LEG_DURATION = "45 мин";
 export const PLACEHOLDER_LEG_DISTANCE = "50 км";
 
-const MINSK_LAT = 53.9006;
-const MINSK_LNG = 27.559;
+const MINSK_COORDINATES: [number, number] = [53.9006, 27.559];
+const MINSK_NAMES = new Set(["минск", "мінск", "minsk", "明斯克"]);
 
 export function isPlaceholderLegMetrics(leg: RouteLeg): boolean {
   return leg.duration === PLACEHOLDER_LEG_DURATION && leg.distance === PLACEHOLDER_LEG_DISTANCE;
 }
 
+/** Written here, because browsers have no Belarusian names of units. */
+const UNITS = {
+  ru: { meters: "м", kilometers: "км", hours: "ч", minutes: "мин" },
+  be: { meters: "м", kilometers: "км", hours: "г", minutes: "хв" },
+  en: { meters: "m", kilometers: "km", hours: "h", minutes: "min" },
+  zh: { meters: "米", kilometers: "公里", hours: "小时", minutes: "分钟" },
+};
+
 export function formatRouteDistance(meters: number, locale: string): string {
-  if (meters < 1000) {
-    const rounded = Math.round(meters);
-    return locale.startsWith("ru") ? `${rounded} м` : `${rounded} m`;
-  }
-  const km = Math.round(meters / 1000);
-  return locale.startsWith("ru") ? `${km} км` : `${km} km`;
+  const units = localizedValue(UNITS, locale);
+  if (meters < 1000) return `${Math.round(meters)} ${units.meters}`;
+  const exactKm = meters / 1000;
+  const km = exactKm < 10 ? exactKm.toFixed(1) : Math.round(exactKm);
+  return `${km} ${units.kilometers}`;
 }
 
 export function formatRouteDuration(seconds: number, locale: string): string {
+  const units = localizedValue(UNITS, locale);
   const totalMinutes = Math.max(1, Math.round(seconds / 60));
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  if (hours > 0) {
-    if (minutes === 0) return locale.startsWith("ru") ? `${hours} ч` : `${hours} h`;
-    return locale.startsWith("ru")
-      ? `${hours} ч ${minutes} мин`
-      : `${hours} h ${minutes} min`;
-  }
-  return locale.startsWith("ru") ? `${minutes} мин` : `${minutes} min`;
+  return [
+    hours > 0 ? `${hours} ${units.hours}` : "",
+    minutes > 0 ? `${minutes} ${units.minutes}` : "",
+  ].filter(Boolean).join(" ");
 }
 
 export async function computeLegMetrics(
@@ -68,38 +80,29 @@ export async function enrichRouteLegsWithRouting(
       const to = stopById.get(leg.toStopId);
       if (!from || !to) return leg;
 
-      const directKm = haversineKm(
-        from.coordinates[0],
-        from.coordinates[1],
-        to.coordinates[0],
-        to.coordinates[1]
-      );
-      const effectiveMode: RouteLegMode =
-        from.type !== "free-day" &&
-        to.type !== "free-day" &&
-        Number.isFinite(directKm) &&
-        directKm > 0 &&
-        directKm <= 2
-          ? "walk"
-          : leg.mode;
+      // Only the numbers are worked out here: the transport of a leg is what the trip has saved.
       const metrics = await computeLegMetrics(
         { lat: from.coordinates[0], lon: from.coordinates[1] },
         { lat: to.coordinates[0], lon: to.coordinates[1] },
-        effectiveMode,
+        leg.mode,
         locale
       );
-      if (!metrics) return { ...leg, mode: effectiveMode };
+      if (!metrics) return leg;
 
-      return { ...leg, mode: effectiveMode, duration: metrics.duration, distance: metrics.distance, via: metrics.via };
+      return { ...leg, duration: metrics.duration, distance: metrics.distance, via: metrics.via };
     })
   );
   return enriched;
 }
 
+/** Null when the typed place was not found on the map: nothing may be measured from another town instead. */
 export function resolveDepartureCoordinates(
-  departure?: { lat?: number; lng?: number } | null
-): [number, number] {
-  return [departure?.lat ?? MINSK_LAT, departure?.lng ?? MINSK_LNG];
+  departure: { label?: string; city?: string; source?: string; lat?: number; lng?: number }
+): [number, number] | null {
+  if (Number.isFinite(departure.lat) && Number.isFinite(departure.lng)) return [departure.lat!, departure.lng!];
+  // Older trips keep the default start, which is Minsk, without coordinates.
+  const city = (departure.city || departure.label?.split(",")[0] || "").trim().toLowerCase();
+  return departure.source === "default" || MINSK_NAMES.has(city) ? MINSK_COORDINATES : null;
 }
 
 export function preferredTransportToLegMode(preferred?: string | null): RouteLegMode {
@@ -115,19 +118,31 @@ export function preferredTransportToLegMode(preferred?: string | null): RouteLeg
   }
 }
 
+/** Transport for two stops nobody has linked yet: a short hop on foot, the rest as the trip prefers. */
+export function defaultLegMode(
+  from: [number, number],
+  to: [number, number],
+  preferredTransport?: string | null
+): RouteLegMode {
+  const km = haversineKm(from[0], from[1], to[0], to[1]);
+  return km > 0 && km <= 2 ? "walk" : preferredTransportToLegMode(preferredTransport);
+}
+
 export function buildOriginStop(
-  departure: { label: string; city?: string; lat?: number; lng?: number },
-  title: string
-): RouteStop {
-  const [lat, lng] = resolveDepartureCoordinates(departure);
+  departure: { label: string; city?: string; source?: string; lat?: number; lng?: number },
+  title: string,
+  description = departure.label
+): RouteStop | null {
+  const coordinates = resolveDepartureCoordinates(departure);
+  if (!coordinates) return null;
   return {
     id: ORIGIN_STOP_ID,
     type: "start",
     day: 0,
     time: "",
     name: title,
-    description: departure.label,
-    coordinates: [lat, lng],
+    description,
+    coordinates,
     tags: [],
     showStart: false,
   };

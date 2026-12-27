@@ -1,8 +1,12 @@
 import type { CollectionConfig } from "payload";
 import { writePayloadAudit } from "../audit";
+import { editorError } from "../lib/editorError";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent, canModerateContent } from "./contentAccess";
 import { validateCmsPublicAssetUrl } from "@/lib/cmsUrl";
+import { articleReadingTime } from "@/lib/blogPostRows";
+import { contentSlug } from "@/lib/contentSlug";
+import { validateJsonObjectField } from "../lib/jsonObjectField";
 
 export const BlogPosts: CollectionConfig = {
   slug: "blog-posts",
@@ -31,35 +35,23 @@ export const BlogPosts: CollectionConfig = {
         const title = String(merged.title ?? "");
         const slug =
           String(merged.slug ?? "").trim() ||
-          title
-            .toLowerCase()
-            .replace(/ё/g, "е")
-            .replace(/[^a-zа-я0-9]+/gi, "-")
-            .replace(/^-+|-+$/g, "")
-            .slice(0, 80) ||
+          contentSlug(title) ||
           `post-${Date.now()}`;
 
         const content = String(merged.content ?? "");
-        const words = content.trim().split(/\s+/).filter(Boolean).length;
-        const contentChanged = Object.prototype.hasOwnProperty.call(data, "content");
-        const readingTimeProvided = Object.prototype.hasOwnProperty.call(data, "reading_time");
-        const readingTime = readingTimeProvided
-          ? data.reading_time
-          : contentChanged
-            ? Math.max(2, Math.ceil(words / 180))
-            : merged.reading_time || Math.max(2, Math.ceil(words / 180));
+        const readingTime = articleReadingTime(merged.reading_time, content, originalDoc);
         const status = String(merged.status ?? "pending");
         const excerpt = String(merged.excerpt ?? "").trim();
         const coverImage = String(merged.cover_image ?? "").trim();
         const rejectionReason = String(merged.rejection_reason ?? "").trim();
         if (status === "approved") {
           if (!title.trim() || !excerpt || !content.trim()) {
-            throw new Error("Перед публикацией статьи заполните заголовок, короткое описание и текст");
+            throw editorError("Перед публикацией статьи заполните заголовок, короткое описание и текст");
           }
-          if (!coverImage) throw new Error("Перед публикацией статьи добавьте обложку");
+          if (!coverImage) throw editorError("Перед публикацией статьи добавьте обложку");
         }
         if (status === "rejected" && !rejectionReason) {
-          throw new Error("При отклонении статьи укажите причину для автора");
+          throw editorError("При отклонении статьи укажите причину для автора");
         }
         const publishedAt = status === "approved" && !merged.published_at
           ? new Date().toISOString()
@@ -252,7 +244,9 @@ export const BlogPosts: CollectionConfig = {
           name: "translations",
           type: "json",
           label: "Проверенные языковые версии",
+          validate: validateJsonObjectField,
           admin: {
+            components: { Field: "@/payload/components/JsonTextField" },
             description: "Объект по кодам языков. Каждая версия: title, excerpt, content, tags, authorRole и sourceDigest. Не публикуется без полного текста и совпадающего SHA-256 оригинала. Пользовательские тексты не переводятся автоматически.",
           },
         },

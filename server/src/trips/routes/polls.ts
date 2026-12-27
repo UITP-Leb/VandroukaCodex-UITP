@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
-import { query, queryOne, withTransaction } from "../../db.js";
+import { queryOne, withTransaction } from "../../db.js";
 import type { MessageRow } from "../../db/types.js";
 import { uuid } from "../../lib/ids.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { assertTripMember } from "../access.js";
 import { getEffectiveBillingAccess } from "../../billing/service.js";
 import { getUser } from "../onboarding.js";
+import { storedMessage } from "./chat.js";
 import { messageToApi, safeJSON } from "../mapper.js";
 import { hub } from "../../ws/hub.js";
 
@@ -15,6 +16,7 @@ export const pollsRouter = Router({ mergeParams: true });
 const pollCreateSchema = z.object({
   question: z.string().min(1).max(500),
   options: z.array(z.string().min(1).max(200)).min(2).max(10),
+  clientMessageKey: z.string().min(1).max(64).optional(),
 });
 
 pollsRouter.post("/", async (req: AuthedRequest, res) => {
@@ -30,22 +32,22 @@ pollsRouter.post("/", async (req: AuthedRequest, res) => {
   const user = await getUser(req.user!.sub);
   if (!user) return res.status(401).json({ error: "User missing" });
 
-  const id = uuid();
   const poll = {
     question: parsed.data.question,
     options: parsed.data.options.map((text) => ({ id: uuid(), text, voterIds: [] as string[] })),
   };
 
-  await query(
-    `INSERT INTO messages (id, trip_id, user_id, user_name, user_avatar, text, type, reactions_json, poll_json, attachments_json, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, 'poll', '[]', $7::jsonb, '[]', now())`,
-    [id, tripId, user.id, user.name, user.avatar, parsed.data.question, JSON.stringify(poll)]
+  const clientKey = parsed.data.clientMessageKey ?? null;
+  const row = await queryOne<MessageRow>(
+    `INSERT INTO messages (id, trip_id, user_id, user_name, user_avatar, text, type, reactions_json, poll_json, attachments_json, client_message_key, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 'poll', '[]', $7::jsonb, '[]', $8, now())
+     ON CONFLICT (trip_id, user_id, client_message_key) DO NOTHING
+     RETURNING *`,
+    [uuid(), tripId, user.id, user.name, user.avatar, parsed.data.question, JSON.stringify(poll), clientKey]
   );
-
-  const row = await queryOne<MessageRow>("SELECT * FROM messages WHERE id = $1", [id]);
-  if (!row) return res.status(500).json({ error: "Failed to create poll" });
+  if (!row) return res.json(await storedMessage(tripId, user.id, clientKey));
   const payload = messageToApi(row);
-  hub.broadcast(tripId, { type: "new_message", message: payload }, { exceptUser: user.id });
+  hub.broadcast(tripId, { type: "new_message", message: payload });
   res.json(payload);
 });
 

@@ -1,4 +1,5 @@
 import type { AppEvent } from "../data/eventsData";
+import { formatLocaleDate, localeDateParts } from "@/i18n/formatDate";
 import { normalizeAppLocale } from "@/i18n/locales";
 
 export type CalendarDay = {
@@ -60,6 +61,19 @@ export function buildCalendarYear(year: number): CalendarDay[] {
   return days;
 }
 
+/** The wheel also holds the following year, so that in December January is one step away. */
+export function buildCalendarDays(year: number): CalendarDay[] {
+  return [...buildCalendarYear(year), ...buildCalendarYear(year + 1)]
+    .map((day, index) => ({ ...day, index }));
+}
+
+/** First day of the coming month with this number: a month that is over this year means the next one. */
+export function upcomingMonthIndex(days: CalendarDay[], month: number, today: Date): number {
+  const passed = days[0]?.year === today.getFullYear() && month < today.getMonth();
+  const year = (days[0]?.year ?? today.getFullYear()) + (passed ? 1 : 0);
+  return days.findIndex((day) => day.year === year && day.month === month);
+}
+
 export function calendarDayIndex(days: CalendarDay[], date: Date) {
   const index = days.findIndex(
     (day) =>
@@ -80,7 +94,16 @@ export function eventMonthAndYear(event: AppEvent) {
   };
 }
 
-export function formatEventDate(event: AppEvent, localeTag: string) {
+const MONTH_OF_DAY = "(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)";
+/** "6 января", "9–12 января", "31 марта – 21 апреля", also with a year. */
+const PLAIN_DATE_LABEL = new RegExp(
+  `^\\d{1,2}(?:(?:\\s+${MONTH_OF_DAY}(?:\\s+\\d{4})?)?\\s*[–—-]\\s*\\d{1,2})?\\s+${MONTH_OF_DAY}(?:\\s+\\d{4})?$`,
+);
+
+export function formatEventDate(
+  event: Pick<AppEvent, "dateLabel" | "eventDate" | "eventEndDate">,
+  localeTag: string,
+) {
   // Preserve the original Russian editorial label. For other languages prefer
   // an explicitly translated date note (e.g. "edition unconfirmed") over
   // reducing it to a misleading calendar date.
@@ -89,7 +112,7 @@ export function formatEventDate(event: AppEvent, localeTag: string) {
   if (locale !== "ru" && event.dateLabel?.trim()) {
     const note = event.dateLabel.trim();
     // Human-reviewed editorial notes are not the same as a plain ISO date.
-    if (!/^\d{1,2}(?:[–—-]\d{1,2})?\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?:\s+\d{4})?$/.test(note)) {
+    if (!PLAIN_DATE_LABEL.test(note)) {
       // Editorial qualifications take precedence even when a date is present;
       // they may say "date inferred" or "end date unconfirmed".
       return note;
@@ -100,16 +123,13 @@ export function formatEventDate(event: AppEvent, localeTag: string) {
   const end = parseCalendarDate(event.eventEndDate);
   if (!start) return event.dateLabel?.trim() || "";
 
-  const full = new Intl.DateTimeFormat(localeTag, {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  if (!end || start.getTime() === end.getTime()) return full.format(start);
+  const full = { day: "numeric", month: "long", year: "numeric" } as const;
+  if (!end || start.getTime() === end.getTime()) return formatLocaleDate(start, localeTag, full);
   if (start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth()) {
-    const day = new Intl.DateTimeFormat(localeTag, { day: "numeric" });
-    const monthYear = new Intl.DateTimeFormat(localeTag, { month: "long", year: "numeric" });
-    return `${day.format(start)}–${day.format(end)} ${monthYear.format(end)}`;
+    // Every language keeps its own order of day, month and year: only the day becomes a range.
+    return localeDateParts(end, localeTag, full)
+      .map((part) => part.type === "day" ? `${start.getDate()}–${end.getDate()}` : part.value)
+      .join("");
   }
-  return `${full.format(start)} — ${full.format(end)}`;
+  return `${formatLocaleDate(start, localeTag, full)} — ${formatLocaleDate(end, localeTag, full)}`;
 }

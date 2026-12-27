@@ -1,3 +1,4 @@
+import { knownTripStopNames, tripBudget, tripGoals, wizardAnswers } from "@/lib/tripPlan";
 import type { Trip } from "@/store/tripsStore";
 
 const GOAL_LABELS: Record<string, string> = {
@@ -12,12 +13,6 @@ const GOAL_LABELS: Record<string, string> = {
   adventure: "активный отдых",
   relax: "спокойный отдых",
 };
-
-function stopName(stop: unknown): string | null {
-  if (!stop || typeof stop !== "object") return null;
-  const s = stop as { name?: string; title?: string; label?: string };
-  return s.name ?? s.title ?? s.label ?? null;
-}
 
 function formatDates(trip: Trip): string | null {
   if (trip.startDate && trip.endDate) return `${trip.startDate} — ${trip.endDate}`;
@@ -39,28 +34,17 @@ function tripNights(trip: Trip): number | null {
   return Math.max(0, Math.round((endTime - startTime) / 86_400_000));
 }
 
-function collectRouteStops(trip: Trip): string[] {
-  const names: string[] = [];
-  for (const p of trip.route?.points ?? []) {
-    if (p.name?.trim()) names.push(p.name.trim());
-  }
-  for (const p of trip.routePoints ?? []) {
-    if (p.name?.trim() && !names.includes(p.name.trim())) names.push(p.name.trim());
-  }
-  for (const stop of trip.creationState?.routePlanning?.selectedRouteStops ?? []) {
-    const name = stopName(stop);
-    if (name && !names.includes(name)) names.push(name);
-  }
-  return names.slice(0, 15);
+function goalLabels(trip: Trip): string {
+  return [...new Set(tripGoals(trip).map((goal) => GOAL_LABELS[goal] ?? goal))].join(", ");
 }
 
-function tripBudgetCurrency(trip: Trip): string {
-  return trip.creationState?.budgetCurrency ?? trip.currency ?? "BYN";
-}
-
+/**
+ * The wishes of the group. The route and the budget are left out: the server adds the saved ones to
+ * every question, and an older copy next to them would contradict it.
+ */
 export function buildTripBriefForAlesya(trip: Trip): string {
   const lines: string[] = [];
-  const cs = trip.creationState;
+  const cs = wizardAnswers(trip);
 
   lines.push(`Название: «${trip.name}»`);
   if (trip.description?.trim()) lines.push(`Описание: ${trip.description.trim()}`);
@@ -82,17 +66,9 @@ export function buildTripBriefForAlesya(trip: Trip): string {
     lines.push(`Отправление / база: ${departure}${coords}`);
   }
 
-  const destination = trip.route?.destination?.trim();
-  if (destination) lines.push(`Маршрут (итог): ${destination}`);
-
-  const stops = collectRouteStops(trip);
-  if (stops.length) lines.push(`Точки маршрута: ${stops.join(" → ")}`);
-
-  const goals = (cs?.selectedTripGoals?.length ? cs.selectedTripGoals : cs?.selectedTripGoal ? [cs.selectedTripGoal] : [])
-    .map((goal) => GOAL_LABELS[goal] ?? goal)
-    .filter((goal, index, all) => Boolean(goal) && all.indexOf(goal) === index);
+  const goals = goalLabels(trip);
   const customGoal = cs?.customTripGoal?.trim();
-  if (goals.length) lines.push(`Интересы и категории поездки: ${goals.join(", ")}`);
+  if (goals) lines.push(`Интересы и категории поездки: ${goals}`);
   if (customGoal) lines.push(`Свои пожелания пользователя: ${customGoal}`);
 
   const members = trip.members?.map((m) => m.name).filter(Boolean) ?? [];
@@ -103,13 +79,7 @@ export function buildTripBriefForAlesya(trip: Trip): string {
       : `Участников в группе: ${groupSize}`
   );
 
-  const budgetCurrency = tripBudgetCurrency(trip);
-  if (cs?.budgetAmount) {
-    lines.push(`Бюджет (план): ~${cs.budgetAmount} ${budgetCurrency}`);
-  } else if (trip.totalBudget > 0) {
-    lines.push(`Бюджет (учёт): ${trip.totalBudget} ${budgetCurrency}`);
-  }
-  if (cs?.budgetAllocation) {
+  if (cs?.budgetAllocation && tripBudget(trip)) {
     lines.push(
       `Распределение бюджета: транспорт ${cs.budgetAllocation.transport}%, проживание ${cs.budgetAllocation.stay}%, еда ${cs.budgetAllocation.food}%, активности ${cs.budgetAllocation.fun}%`
     );
@@ -146,18 +116,13 @@ export function buildTripBriefForAlesya(trip: Trip): string {
 }
 
 export function buildTripSummaryFallback(trip: Trip): string {
-  const cs = trip.creationState;
-  const stops = collectRouteStops(trip);
+  const cs = wizardAnswers(trip);
+  const stops = knownTripStopNames(trip).slice(0, 15);
   const dates = formatDates(trip);
   const members = trip.members?.map((m) => m.name).filter(Boolean) ?? [];
   const groupSize = Math.max(members.length, trip.participantIds?.length ?? 0, 1);
   const customGoal = cs?.customTripGoal?.trim();
-  const selectedGoals = (cs?.selectedTripGoals?.length ? cs.selectedTripGoals : cs?.selectedTripGoal ? [cs.selectedTripGoal] : [])
-    .map((item) => GOAL_LABELS[item] ?? item)
-    .filter((item, index, all) => Boolean(item) && all.indexOf(item) === index);
-  const goal = selectedGoals.length || customGoal
-    ? [selectedGoals.join(", "), customGoal].filter(Boolean).join(" · ")
-    : null;
+  const goal = [goalLabels(trip), customGoal].filter(Boolean).join(" · ");
 
   const lines: string[] = [`### ${trip.name}`, ""];
 
@@ -176,9 +141,8 @@ export function buildTripSummaryFallback(trip: Trip): string {
       : `**Группа:** ${groupSize} чел.`
   );
 
-  const summaryBudgetCurrency = tripBudgetCurrency(trip);
-  if (cs?.budgetAmount) lines.push(`**Бюджет:** ~${cs.budgetAmount} ${summaryBudgetCurrency}`);
-  else if (trip.totalBudget > 0) lines.push(`**Бюджет:** ${trip.totalBudget} ${summaryBudgetCurrency}`);
+  const budget = tripBudget(trip);
+  if (budget?.amount) lines.push(`**Бюджет:** ${budget.amount} ${budget.currency}`);
   if (cs?.transport?.preferredTransport) {
     lines.push(`**Транспорт:** ${cs.transport.preferredTransport}`);
   }

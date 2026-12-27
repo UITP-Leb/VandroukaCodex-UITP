@@ -52,6 +52,11 @@
   }
 }
 
+/* The logo is dark blue on a transparent ground: swap light and dark, keep the hue. */
+:global([data-theme="dark"]) .mobileLogo img {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .headerRight {
   @include flex-center;
   gap: $space-2;
@@ -175,11 +180,12 @@
 }
 
 
-// Auth/registration/verify/reset: one contained scroll surface, readable input
-// controls and unobstructed action buttons above the mobile virtual keyboard.
+// Auth/registration/verify/reset: readable input controls and unobstructed action
+// buttons above the mobile virtual keyboard. The page scrolls, not .content: do not
+// contain its overscroll, or a swipe over the form moves nothing.
 .formPanel, .formCard, .progressWrap { min-width: 0; }
 .formCard { overflow-wrap: anywhere; }
-.content { overscroll-behavior: contain; scroll-padding-block: 18px 32px; }
+.content { scroll-padding-block: 18px 32px; }
 @media (max-width: $bp-lg - 1) {
   .page { min-width: 0; }
   .formPanel { min-width: 0; }

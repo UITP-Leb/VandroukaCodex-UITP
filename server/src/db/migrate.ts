@@ -13,21 +13,28 @@ const productionCompatibilityMigrations = [
   "025_trip_workspace_schema_compat.sql",
   "026_uuid_production_baseline.sql",
   "027_calendar_event_id_compat.sql",
+  "132_friend_invite_invitee_compat.sql",
 ] as const;
 
 /**
  * Migration 095 fills translations for the 2365 places of the production
  * catalog and refuses to run against anything else. A new installation has no
  * such snapshot (the bundled catalog already carries its translations), so
- * there the migration is recorded without running.
+ * there the migration is recorded without running. Earlier migrations add a few
+ * places of their own, so production is recognised by the places of the import,
+ * and a part of them still stops the migration.
  */
 const CATALOG_SNAPSHOT_MIGRATION = { id: "095_catalog_translations_001_2365", places: 2365 };
 
 async function isCatalogSnapshotMissing(client: DbClient): Promise<boolean> {
-  const result = await client.query<{ places: number }>("SELECT count(*)::int AS places FROM location_catalog");
-  const places = result.rows[0]?.places ?? 0;
+  const result = await client.query<{ places: number; imported: number }>(
+    `SELECT count(*)::int AS places,
+            (count(*) FILTER (WHERE id LIKE 'belarus-travel-%'))::int AS imported
+     FROM location_catalog`
+  );
+  const { places = 0, imported = 0 } = result.rows[0] ?? {};
   const production = (process.env.APP_ENV || process.env.NODE_ENV) === "production";
-  return production ? places === 0 : places < CATALOG_SNAPSHOT_MIGRATION.places;
+  return production ? imported === 0 : places < CATALOG_SNAPSHOT_MIGRATION.places;
 }
 
 function migrationFiles(): string[] {
@@ -49,12 +56,22 @@ export async function pendingMigrations(): Promise<string[]> {
   return ids.filter((id) => !appliedIds.has(id));
 }
 
+/** PostgreSQL is starting, stopping or out of reach. Wrong settings (password, database name) are not. */
+function databaseUnavailable(err: unknown): boolean {
+  const { code, message } = err as { code?: string; message?: string };
+  return /^(?:08|57P0|ECONN|ETIMEDOUT)/.test(code ?? "") || /^(?:Connection terminated|timeout exceeded)/.test(message ?? "");
+}
+
 /** The web process never migrates; it starts serving once the schema matches the build. */
 export async function waitForSchema(): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
-    const pending = await pendingMigrations();
-    if (pending.length === 0) return;
-    if (attempt % 30 === 0) {
+    const pending = await pendingMigrations().catch((err: unknown) => {
+      if (!databaseUnavailable(err)) throw err;
+      if (attempt % 30 === 0) console.warn("[db] waiting for the database:", err instanceof Error ? err.message : err);
+      return null;
+    });
+    if (pending?.length === 0) return;
+    if (pending && attempt % 30 === 0) {
       console.log(`[db] waiting for ${pending.length} migration(s), next: ${pending[0]}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -88,6 +105,10 @@ async function applyMigration(client: DbClient, file: string): Promise<void> {
 export async function runMigrations(): Promise<void> {
   const client = await pool.connect();
   let lockHeld = false;
+  let lost: Error | undefined;
+  // Without a listener a lost connection would end the process before the failed query is reported.
+  const onConnectionLost = (err: Error) => { lost = err; };
+  client.on("error", onConnectionLost);
   try {
     await client.query("SELECT pg_advisory_lock(hashtext($1))", [MIGRATION_LOCK_KEY]);
     lockHeld = true;
@@ -112,11 +133,17 @@ export async function runMigrations(): Promise<void> {
     // Production predates schema_migrations and has UUID user IDs. Its legacy
     // 001 migration cannot be replayed before compatibility repairs because the
     // old TEXT foreign keys conflict with the live UUID tables. Apply the
-    // append-only auth repair first only when a users table already exists.
-    const usersTable = await client.query<{ exists: boolean }>(
-      "SELECT to_regclass('users') IS NOT NULL AS exists"
+    // append-only repairs first only to such a database. A users table with TEXT
+    // IDs and recorded migrations is a new installation that was cut off: it goes
+    // on in the normal order.
+    const legacySchema = await client.query<{ legacy: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM pg_attribute
+         WHERE attrelid = to_regclass('users') AND attname = 'id' AND NOT attisdropped
+           AND (atttypid = 'uuid'::regtype OR NOT EXISTS (SELECT 1 FROM schema_migrations))
+       ) AS legacy`
     );
-    if (usersTable.rows[0]?.exists) {
+    if (legacySchema.rows[0]?.legacy) {
       for (const compatibilityMigration of productionCompatibilityMigrations) {
         if (files.includes(compatibilityMigration)) {
           await applyMigration(client, compatibilityMigration);
@@ -156,6 +183,7 @@ export async function runMigrations(): Promise<void> {
     if (lockHeld) {
       await client.query("SELECT pg_advisory_unlock(hashtext($1))", [MIGRATION_LOCK_KEY]).catch(() => undefined);
     }
-    client.release();
+    client.release(lost);
+    client.off("error", onConnectionLost);
   }
 }

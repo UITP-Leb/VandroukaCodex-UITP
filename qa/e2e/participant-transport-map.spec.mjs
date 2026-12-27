@@ -1,4 +1,4 @@
-import { test, expect } from "./support.mjs";
+import { test, expect, tooWide } from "./support.mjs";
 
 const groupTripId = "20000000-0000-4000-8000-000000000002";
 const mirStopId = "30000000-0000-4000-8000-000000000002";
@@ -78,8 +78,7 @@ test("participant transport and map remain readable with independent participant
 
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(page.getByRole("tab", { name: "List", exact: true })).toHaveAttribute("aria-selected", "true");
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, "participant route horizontal overflow at 360px").toBeLessThanOrEqual(2);
+  expect(await tooWide(page), "participant route horizontal overflow at 360px").toEqual([]);
   expect(invalidMapErrors, "Leaflet rendered inside a hidden mobile map panel").toEqual([]);
 
   const screenshot = testInfo.outputPath("participant-transport-map-mobile.png");

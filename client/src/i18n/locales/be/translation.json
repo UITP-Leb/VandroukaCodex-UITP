@@ -8,6 +8,7 @@
     "cancel": "Адмена",
     "delete": "Выдаліць",
     "edit": "Рэдагаваць",
+    "add": "Дадаць",
     "close": "Зачыніць",
     "back": "Назад",
     "next": "Далей",
@@ -32,8 +33,14 @@
     "done": "Гатова",
     "send": "Адправіць",
     "saveFailed": "Не ўдалося захаваць",
-    "day": "дзень",
-    "days": "дні",
+    "dayCount_one": "{{count}} дзень",
+    "dayCount_few": "{{count}} дні",
+    "dayCount_many": "{{count}} дзён",
+    "dayCount_other": "{{count}} дня",
+    "nightCount_one": "{{count}} ноч",
+    "nightCount_few": "{{count}} ночы",
+    "nightCount_many": "{{count}} начэй",
+    "nightCount_other": "{{count}} ночы",
     "dismiss": "Закрыць",
     "share": "Падзяліцца",
     "more": "Яшчэ"
@@ -61,8 +68,8 @@
     "continueEmail": "Працягнуць з email",
     "continueGoogle": "Працягнуць з Google",
     "signingIn": "Уваход…",
-    "emailLinkSent": "Спасылка для ўваходу адправлена. Праверце пошту.",
-    "oauthError": "Не атрымалася ўвайсці праз Google. Праверце OAuth-наладкі.",
+    "emailLinkSent": "Калі акаўнт існуе, мы адправілі код для ўваходу. Праверце пошту.",
+    "oauthError": "Не атрымалася ўвайсці праз Google. Паспрабуйце яшчэ раз або ўвайдзіце іншым спосабам.",
     "welcomeBack": "Рады бачыць зноў!",
     "accountCreated": "Акаўнт створаны — вітаем!",
     "errorGeneric": "Нешта пайшло не так",
@@ -76,7 +83,7 @@
     "addDigit": "Дадайце хаця б адну лічбу",
     "nameRequired": "Укажыце імя",
     "loginModePassword": "Пароль",
-    "loginModeMagicLink": "Спасылка на пошту",
+    "loginModeMagicLink": "Код на пошту",
     "forgotPassword": "Забылі пароль?",
     "forgotPasswordTitle": "Аднаўленне пароля",
     "forgotPasswordSub": "Увядзіце email — адправім спасылку для скіду пароля.",
@@ -91,7 +98,7 @@
     "verifySuccessTitle": "Email пацверджаны!",
     "verifySuccessSub": "Цяпер ваш акаўнт цалкам актываваны.",
     "verifyGoToApp": "Перайсці ў праграму",
-    "verifyInvalidTitle": "Спасылка недапушчальная",
+    "verifyInvalidTitle": "Спасылка несапраўдная",
     "verifyTokenMissing": "Токен не знойдзены",
     "verifyError": "Памылка пацвярджэння",
     "verifyCodeTitle": "Увядзіце код з ліста",
@@ -101,8 +108,9 @@
     "verifyCodeSendAgain": "Адправіць код яшчэ раз",
     "verifyCodeSent": "Новы код адпраўлены.",
     "verifyCodeInvalid": "Увядзіце 6 лічбаў з ліста.",
+    "passwordCleared": "Email пацверджаны. Каб уваходзіць з паролем, задайце яго праз «Забылі пароль?».",
     "changeEmail": "Змяніць email",
-    "resetInvalidTitle": "Спасылка недапушчальная",
+    "resetInvalidTitle": "Спасылка несапраўдная",
     "resetInvalidSub": "Спасылка для скіду пароля састарэла або ўжо выкарыстана. Запытайце новую.",
     "resetNewTitle": "Новы пароль",
     "resetNewSub": "Прыдумайце надзейны пароль для вашага акаўнта.",
@@ -118,48 +126,48 @@
     "guestHint": "Стварыце акаўнт і атрымайце доступ да гісторыі маршрутаў, груп, каштарысе і экспарту ў PDF."
   },
   "registration": {
-    "stepAccount": "Рахунак",
+    "stepAccount": "Акаўнт",
     "stepIdentity": "Профіль",
     "stepPrivacy": "Апавяшчэнні",
     "stepWelcome": "Сардэчна запрашаем",
     "accountTitle": "Стварыце свой уліковы запіс",
-    "accountSub": "Адрас электроннай пошты і пароль — тады мы наладзім ваш профіль падарожніка.",
+    "accountSub": "Email і пароль — потым запоўнім профіль падарожніка.",
     "identityTitle": "Раскажыце пра сябе",
-    "identitySub": "Дадайце фота, імя, горад і гадзінны пояс, каб Alesya мог персаналізаваць вашыя паездкі.",
+    "identitySub": "Дадайце фота, імя, горад і гадзінны пояс, каб Алеся магла лепш падбіраць маршруты.",
     "privacyTitle": "Апавяшчэнні і прыватнасць",
     "privacySub": "Выберыце, што BELTRIP можа адпраўляць і хто можа бачыць ваш профіль.",
     "welcomeTitle": "Вітаем, {{name}}!",
-    "welcomeSub": "Ваш профіль гатовы. Пачніце сваё першае падарожжа або даследуйце прыборную панэль.",
+    "welcomeSub": "Ваш профіль гатовы. Стварыце першую паездку або адкрыйце панэль.",
     "welcomeHint": "Вы можаце змяніць дэталі профілю ў любы час у наладах.",
     "welcomeDone": "Профіль завершаны — запрашаем у BELTRIP!",
     "createAccount": "Стварыць уліковы запіс і працягнуць",
     "creating": "Стварэнне ўліковага запісу…",
-    "finish": "Перайсці да прыборнай панэлі",
+    "finish": "Перайсці да панэлі",
     "passwordMismatch": "Паролі не супадаюць",
     "nameRequired": "Увядзіце сваё імя",
-    "homeCityRequired": "Увядзіце свой родны горад",
+    "homeCityRequired": "Увядзіце горад",
     "languageRequired": "Выберыце мову",
     "timezoneRequired": "Выберыце гадзінны пояс",
-    "homeCity": "Родны горад",
+    "homeCity": "Горад",
     "homeCityPlaceholder": "Мінск, BY",
     "avatarLabel": "Фота профілю",
     "avatarHint": "Націсніце, каб загрузіць фота профілю",
-    "language": "мова",
+    "language": "Мова",
     "timezone": "Часавы пояс",
-    "bio": "Кароткая біяграфія",
+    "bio": "Коратка пра сябе",
     "notifyEmail": "Апавяшчэнні па электроннай пошце",
     "notifyEmailDesc": "Зводкі паездак і абнаўленні акаўнта.",
     "notifyPush": "Push-апавяшчэнні",
     "notifyPushDesc": "Хуткія напаміны аб актыўных паездках.",
     "notifyTrips": "Напаміны пра паездкі",
     "notifyTripsDesc": "Даты, трансферы і кантрольныя спісы.",
-    "notifyFriends": "Сябры запрашаюць",
-    "notifyFriendsDesc": "Дзейнасць сацыяльнага планавання.",
-    "notifyAlesya": "Alesya прапановы",
-    "notifyAlesyaDesc": "AI маршрутныя падказкі і парады.",
+    "notifyFriends": "Запрашэнні сяброў",
+    "notifyFriendsDesc": "Сумеснае планаванне.",
+    "notifyAlesya": "Падказкі Алесі",
+    "notifyAlesyaDesc": "AI-парады па маршруце.",
     "profileVisibility": "Бачнасць профілю",
     "tripsVisibility": "Бачнасць агульных паездак",
-    "visibilityPublic": "Грамадскі",
+    "visibilityPublic": "Публічны",
     "visibilityFriends": "Сябры",
     "visibilityPrivate": "Прыватны",
     "visibilityInviteOnly": "Толькі па запрашэнні",
@@ -177,9 +185,9 @@
     "dashboard": "Панэль кіравання",
     "planner": "Планіроўшчык",
     "plannerHint": "Кропкі і фільтры",
-    "map": "Карта",
+    "map": "Маршрут",
     "mapHint": "Карта і навігацыя",
-    "estimates": "Кошт",
+    "estimates": "Каштарыс",
     "estimatesHint": "Бюджэт і выдаткі",
     "booking": "Браніраванне",
     "bookingHint": "Білеты і гатэлі",
@@ -200,7 +208,7 @@
     "savedHint": "Адкладзеныя артыкулы",
     "more": "Яшчэ",
     "mainNavigation": "Галоўная навігацыя",
-    "homeAria": "BELTRIP дадому"
+    "homeAria": "Галоўная старонка BELTRIP"
   },
   "subscription": {
     "free": "Бясплатны",
@@ -222,27 +230,28 @@
     "alesyaPaidOnly": "Алеся даступная на платным тарыфе.",
     "alesyaPaidTitle": "Алеся даступная на платным тарыфе",
     "alesyaPaidDesc": "Аплаціце падпіску, каб карыстацца AI-гідам Алесяй у гэтай паездцы.",
+    "chatPaidDesc": "Аплаціце падпіску, каб карыстацца групавым чатам у гэтай паездцы.",
     "groupPaymentPending": "Арганізатар выбраў аплату ўсёй групы. Доступ адкрыецца пасля пацвярджэння аплаты арганізатарам.",
     "goToBilling": "Перайсці да аплаты",
+    "accessCheckFailed": "Не ўдалося праверыць доступ да чата.",
+    "alesyaCheckFailed": "Не ўдалося праверыць доступ да Алесі.",
     "tiers": {
-      "free": "Бясплатна",
-      "paid": "Платна",
-      "escort": "Эскорт"
+      "free": "Бясплатны",
+      "paid": "Платны",
+      "escort": "Суправаджэнне"
     },
     "tierBenefits": {
       "free": [
         "Да 5 пунктаў у маршруце",
         "Разлік бюджэту",
         "Экспарт у PDF",
-        "Базавая карта"
+        "Базавая карта",
+        "Запрашэнне ўдзельнікаў",
+        "Гісторыя паездак"
       ],
       "paid": [
         "Неабмежаваныя пункты маршруту",
-        "Кабінет арганізатара",
         "Групавы чат з AI-гідам",
-        "Push-апавяшчэнні",
-        "Запрашэнне ўдзельнікаў",
-        "Гісторыя паездак",
         "Усе функцыі бясплатнага тарыфу"
       ],
       "escort": [
@@ -258,7 +267,9 @@
     "freePrice": "Бясплатна",
     "active": "Актыўны",
     "trialDaysLeft_one": "Пробны перыяд: застаўся {{count}} дзень",
-    "trialDaysLeft_other": "Пробны перыяд: засталося {{count}} дзён",
+    "trialDaysLeft_few": "Пробны перыяд: засталося {{count}} дні",
+    "trialDaysLeft_many": "Пробны перыяд: засталося {{count}} дзён",
+    "trialDaysLeft_other": "Пробны перыяд: засталося {{count}} дня",
     "trialEnded": "Trial скончыўся. Палепшыце тарыф для доступу.",
     "processing": "Апрацоўка..."
   },
@@ -351,6 +362,7 @@
   },
   "groups": {
     "title": "Мае групы",
+    "subtitle": "Чат, удзельнікі і агульны план паездкі",
     "createNew": "Стварыць новую групу",
     "groupName": "Назва групы",
     "destination": "Напрамак",
@@ -422,24 +434,24 @@
         "fill": "Мой бюджэт:"
       },
       "days": {
-        "label": "дзён",
+        "label": "Дні",
         "fill": "Колькасць дзён:"
       },
       "company": {
         "label": "Кампанія",
-        "fill": "Падарожжа з:"
+        "fill": "Падарожнічаю з: "
       },
       "interests": {
         "label": "Інтарэсы",
         "fill": "Мае інтарэсы:"
       },
       "food": {
-        "label": "харчаванне",
+        "label": "Ежа",
         "fill": "Харчовыя перавагі:"
       },
       "from": {
-        "label": "Ад",
-        "fill": "Падарожжа з:"
+        "label": "Адкуль",
+        "fill": "Падарожнічаю з: "
       }
     },
     "routeSummary": {
@@ -465,7 +477,7 @@
     "plannerBody": "Каталог славутасцей з фільтрамі па гарадах і катэгорыях.",
     "mapTitle": "Карта",
     "mapBody": "Маршрут на карце з кропкамі, часам і адлегласцямі.",
-    "estimatesTitle": "Кошторыс",
+    "estimatesTitle": "Каштарыс",
     "estimatesBody": "Бюджэт паездкі з разбіўкай па катэгорыях і выдатках удзельнікаў."
   },
   "profile": {
@@ -555,16 +567,20 @@
     "delete": "Выдаліць апавяшчэнне",
     "generated": {
       "routeTitle": "Маршрут гатовы",
-      "routeMessage": "AI-гід Алеся склала маршрут «{{destination}}»: {{count}} пунктаў · {{duration}}",
+      "routeMessage_one": "AI-гід Алеся склала маршрут «{{destination}}»: {{count}} пункт · {{duration}}",
+      "routeMessage_few": "AI-гід Алеся склала маршрут «{{destination}}»: {{count}} пункты · {{duration}}",
+      "routeMessage_many": "AI-гід Алеся склала маршрут «{{destination}}»: {{count}} пунктаў · {{duration}}",
+      "routeMessage_other": "AI-гід Алеся склала маршрут «{{destination}}»: {{count}} пункта · {{duration}}",
       "memberTitle": "Новы ўдзельнік",
       "memberMessage": "{{name}} далучыўся да паездкі «{{trip}}»",
       "inviteTitle": "Запрашэнне адпраўлена",
       "inviteMessage": "Чакаем адказу ад {{email}} наконт паездкі «{{trip}}»",
+      "inviteLinkMessage": "Па спасылцы ў паездку «{{trip}}» пакуль ніхто не далучыўся",
       "chatTitle": "Новае паведамленне ў чаце",
       "chatMessage": "«{{trip}}»: {{message}}",
       "subscriptionTitle": "Падпіска актыўная",
-      "subscriptionFreeMessage": "Тарыф {{tier}} актыўны. Абнавіце яго для супольнага планавання.",
-      "subscriptionPaidMessage": "Тарыф {{tier}} актыўны. Усе функцыі даступныя.",
+      "subscriptionFreeMessage": "Тарыф «{{tier}}» актыўны. Абнавіце яго для супольнага планавання.",
+      "subscriptionPaidMessage": "Тарыф «{{tier}}» актыўны. Усе функцыі даступныя.",
       "welcomeTitle": "Вітаем у BELTRIP!",
       "welcomeMessage": "Стварыце першую паездку і папрасіце AI-гіда Алесю скласці маршрут па Беларусі."
     }
@@ -619,7 +635,7 @@
     "tourStart": "Запусціць",
     "password": "Пароль",
     "passwordDesc": "Зменіце пароль для ўваходу",
-    "emailChangeNote": "Каб змяніць адрас электроннай пошты, звярніцеся ў службу падтрымкі",
+    "emailChangeNote": "Email змяняецца ў профілі",
     "accentColor": "Акцэнтны колер",
     "accentColorDesc": "Акцэнт на кнопках, спасылках, статусах і актыўных элементах",
     "accentCornflower": "Васільковы",
@@ -653,7 +669,10 @@
     "pdfOpenError": "Памылка пры адкрыцці PDF",
     "routeFilename": "маршрут",
     "dayTime": "Дзень {{day}} • {{time}}",
-    "stopsCount": "{{count}} прыпынкаў",
+    "stopsCount_one": "{{count}} прыпынак",
+    "stopsCount_few": "{{count}} прыпынкі",
+    "stopsCount_many": "{{count}} прыпынкаў",
+    "stopsCount_other": "{{count}} прыпынку",
     "legDrive": "На аўта",
     "legBus": "Аўтобус",
     "via": "праз",
@@ -679,10 +698,10 @@
     "linkCopyError": "Не атрымалася скапіраваць спасылку",
     "copyError": "Не атрымалася скапіяваць",
     "shareRouteBudget": ", бюджэт ~{{budget}} BYN",
-    "shareRouteText": "Маршрут \"{{destination}}\" ? {{duration}}{{budget}}. Створана ў BELTRIP.",
+    "shareRouteText": "Маршрут «{{destination}}» — {{duration}}{{budget}}. Створана ў BELTRIP.",
     "shareRouteTitle": "Маршрут: {{destination}}",
-    "participantBudget": "Каштарыс па ўдзельніках",
-    "participant": "Удзельнік",
+    "savedWithoutMap": "Файл захаваны без карты маршруту",
+    "city": "Горад",
     "trip": "Паездка",
     "dates": "Даты",
     "day": "Дзень",
@@ -768,18 +787,17 @@
       "escort": "Персанальны менеджар, карэкціроўка маршруту і падтрымка ў паездцы."
     },
     "notIncluded": "Не ўваходзіць",
-    "tableFeature": "Асаблівасць",
+    "tableFeature": "Функцыя",
     "comparison": {
       "routePoints": "Пункты маршруту",
       "upTo5": "да 5",
       "budget": "Разлік бюджэту",
-      "pdf": "PDF экспарт",
+      "pdf": "Экспарт у PDF",
       "map": "Інтэрактыўная карта",
       "basic": "Базавы",
-      "organizer": "Прыборная панэль арганайзера",
+      "organizer": "Панэль кіравання арганізатара",
       "groupChat": "Групавы чат",
-      "invites": "Удзельнік запрашае",
-      "push": "Push-апавяшчэнні",
+      "invites": "Запрашэнні ўдзельнікаў",
       "history": "Гісторыя падарожжаў",
       "support": "Падтрымка 24/7"
     },
@@ -797,7 +815,7 @@
         "a": "Зараз доступ набываецца на выбраны аплачаны перыяд без аўтаматычнага падаўжэння. Пасля заканчэння перыяду для працягу платных функцый патрэбна новая аплата."
       },
       "escort": {
-        "q": "Што ўваходзіць у эскорт?",
+        "q": "Што ўваходзіць у тарыф «Суправаджэнне»?",
         "a": "Персанальны менеджар дапамагае знайсці транспарт і жыллё, карэктуе маршрут і застаецца на сувязі падчас паездкі."
       },
       "annual": {
@@ -806,12 +824,12 @@
       },
       "invite": {
         "q": "Ці магу я запрасіць людзей у падарожжа?",
-        "a": "Запрашэнні для ўдзельніц даступныя ў платных і эскортных планах. Вы можаце ствараць групавыя чаты, дзяліцца маршрутамі і дзяліць бюджэты."
+        "a": "Запрашэнні ўдзельнікаў даступныя на тарыфах «Платны» і «Суправаджэнне». Вы можаце ствараць групавыя чаты, дзяліцца маршрутамі і размяркоўваць бюджэт."
       }
     }
   },
   "estimates": {
-    "title": "Кошт падарожжа",
+    "title": "Каштарыс падарожжа",
     "subtitle": "Размеркаванне выдаткаў і агульны бюджэт",
     "totalBudget": "Агульны бюджэт",
     "perPerson": "На чалавека",
@@ -880,12 +898,12 @@
     "planningStatus": "Плануецца"
   },
   "estimatesExtra": {
-    "title": "Кошт падарожжа",
-    "noTripTitle": "Кошт з'явіцца разам з першай паездкай",
+    "title": "Каштарыс падарожжа",
+    "noTripTitle": "Каштарыс з'явіцца разам з першай паездкай",
     "noTripText": "Стварыце паездку, апішыце маршрут AI-гіду — і бюджэт разлічыцца аўтаматычна.",
     "startTrip": "Пачаць паездку",
     "routePrefix": "Маршрут:",
-    "buildRouteHint": "Пабудуйце маршрут у чаце з AI-гідам — кошт сфарміруецца аўтаматычна",
+    "buildRouteHint": "Пабудуйце маршрут у чаце з AI-гідам — каштарыс сфарміруецца аўтаматычна",
     "openChat": "Адкрыць чат",
     "totalBudget": "Агульны бюджэт",
     "perPerson": "На чалавека",
@@ -949,7 +967,7 @@
     "noDescription": "Апісанне не дададзена",
     "noDates": "Даты не ўказаны",
     "inviteLink": "Спасылка-запрашэнне",
-    "inviteLinkHint": "Падзяліцеся спасылкай, каб запрасіць удзельнікаў",
+    "inviteLinkHint": "Падзяліцеся спасылкай: па ёй можа далучыцца адзін чалавек",
     "copyLink": "Скапіяваць",
     "membersTitle": "Удзельнікі",
     "pendingTitle": "Чакаюць пацверджання",
@@ -980,21 +998,25 @@
     "inviteCancelled": "Запрашэнне адклікана",
     "linkCopied": "Спасылка скапіявана",
     "linkCopyError": "Не ўдалося скапіяваць спасылку",
-    "preferences": "Перавагі",
-    "memberPreferences": "Перавагі ўдзельніка",
+    "preferences": "Упадабанні",
+    "memberPreferences": "Упадабанні ўдзельніка",
     "groupName": "Назва групы",
     "editGroupName": "Рэдагаваць назву",
     "dateInvalid": "Увядзіце карэктную дату пачатку",
     "noteSaved": "Нататка захавана",
     "groupNote": "Нататка арганізатара",
     "editNote": "Рэдагаваць нататку",
-    "notePlaceholder": "Дадайце нататку для ўдзельнікаў гурта...",
-    "noteEmptyOrganizer": "Дадайце нататку для ўдзельнікаў гурта...",
+    "notePlaceholder": "Дадайце нататку для ўдзельнікаў групы...",
+    "noteEmptyOrganizer": "Дадайце нататку для ўдзельнікаў групы...",
     "noteEmptyMember": "Арганізатар пакуль не дадаў нататку",
     "acceptedTitle": "Прынялі запрашэнне",
     "declinedTitle": "Адхілілі запрашэнне",
+    "revokedTitle": "Адкліканыя запрашэнні",
+    "expiredTitle": "Пратэрмінаваныя запрашэнні",
     "accepted": "Прынята",
-    "declined": "Адхілена"
+    "declined": "Адхілена",
+    "revoked": "Адклікана",
+    "expired": "Тэрмін скончыўся"
   },
   "profileExtra": {
     "trips": "Паездак",
@@ -1070,7 +1092,7 @@
     "mockMsg1": "Прывітанне! Я AI-гід, твой гід па Беларусі. Куды адправімся?",
     "mockMsg2": "Хачу паглядзець замкі за выхадныя",
     "mockMsg3": "Выдатны выбар! Рэкамендую маршрут: Мірскі замак → Нясвіжскі замак → Косаўскі палац. Гэта ~200 км, 2 дні, бюджэт ~150 BYN.",
-    "footerBrand": "BELTRIP ? Планавальнік падарожжаў па Беларусі",
+    "footerBrand": "BELTRIP — Планавальнік падарожжаў па Беларусі",
     "footerDeveloper": "Распрацоўка: dioxoid.com"
   },
   "blog": {
@@ -1099,7 +1121,7 @@
     "categories": {
       "routes": "Маршруты",
       "nature": "Прырода",
-      "food": "харчаванне",
+      "food": "Ежа",
       "history": "Гісторыя",
       "culture": "Культура",
       "tips": "Парады"
@@ -1136,6 +1158,9 @@
     "error": "Не ўдалося прыняць запрашэнне",
     "tokenMissing": "Токен не знойдзены",
     "joinError": "Памылка пры прыняцці запрашэння",
+    "inviteInvalidOrExpired": "Запрашэнне несапраўднае: яно ўжо выкарыстана, адклікана або скончыўся яго тэрмін. Папрасіце арганізатара даслаць новае.",
+    "alreadyAccepted": "Запрашэнне ўжо прынята. Калі яго прынялі вы, увайдзіце, каб адкрыць паездку.",
+    "otherRecipient": "Запрашэнне адпраўлена на іншы email. Увайдзіце з тым адрасам, на які яно прыйшло.",
     "backHome": "На галоўную",
     "groupTripsTag": "Групавыя паездкі",
     "visualTitle": "Плануйце разам з сябрамі.",
@@ -1152,7 +1177,9 @@
     "wsConnected": "На сувязі",
     "scrollToBottom": "Да свежых паведамленняў",
     "newMessages_one": "{{count}} новае паведамленне",
-    "newMessages_other": "{{count}} новых паведамленняў",
+    "newMessages_few": "{{count}} новыя паведамленні",
+    "newMessages_many": "{{count}} новых паведамленняў",
+    "newMessages_other": "{{count}} новага паведамлення",
     "panelAriaLabel": "Групавы чат",
     "defaultTitle": "Групавы чат",
     "onlineStatus": "{{online}} анлайн з {{total}}",
@@ -1167,6 +1194,9 @@
     "composePlaceholder": "Напісаць паведамленне...",
     "emoji": "Эмодзі",
     "send": "Адправіць",
+    "alesyaNotSaved": "Адказ Алесі не захаваны для групы",
+    "alesyaNotSavedHint": "Адказ Алесі не захаваны для групы. Праверце злучэнне і паўтарыце запыт.",
+    "alesyaLimit": "Занадта шмат пытанняў запар. Паўтарыце праз хвіліну.",
     "alesyaSources": "Крыніцы",
     "startDiscussion": "Пачніце абмеркаванне паездкі",
     "startDiscussionSub": "Узгадніце час, бюджэт, браніраванні і ідэі маршруту ў адным месцы.",
@@ -1202,7 +1232,10 @@
     "reaction": "Рэакцыя",
     "edited": "змен.",
     "searchPlaceholder": "Пошук па чаце",
-    "participantCount": "{{count}} удзельнікаў",
+    "participantCount_one": "{{count}} удзельнік",
+    "participantCount_few": "{{count}} удзельнікі",
+    "participantCount_many": "{{count}} удзельнікаў",
+    "participantCount_other": "{{count}} удзельніка",
     "inputHint": "Enter для адпраўкі, Shift + Enter для новага радка",
     "humanTyping": "{{names}} друкуе",
     "createPoll": "Стварыць апытанне",
@@ -1257,6 +1290,8 @@
   },
   "settingsExtra": {
     "currentPassword": "Бягучы пароль",
+    "showPassword": "Паказаць пароль",
+    "hidePassword": "Схаваць пароль",
     "newPassword": "Новы пароль",
     "repeatPassword": "Паўтарыце новы пароль",
     "savePassword": "Захаваць пароль",
@@ -1288,7 +1323,7 @@
     "openingCheckout": "Адкрыццё…"
   },
   "groupManagementExtra": {
-    "prefsSaved": "Перавагі захаваны",
+    "prefsSaved": "Упадабанні захаваны",
     "prefsDiet": "Харчаванне",
     "prefsActivity": "Актыўнасць",
     "prefsActivityLow": "Нізкая",
@@ -1303,6 +1338,7 @@
   "blogExtra": {
     "loginRequired": "Каб адправіць артыкул, увайдзіце ў зарэгістраваны акаўнт.",
     "fillRequired": "Запоўніце загаловак, апісанне і тэкст артыкула мінімум на пару абзацаў.",
+    "tooLong": "Занадта доўгі тэкст. Загаловак — да {{title}} знакаў, апісанне — да {{excerpt}}, артыкул — да {{content}}.",
     "submitted": "Артыкул адпраўлены на праверку",
     "modalTitle": "Напісаць артыкул у блог",
     "modalSub": "Зарэгістраваныя карыстальнікі могуць прапанаваць маршрут, агляд месца або travel-нататку. Перад публікацыяй матэрыял правяраецца ў адмін-панэлі.",
@@ -1335,13 +1371,13 @@
     "cancelled": "Скасавана"
   },
   "authGate": {
-    "title": "Патрэбны акаунт",
-    "desc": "Каб скарыстацца гэтай функцыяй, увайдзіце ў акаунт.",
+    "title": "Патрэбны акаўнт",
+    "desc": "Каб скарыстацца гэтай функцыяй, увайдзіце ў акаўнт.",
     "descGroup": "Стварэнне групы і запрашэнне ўдзельнікаў даступныя толькі ў акаунце.",
     "descBooking": "Браніраванне білетаў і гатэляў даступнае толькі ў акаунце.",
     "descExport": "Экспарт у PDF і Excel даступны толькі ў акаунце. Увайдзіце, каб захаваць маршрут.",
     "login": "Увайсці / Зарэгістравацца",
-    "continueGuest": "Працягнуць без акаунта"
+    "continueGuest": "Працягнуць без акаўнта"
   },
   "componentExtra": {
     "pdfPreviewError": "Памылка загрузкі папярэдняга прагляду",
@@ -1349,7 +1385,6 @@
     "tripCreated": "Паездка створана — апішыце яе AI-гіду!",
     "tripDeleted": "Паездка выдалена",
     "nameUpdated": "Назва абноўлена",
-    "describeTrip": "Апішыце бягучую паездку AI-гіду",
     "qrCodeSaved": "QR-код захаваны"
   },
   "groupsMessenger": {
@@ -1360,10 +1395,13 @@
     "groupCreated": "Група створана — запрасіце сяброў",
     "noGroups": "Няма груп",
     "createFirst": "Стварыць першую групу",
-    "memberCount": "{{count}} удзельнікаў",
+    "memberCount_one": "{{count}} удзельнік",
+    "memberCount_few": "{{count}} удзельнікі",
+    "memberCount_many": "{{count}} удзельнікаў",
+    "memberCount_other": "{{count}} удзельніка",
     "soloTrip": "Запрасіце сяброў",
     "noTripTitle": "Выберыце групу",
-    "noTripSub": "Стварыце групу або выберыце з спісу",
+    "noTripSub": "Стварыце групу або выберыце са спісу злева",
     "emptyStep1": "Запрасіце сяброў",
     "emptyStep2": "Абмеркуйце месцы ў чаце",
     "emptyStep3": "Алеся падкажа па маршруце і лагістыцы",
@@ -1390,7 +1428,10 @@
     "alisaTitle": "Алеся ў групе",
     "alisaSub": "Падкажа па маршруце, месцах і лагістыцы",
     "alisaBar": "Алеся",
-    "routePoints": "кропак",
+    "routePoints_one": "кропка",
+    "routePoints_few": "кропкі",
+    "routePoints_many": "кропак",
+    "routePoints_other": "кропкі",
     "routeDuration": "Працягласць",
     "noRoute": "Дадайце месцы ў раздзеле «Лакацыі» або планавальніку",
     "morePoints": "яшчэ",
@@ -1405,20 +1446,24 @@
     "bookingHint": "Забраніруйце жыллё і квіткі для групы",
     "bookingDatesHint": "Пакажыце даты ў дэталях групы",
     "openBooking": "Перайсці да браніравання",
-    "aiGuideHint": "Напішыце @AI Гід — размеркуе месцы з улікам пераваг",
+    "aiGuideHint": "Напішыце @AI Гід — размеркуе месцы з улікам упадабанняў",
     "aiQuickActions": [
-      "Optimize route",
-      "Consider diets",
-      "Split budget"
+      "Аптымізаваць маршрут",
+      "Улічыць харчаванне",
+      "Падзяліць бюджэт"
     ],
     "alisaHelp": "Дапамажы спланаваць паездку",
-    "viewOnMap": "На мапе",
+    "viewOnMap": "На карце",
     "details": "Дэталі",
     "tripReady": "Гатова",
     "tripSoon": "Хутка",
     "tripPlanning": "Планаванне",
     "tripStarting": "Пачатак",
-    "daysLeft": "засталося {{days}} в.",
+    "tripEnded": "Завершана",
+    "daysLeft_one": "застаўся {{count}} дзень",
+    "daysLeft_few": "засталося {{count}} дні",
+    "daysLeft_many": "засталося {{count}} дзён",
+    "daysLeft_other": "засталося {{count}} дня",
     "progress": "Прагрэс",
     "activeTrips": "Актыўныя",
     "pastTrips": "Завершаныя",
@@ -1462,14 +1507,20 @@
     },
     "chat": {
       "title": "Групавы чат",
-      "active": "{{count}} удзельнікаў у чаце",
+      "active_one": "{{count}} удзельнік у чаце",
+      "active_few": "{{count}} удзельнікі ў чаце",
+      "active_many": "{{count}} удзельнікаў у чаце",
+      "active_other": "{{count}} удзельніка ў чаце",
       "participantsPanel": {
         "title": "Удзельнікі",
         "toggle": "Удзельнікі чата",
         "close": "Схаваць",
         "memberCount": "{{count}} у групе",
         "readiness": "Гатоўнасць",
-        "pendingInvites": "{{count}} у чаканні",
+        "pendingInvites_one": "{{count}} у чаканні",
+        "pendingInvites_few": "{{count}} у чаканні",
+        "pendingInvites_many": "{{count}} у чаканні",
+        "pendingInvites_other": "{{count}} у чаканні",
         "online": "У сетцы",
         "soloTitle": "Пакуль толькі вы",
         "soloHint": "Запрасіце сяброў, каб планаваць разам."
@@ -1477,17 +1528,17 @@
       "alesyaTyping": "Алеся друкуе…",
       "alesyaHint": "Тэгайце @Алеся ў чаце",
       "quickActions": [
-        "Optimize route",
-        "Consider diets",
-        "Split budget"
+        "Аптымізаваць маршрут",
+        "Улічыць харчаванне",
+        "Падзяліць бюджэт"
       ],
       "mockAction": "{{label}} — хутка",
       "actionSaved": "{{label}}",
       "actionFailed": "Не ўдалося выканаць дзеянне",
       "addedToRoute": "{{name}} дададзена ў маршрут",
-      "alesyaAddedToRoute": "Ок, **{{name}}** дадавала ў маршрут.",
+      "alesyaAddedToRoute": "Ок, **{{name}}** дадала ў маршрут.",
       "alesyaBudgetApplied": "Гатова, абнавіла разбіўку бюджэту.",
-      "alesyaOpenSection": "Прыняла. Заглядзіце ў «{{section}}», каб аформіць бронь.",
+      "alesyaOpenSection": "Прыняла. Заглядзіце ў «{{section}}», каб паглядзець варыянты.",
       "alesyaActionAck": "Добра, улічыла: {{label}}",
       "hotelOptionFallback": "гатель",
       "hotelStopNote": "Пражыванне — выбар групы",
@@ -1497,8 +1548,14 @@
       "openSection": "Каб забраніраваць, адкрыйце «{{section}}».",
       "hotelVoteQuestion": "Галасаванне: {{option}}",
       "otherOption": "Іншы варыянт",
-      "liveLocations": "{{count}} дзеляцца лакацыяй",
-      "unread": "{{count}} непрачытана",
+      "liveLocations_one": "{{count}} дзеліцца лакацыяй",
+      "liveLocations_few": "{{count}} дзеляцца лакацыяй",
+      "liveLocations_many": "{{count}} дзеляцца лакацыяй",
+      "liveLocations_other": "{{count}} дзеляцца лакацыяй",
+      "unread_one": "{{count}} непрачытанае",
+      "unread_few": "{{count}} непрачытаных",
+      "unread_many": "{{count}} непрачытаных",
+      "unread_other": "{{count}} непрачытаных",
       "tripSummary": {
         "title": "Зводка паездкі",
         "subtitle": "Асноўнае па «{{name}}»",
@@ -1517,7 +1574,6 @@
         "flexibleDates": "Гнуткія даты",
         "duration": "{{days}} дн. · {{nights}} ноч.",
         "budgetValue": "~{{amount}} {{currency}}",
-        "budgetTracked": "{{amount}} BYN у ўліку",
         "alesyaTitle": "Што можна спытаць у Алесі",
         "alesyaHint": "Спытайце Алесю пра маршрут, расклад, славутасці, мясцовыя рэкамендацыі і лагістыку паездкі.",
         "transportModes": {
@@ -1526,37 +1582,41 @@
           "bus": "Аўтобус",
           "flight": "Самалёт",
           "walking": "Пешшу",
-          "bike": "Ровар"
+          "bike": "Ровар",
+          "mixed": "Змешаны"
         },
         "alesyaItems": [
           {
-            "label": "Optimize route",
-            "prompt": "optimize the route for fewer transfers"
+            "label": "Аптымізаваць маршрут",
+            "prompt": "аптымізуй маршрут, каб было менш пераездаў"
           },
           {
-            "label": "Find hotels",
-            "prompt": "suggest 4–5 star hotels in the city center"
+            "label": "Знайсці гатэлі",
+            "prompt": "падбяры гатэлі па маршруце з улікам бюджэту"
           },
           {
-            "label": "Pick restaurants",
-            "prompt": "restaurants with Belarusian cuisine"
+            "label": "Падабраць ежу",
+            "prompt": "падбяры рэстараны і кафэ па маршруце з улікам харчавання"
           },
           {
-            "label": "Compare transport",
-            "prompt": "how to get to the castles"
+            "label": "Параўнаць транспарт",
+            "prompt": "як дабрацца паміж пунктамі маршруту"
           },
           {
-            "label": "Split budget",
-            "prompt": "split the budget for our group"
+            "label": "Падзяліць бюджэт",
+            "prompt": "падзялі бюджэт для нашай групы"
           },
           {
-            "label": "Trip summary",
-            "prompt": "give me a short trip summary"
+            "label": "Зводка паездкі",
+            "prompt": "дай кароткую зводку паездкі"
           }
         ]
       },
       "routeApplied": "Маршрут абноўлены",
-      "alesyaRouteApplied": "Гатова — **{{count}}** прыпынкаў у маршруце. Зазірніце ў раздзел \"Маршрут\"."
+      "alesyaRouteApplied_one": "Гатова — **{{count}}** прыпынак у маршруце. Зазірніце ў раздзел \"Маршрут\".",
+      "alesyaRouteApplied_few": "Гатова — **{{count}}** прыпынкі ў маршруце. Зазірніце ў раздзел \"Маршрут\".",
+      "alesyaRouteApplied_many": "Гатова — **{{count}}** прыпынкаў у маршруце. Зазірніце ў раздзел \"Маршрут\".",
+      "alesyaRouteApplied_other": "Гатова — **{{count}}** прыпынку ў маршруце. Зазірніце ў раздзел \"Маршрут\"."
     },
     "assistant": {
       "open": "Адкрыць памочніцу Алесю",
@@ -1578,7 +1638,7 @@
         "assistant": "Я — ШІ-гід Алеся для паездкі «{{tripName}}». Спытайце пра маршрут, бюджэт, месцы або расклад.",
         "booking": "Браніраванне на «{{tripName}}». Дапамагу знайсці квіткі і скарыстацца захаванымі.",
         "notes": "Нататкі для «{{tripName}}». Я пакажу спісы, / каманды і сумеснае рэдагаванне.",
-        "settings": "Налады для «{{tripName}}». Рэдагуйце тут імя, даты, пункт прызначэння і кіруйце ўдзельнікамі."
+        "settings": "Налады для «{{tripName}}». Рэдагуйце тут назву, даты, пункт прызначэння і кіруйце ўдзельнікамі."
       },
       "spots": {
         "groupInvite": "Запрасіць",
@@ -1602,20 +1662,20 @@
       "hints": {
         "groupInvite": "Адсюль дадаеце сяброў па email ці спасылцы.",
         "groupMembers": "Спіс групы са статусамі гатоўнасці кожнага.",
-        "routeTimeline": "Стужка маршруту - час, фота і транспарт паміж кропкамі.",
+        "routeTimeline": "Стужка маршруту — час, фота і транспарт паміж кропкамі.",
         "routeMap": "Карта сінхранізаваная з абраным прыпынкам.",
         "routeAdd": "Адкрывае каталог лакацый для дадання ў маршрут.",
         "locationsSearch": "Шукайце месцы па назве і фільтруйце па катэгорыях.",
         "locationsAdd": "Дадае лакацыю ў агульны план паездкі.",
         "budgetTotal": "Сачыце за лімітам і працэнтам выдаткаў.",
-        "budgetAdd": "Фіксуйце марнаванні - яны патрапяць у катэгорыі і балансы.",
+        "budgetAdd": "Фіксуйце выдаткі — яны трапяць у катэгорыі і балансы.",
         "calendarGrid": "Перацягвайце падзеі паміж днямі і адкрывайце дэталі.",
         "calendarNav": "Пераключайце тыдні і вяртайцеся да \"Сёння\".",
         "bookingSearch": "Шукайце рэйсы, цягнікі і аўтобусы для групы.",
-        "bookingSaved": "Ужо набытыя білеты - іх відаць і ў маршруце.",
+        "bookingSaved": "Ужо набытыя білеты — іх відаць і ў маршруце.",
         "notesList": "Агульныя чэк-лісты і ідэі групы.",
         "notesCreate": "Стварыце нататку з камандамі / для Алеі.",
-        "settingsSave": "Захоўвае імя, даты, пункт прызначэння і нататку арганізатара.",
+        "settingsSave": "Захоўвае назву, даты, пункт прызначэння і нататку арганізатара.",
         "settingsMembers": "Спіс удзельнікаў і хуткія запрашэнні."
       },
       "prompts": {
@@ -1640,8 +1700,8 @@
     "settings": {
       "title": "Налады паездкі",
       "subtitle": "Асноўная інфармацыя, даты і ўдзельнікі.",
-      "basicInfo": "Генерал",
-      "name": "Імя",
+      "basicInfo": "Асноўнае",
+      "name": "Назва",
       "namePlaceholder": "напр. Выходныя ў Брэсце",
       "nameRequired": "Увядзіце назву паездкі",
       "destination": "Пункт прызначэння",
@@ -1653,10 +1713,10 @@
       "modeSolo": "Сола",
       "modeGroup": "Група",
       "participants": "Удзельнікі",
-      "openGroup": "Больш у групе",
+      "openGroup": "Падрабязней у групе",
       "manageGroup": "Кіраванне групай і статусамі",
       "noMembers": "Пакуль няма ўдзельнікаў — запрашайце сяброў.",
-      "pendingInvites": "Чакаючыя запрашэнні",
+      "pendingInvites": "Запрашэнні чакаюць адказу",
       "readOnlyHint": "Рэдагаваць налады можа толькі арганізатар паездкі.",
       "saved": "Налады захаваны",
       "saveError": "Не ўдалося захаваць налады",
@@ -1664,6 +1724,8 @@
       "soloModeRevokeWarning": "Пераключыць паездку ў сола? Усе чаканыя запрашэнні будуць адкліканы, а старыя спасылкі-запрашэнні перастануць працаваць.",
       "removeError": "Не ўдалося выдаліць удзельніка",
       "dateError": "Дата пачатку не можа быць пасля даты заканчэння",
+      "datesRequired": "Укажыце абедзве даты паездкі",
+      "tripTooLong": "Паездка не можа доўжыцца больш за год",
       "navTrip": "ПАЕЗДКА",
       "tripDetails": "Падрабязнасці паездкі",
       "scheduleSection": "Расклад",
@@ -1687,9 +1749,9 @@
       "deleteTripConfirm": "Выдаліць назаўсёды",
       "deleteTripError": "Не ўдалося выдаліць паездку",
       "exportSection": "Экспарт",
-      "exportPdfDesc": "Спампаваць маршрут-план і каштарыс па ўдзельніках у PDF. Пры экспарце з экрана «Маршрут» у PDF таксама трапляе карта.",
+      "exportPdfDesc": "Спампаваць маршрут-план і ваш асабісты каштарыс у PDF. Пры экспарце з экрана «Маршрут» у PDF таксама трапляе карта.",
       "exportExcelTitle": "Маршрут і каштарыс у Excel",
-      "exportExcelDesc": "Спампаваць маршрут па днях і асобны каштарыс па кожным удзельніку.",
+      "exportExcelDesc": "Спампаваць маршрут па днях і ваш асабісты каштарыс.",
       "exportExcelAction": "Спампаваць Excel",
       "shareRouteTitle": "Публічная спасылка на маршрут",
       "shareRouteDesc": "Стварыць спасылку або QR-код толькі для прагляду. Атрымальнік не зможа далучыцца да групы або змяніць паездку.",
@@ -1716,7 +1778,7 @@
       "aboutTrip": "Аб паездцы",
       "organizerNote": "Нататка арганізатара",
       "inviteTitle": "Запрасіць у паездку",
-      "inviteHint": "Дадайце email удзельнікаў або дашліце спасылку.",
+      "inviteHint": "Дадайце email удзельнікаў.",
       "sendInvites": "Адправіць запрашэнні",
       "invalidEmail": "Увядзіце карэктны email",
       "groupFull": "Група запоўнена",
@@ -1729,7 +1791,7 @@
       "alreadyMember": "Гэты карыстальнік ужо ў групе",
       "statusUpdated": "Статус абноўлены",
       "inviteSentAgain": "Запрашэнне паўторна адпраўлена на {{email}}",
-      "prefsSaved": "Перавагі захаваны",
+      "prefsSaved": "Упадабанні захаваны",
       "descriptionSaved": "Апісанне захавана",
       "noteSaved": "Нататка захавана",
       "dateError": "Дата пачатку не можа быць пазней даты заканчэння",
@@ -1760,7 +1822,7 @@
       "editNote": "Нататка арганізатара",
       "notePlaceholder": "Напішыце важнае для ўдзельнікаў…",
       "editDates": "Даты паездкі",
-      "startDate": "Пачаць",
+      "startDate": "Пачатак",
       "endDate": "Канец",
       "addEmail": "Дадаць",
       "linkCopyError": "Не ўдалося скапіяваць спасылку",
@@ -1797,7 +1859,10 @@
       "viewMap": "Карта",
       "mapLoading": "Загружаем месцы на карту…",
       "mapLoadError": "Не ўдалося загрузіць месцы для карты",
-      "mapCount": "На карце: {{count}} месцаў",
+      "mapCount_one": "На карце: {{count}} месца",
+      "mapCount_few": "На карце: {{count}} месцы",
+      "mapCount_many": "На карце: {{count}} месцаў",
+      "mapCount_other": "На карце: {{count}} месца",
       "searchPlaceholder": "Пошук лакацый...",
       "filtersLabel": "Катэгорыі",
       "categoryFilter": "Фільтр па катэгорыі",
@@ -1900,7 +1965,10 @@
     },
     "route": {
       "title": "План маршруту",
-      "stopsCount": "{{count}} прыпынкаў",
+      "stopsCount_one": "{{count}} прыпынак",
+      "stopsCount_few": "{{count}} прыпынкі",
+      "stopsCount_many": "{{count}} прыпынкаў",
+      "stopsCount_other": "{{count}} прыпынку",
       "shareRoute": "Падзяліцца маршрутам",
       "shareSoon": "Спасылка на маршрут — хутка",
       "sharedWithGroup": "Абагулены з групай",
@@ -1932,7 +2000,7 @@
       "dayTime": "Дзень {{day}} • {{time}}",
       "start": "Пачаць",
       "addPhoto": "Дадаць фота",
-      "myLocation": "МАЁ МЕСЦАХРАНЕННЕ",
+      "myLocation": "МАЁ МЕСЦАЗНАХОДЖАННЕ",
       "fromMyLocation": "Ад вашага месцазнаходжання",
       "toFirstStop": "Да {{stop}}",
       "originTravel": "Маршрут да першага прыпынку",
@@ -1942,7 +2010,7 @@
       "bus": "Аўтобус",
       "transit": "Пераезд",
       "train": "Цягнік",
-      "flight": "Палёт",
+      "flight": "Самалёт",
       "via": "праз",
       "selectTransport": "Выберыце транспарт",
       "selectTransportHint": "Выберыце, як паедзеце, або прывяжыце існы квіток.",
@@ -1982,9 +2050,9 @@
         "requiresUserChoice": "Патрэбны выбар",
         "dinnerConfirmed": "Вячэра пацверджана"
       },
-      "mapBuilding": "Будаўніцтва маршруту...",
+      "mapBuilding": "Пабудова маршруту...",
       "mapError": "Не атрымалася загрузіць геаметрыю маршруту.",
-      "walk": "пешшу",
+      "walk": "Пешшу",
       "walkingDistance": "У крокавай даступнасці",
       "alesyaHintDynamic": "Ад {{from}} да {{to}} каля {{duration}}. Знайсці месцы для абеду па маршруце?",
       "alesyaHintGeneric": "Падабраць месцы для абеду побач з вашымі прыпынкамі?",
@@ -1993,7 +2061,9 @@
       "timeBeforePrevious": "Час павінен быць пазней за папярэднюю кропку",
       "timeAfterNext": "Час павінен быць раней за наступную кропку",
       "timeSaveError": "Не ўдалося захаваць час",
+      "loadError": "Не ўдалося загрузіць маршрут",
       "removeStopError": "Не атрымалася супаставіць прыпынак з каталогам",
+      "removeGeneratedStopError": "Гэты пункт нельга прыбраць з маршруту",
       "viewList": "Спіс",
       "viewMap": "Карта",
       "addFirstStop": "Дадаць першы прыпынак",
@@ -2006,6 +2076,7 @@
       "orderSaveError": "Не ўдалося змяніць парадак маршруту",
       "nearbySuggestion": {
         "kicker": "Можна наведаць па дарозе",
+        "event": "Падзея: {{date}}.",
         "distance": "{{distance}} км ад маршруту",
         "reason": "Падабрана паводле вашых інтарэсаў і знаходзіцца не далей за 10 км ад лініі маршруту.",
         "add": "Дадаць у маршрут",
@@ -2068,6 +2139,7 @@
       "categoryDetailHint": "Націсніце «Дадаць выдатак», каб запісаць выдаткі ў гэтай катэгорыі.",
       "percentSpent": "{{percent}}% выдаткавана",
       "remaining": "Засталося {{amount}}",
+      "overspent": "Перарасход {{amount}}",
       "costPerPerson": "На чалавека",
       "basedOnTravelers": "На аснове {{count}} падарожнікаў",
       "categoryBreakdown": "Разбіўка па катэгорыях",
@@ -2102,10 +2174,12 @@
       "alesyaYes": "Так, калі ласка",
       "alesyaDismiss": "Схаваць",
       "alesyaSearching": "Алеся шукае бюджэтныя рэстараны…",
+      "loadError": "Не ўдалося загрузіць бюджэт",
       "budgetSaveError": "Не ўдалося захаваць бюджэт",
+      "capExceeded": "Занадта вялікая сума. Максімум — 1 000 000 BYN, у іншай валюце — па курсе.",
       "budgetUpdated": "Бюджэт абноўлены",
       "budgetInvalid": "Укажыце карэктную суму бюджэту",
-      "setTotalFirst": "Спачатку пакажыце агульны бюджэт",
+      "setTotalFirst": "Спачатку ўкажыце агульны бюджэт",
       "categoryLimitUpdated": "Ліміт катэгорыі абноўлены",
       "expenseSaveError": "Не ўдалося захаваць выдатак",
       "editBudget": "Наладзіць бюджэт",
@@ -2225,11 +2299,12 @@
       "createEventNotesLabel": "Нататкі (неабавязкова)",
       "createEventNotesPlaceholder": "Месца, падрабязнасці…",
       "createEventSave": "Дадаць",
-      "defaultEventTitle": "Новая дзейнасць",
+      "defaultEventTitle": "Новая актыўнасць",
       "eventCreated": "Падзея дададзена",
       "deleteEvent": "Выдаліць падзею",
       "eventDeleted": "Падзея выдалена",
       "deleteEventError": "Не ўдалося выдаліць падзею",
+      "loadError": "Не ўдалося загрузіць каляндар",
       "createEventError": "Немагчыма дадаць падзею",
       "titleRequired": "Увядзіце назву падзеі",
       "guestCreateHint": "Увайдзіце, каб дадаць падзеі ў календары",
@@ -2239,6 +2314,7 @@
       "dropHere": "Адпусціце тут",
       "dragHint": "Перацягніце картку на іншы дзень, каб перанесці расклад",
       "saveError": "Не атрымалася захаваць змены календара",
+      "staleError": "Каляндар ужо змяніў іншы ўдзельнік. Даныя абноўлены, паўтарыце дзеянне.",
       "saveTime": "Захаваць час",
       "timeUpdated": "Час падзеі абноўлены",
       "timeEditHint": "Змена часу сінхранізуецца з пунктам маршруту, калі падзея звязана з маршрутам.",
@@ -2257,7 +2333,7 @@
         "fuel": "Іншае"
       },
       "tags": {
-        "flight": "Палёт",
+        "flight": "Рэйс",
         "hotel": "Гатэль",
         "activity": "Актыўнасць",
         "restaurant": "Рэстаран",
@@ -2467,12 +2543,21 @@
       "applyBudget": "Ужыць",
       "addToRoute": "У маршрут",
       "vote": "Голас",
-      "totalNights": "Усяго ({{count}} ночы)",
+      "totalNights_one": "Усяго ({{count}} ноч)",
+      "totalNights_few": "Усяго ({{count}} ночы)",
+      "totalNights_many": "Усяго ({{count}} начэй)",
+      "totalNights_other": "Усяго ({{count}} ночы)",
       "confirm": "Пацвердзіць",
       "calendar": "Каляндар",
       "routeUpdate": "Абноўлены маршрут",
       "applyRoute": "Ужыць маршрут",
       "apply": "Ужыць"
+    },
+    "unavailable": {
+      "missingTitle": "Паездка не знойдзена",
+      "missingText": "Яе выдалілі або ў вас няма да яе доступу.",
+      "failedTitle": "Не ўдалося адкрыць паездку",
+      "failedText": "Праверце злучэнне і паспрабуйце яшчэ раз."
     },
     "backToTrips": "Усе паездкі"
   },
@@ -2554,9 +2639,10 @@
   "tripChecklist": {
     "emptyTitle": "Спіс задач пусты",
     "emptyText": "Дадайце, што трэба зрабіць перад паездкай",
+    "emptyFilter": "Няма задач для гэтага ўдзельніка",
     "title": "Кантрольны спіс паездкі",
     "remaining": "{{count}} засталося",
-    "mine": "Маё",
+    "mine": "Мае",
     "placeholder": "Што трэба зрабіць?",
     "completed": "Завершана ({{count}})",
     "addError": "Немагчыма дадаць задачу",
@@ -2586,7 +2672,7 @@
   "catalog": {
     "noResults": "Нічога не знойдзена. Паспрабуйце змяніць фільтры.",
     "title": "Славутасці Беларусі",
-    "subtitle": "Замі, палацы, прыродныя паркі і іншыя цікавыя месцы",
+    "subtitle": "Замкі, палацы, прыродныя паркі і іншыя цікавыя месцы",
     "searchPlaceholder": "Пошук па назве, горадзе, вобласці...",
     "all": "Усе",
     "categoryFilter": "Катэгорыі каталога",
@@ -2611,7 +2697,7 @@
       "nature": "Прырода",
       "museum": "Музеі",
       "fortress": "Крэпасці",
-      "industrial": "Прамысловы",
+      "industrial": "Прамысловыя аб'екты",
       "estate": "Маёнткі",
       "culture": "Культура",
       "food": "Ежа",
@@ -2733,8 +2819,8 @@
     "save": "Захаваць",
     "cancel": "Адмена",
     "editName": "Рэдагаваць назву",
-    "preferences": "Перавагі",
-    "memberPreferences": "Перавагі ўдзельніка",
+    "preferences": "Упадабанні",
+    "memberPreferences": "Упадабанні ўдзельніка",
     "placeholderDiet": "вегетарыянцы, без глютена…",
     "placeholderEquipment": "палатка, аптэчка…",
     "placeholderNotes": "Любыя пажаданні…"
@@ -2759,8 +2845,8 @@
     "documents": "Дакументы",
     "lastUpdated": "Апошняе абнаўленне: {{date}}",
     "dateValue": "1 студзеня 2026 г.",
-    "emailPrivacy": "privacy@vandrouka.by",
-    "emailLegal": "legal@vandrouka.by"
+    "emailPrivacy": "privacy@beltripplanner.com",
+    "emailLegal": "beltripplanner@gmail.com"
   },
   "privacy": {
     "title": "Палітыка канфідэнцыяльнасці",
@@ -2773,7 +2859,7 @@
     "s2Item4": "Даныя геалакацыі: толькі з вашага відавочнага дазволу, для вызначэння горада адпраўлення.",
     "s3Title": "3. Як мы выкарыстоўваем даныя",
     "s3Item1": "Для забеспячэння і паляпшэння паслуг Платформы.",
-    "s3Item2": "Для персаналізацыі рэкамендацый AI-гiда.",
+    "s3Item2": "Для персаналізацыі рэкамендацый AI-гіда.",
     "s3Item3": "Для адпраўкі апавяшчэнняў (толькі з вашай згоды).",
     "s3Item4": "Для аналізу выкарыстання і ліквідацыі памылак.",
     "s4Title": "4. Захоўванне даных",
@@ -2785,9 +2871,9 @@
     "s6Item2": "Права на выпраўленне недакладных даных.",
     "s6Item3": "Права на выдаленне даных («права на забыццё»).",
     "s6Item4": "Права на адкліканне згоды на апрацоўку даных.",
-    "s6Text": "Для рэалізацыі правоў звярніцеся па адрасе: {{email}}",
+    "s6Text": "Для рэалізацыі правоў звярніцеся па адрасе: <email>{{email}}</email>",
     "s7Title": "7. Кантакты",
-    "s7Text": "Па пытаннях канфідэнцыяльнасці: {{email}}\nTourist Information Centre for Belarus, г. Мінск, Беларусь.",
+    "s7Text": "Па пытаннях канфідэнцыяльнасці: <email>{{email}}</email><br/>Tourist Information Centre for Belarus, г. Мінск, Беларусь.",
     "s7TextLine1": "Па пытаннях канфідэнцыяльнасці: {{email}}",
     "s7TextLine2": "Tourist Information Centre for Belarus, г. Мінск, Беларусь."
   },
@@ -2846,7 +2932,7 @@
   "terms": {
     "title": "Умовы выкарыстання",
     "s1Title": "1. Прыняцце ўмоў",
-    "s1Text": "Выкарыстоўваючы платформу BELTRIP, вы згаджаецеся з гэтымі Умовамі выкарыстання. Калі вы не згодны з якімі-небудзь ўмовамі, калі ласка, спыніце карыстанне Платформай.",
+    "s1Text": "Выкарыстоўваючы платформу BELTRIP, вы згаджаецеся з гэтымі Умовамі выкарыстання. Калі вы не згодны з якімі-небудзь умовамі, калі ласка, спыніце карыстанне Платформай.",
     "s2Title": "2. Апісанне паслуг",
     "s2Text": "BELTRIP прадастаўляе інструменты для планавання турыстычных маршрутаў па Беларусі, уключаючы AI-гід, інтэрактыўную карту, разлік бюджэту і функцыі групавога планавання.",
     "s3Title": "3. Рэгістрацыя і акаўнт",
@@ -2868,7 +2954,7 @@
     "s8Title": "8. Прымяняльнае права",
     "s8Text": "Гэтыя Умовы рэгулююцца заканадаўствам Рэспублікі Беларусь. Спрэчкі і звароты разглядаюцца ў парадку, устаноўленым прымянімым заканадаўствам Рэспублікі Беларусь.",
     "s9Title": "9. Кантакты",
-    "s9Text": "Па пытаннях умоў выкарыстання: {{email}}"
+    "s9Text": "Па пытаннях умоў выкарыстання: <email>{{email}}</email>"
   },
   "onboarding": {
     "close": "Зачыніць",
@@ -2904,6 +2990,12 @@
     "inviteLinkCopied": "Спасылка-запрашэнне скапіравана.",
     "inviteLinkCopyFailed": "Не ўдалося стварыць спасылку-запрашэнне.",
     "inviteLinkCreating": "Стварэнне спасылкі...",
+    "tripAlreadyCreated": "Гэта паездка ўжо створана. Адкрываем яе.",
+    "inviteNotSent": "Запрашэнне не адпраўлена: {{names}}. Паспрабуйце яшчэ раз.",
+    "inviteRevokeFailed": "Не ўдалося скасаваць запрашэнне. Паспрабуйце яшчэ раз.",
+    "inviteLinkCopiedAgain": "Скапіравана тая ж спасылка. Па ёй можа далучыцца адзін чалавек.",
+    "inviteLinkCopyManually": "Спасылка створана, але не скапіравалася. Скапіруйце яе ўручную:",
+    "datesPassed": "Даты паездкі ўжо мінулі. Выберыце новыя.",
     "emailPlaceholder": "Увядзіце email",
     "addEmail": "Дадаць email",
     "invalidEmail": "Увядзіце карэктны email",
@@ -2954,6 +3046,7 @@
     "detectingLocation": "Вызначэнне месцазнаходжання...",
     "departurePlaceholder": "Увядзіце горад або адрас",
     "departureDefault": "Мінск, Беларусь",
+    "departureNotFound": "Не ўдалося знайсці гэта месца на карце. Праверце назву або ўкажыце бліжэйшы горад.",
     "geoDenied": "Доступ да месцазнаходжання адхілены. Увядзіце пункт адпраўлення ўручную.",
     "geoUnavailable": "Геалакацыя недаступная ў гэтым браўзеры.",
     "currentLocation": "Бягучая лакацыя",
@@ -2966,7 +3059,7 @@
     "tripGoalCastles": "Па замках",
     "tripGoalCastlesDesc": "Даследаванне сярэднявечнай архітэктуры і легенд",
     "tripGoalNature": "Прырода і рэлакс",
-    "tripGoalNatureDesc": "Запаведнікі, азёры і ўзнікнуты адпачынак",
+    "tripGoalNatureDesc": "Запаведнікі, азёры і адасоблены адпачынак",
     "tripGoalActive": "Актыўны адпачынак",
     "tripGoalActiveDesc": "Веламаршруты, байдаркі і пешыя паходы",
     "tripGoalCulture": "Культура і гісторыя",
@@ -2989,13 +3082,11 @@
     "endDate": "Дата заканчэння",
     "tripDuration": "Працягласць паездкі",
     "selectDates": "Выберыце даты",
-    "days": "дзён",
-    "nights": "начэй",
     "daysPlural": "дзён",
     "daySingular": "дзень",
     "nightsPlural": "начэй",
     "nightSingular": "ноч",
-    "flexibleDates": "Гібкія даты",
+    "flexibleDates": "Гнуткія даты",
     "flexibleHint": "+/- 3 дні",
     "invalidDateRange": "Няправільны дыяпазон дат",
     "dragToAdjustDates": "Перацягніце пачатак або канец, каб змяніць даты",
@@ -3018,7 +3109,7 @@
     "monthOct": "Кастрычнік",
     "monthNov": "Лістапад",
     "monthDec": "Снежань",
-    "stepLabelRoutePlanning": "Планаванне маршрута",
+    "stepLabelRoutePlanning": "Планаванне маршруту",
     "planYourRoute": "Сплануйце маршрут",
     "planYourRouteSubtitle": "Перацягвайце прыпынкі для змены парадку. Запытайце Алесю пра рэкамендацыі па шляху.",
     "currentRouteStops": "Бягучыя прыпынкі маршруту",
@@ -3034,6 +3125,8 @@
     "discoverPlaces": "Адкрыйце для сябе",
     "alesyaPicks": "Выбар Алесі",
     "startingPoint": "Пункт адпраўлення",
+    "start": "Старт",
+    "departurePoint": "Пункт адпраўлення",
     "addToRoute": "Дадаць у маршрут",
     "alesyaRoutePlaceholder": "Запытайце Алесю пра прыпынкі побач з {{city}}...",
     "duration": "Час",
@@ -3042,12 +3135,12 @@
     "alesyaInsight": "Парада Алесі",
     "free": "Бясплатна",
     "notSpecified": "Не пазначана",
-    "removeFromRoute": "Выдаліць з маршрута",
+    "removeFromRoute": "Выдаліць з маршруту",
     "editStop": "Рэдагаваць прыпынак",
     "reorderStop": "Змяніць парадак",
     "addedToRoute": "Дададзена ў маршрут",
     "alreadyInRoute": "Ужо ў маршруце",
-    "distanceFromDeparture": "{{km}} км ад {{city}}",
+    "distanceFromDeparture": "{{city}} — {{km}} км",
     "insightCastle": "{{name}} — абавязковае месца для аматараў замкаў. Архітэктура і наваколлі ўражваюць.",
     "insightPalace": "{{name}} — погляд на арыстакратычнае жыццё. Не прапусціце раскошныя інтэр'еры.",
     "insightChurch": "{{name}} — архітэктурная жамчужына. Атмасфера ўнутры сапраўды асаблівая.",
@@ -3058,7 +3151,7 @@
     "insightEstate": "{{name}} — прыгожая сядзіба з багатай гісторыяй. Тэрыторыя варта даследавання.",
     "insightDefault": "{{name}} — выдатнае месца для наведвання. Рэкамендую дадаць у маршрут.",
     "stepLabelTransport": "Транспарт",
-    "transportTitle": "Як вы аддаеце перавагу падарожнічаць?",
+    "transportTitle": "Як вам зручней падарожнічаць?",
     "transportCar": "Аўто",
     "transportTrain": "Цягнік",
     "transportBus": "Аўтобус",
@@ -3168,8 +3261,10 @@
     "summaryDestinationFallback": "Паездка па Беларусі",
     "summaryDates": "Даты",
     "summaryParticipants": "Удзельнікі",
-    "summaryDuration": "{{days}} дзён, {{nights}} начэй",
-    "summaryAdults": "{{count}} дарослых",
+    "summaryAdults_one": "{{count}} дарослы",
+    "summaryAdults_few": "{{count}} дарослыя",
+    "summaryAdults_many": "{{count}} дарослых",
+    "summaryAdults_other": "{{count}} дарослых",
     "summaryOpenPlanner": "Перайсці ў планіроўшчык",
     "summaryOpeningPlanner": "Адкрываем планіроўшчык…",
     "summaryCompleteFailed": "Не атрымалася захаваць паездку. Праверце інтэрнет і паспрабуйце зноў.",
@@ -3225,6 +3320,7 @@
     "trips": "Паездкі",
     "chatMessages": "Паведамленні ў чатах",
     "period": "Перыяд",
+    "periodDays": "{{days}} дзён",
     "allTime": "Увесь час",
     "platform": "Платформа",
     "newForPeriod": "+{{count}} за перыяд",
@@ -3309,6 +3405,7 @@
     "topPick": "Лепшы выбар",
     "restaurantsCatalog": "Рэстараны ў каталогу",
     "tripIdeas": "Ідэі для паездкі",
+    "transportOptions": "Варыянты транспарту",
     "trainDuration": "2 г 15 хв",
     "tourDuration": "Тур на 9 гадзін",
     "zeroBudgetNoStay": "0 BYN: начлег не дадаю",
@@ -3333,13 +3430,13 @@
     "support": "Падтрымка",
     "sentTitle": "Паведамленне адпраўлена!",
     "sentText": "Мы атрымалі ваша паведамленне і адкажам на працягу аднаго працоўнага дня.",
-    "sendAnother": "Адправіць іншы",
+    "sendAnother": "Адправіць яшчэ адно",
     "name": "Імя",
     "namePlaceholder": "Ваша імя",
     "emailPlaceholder": "your@email.com",
-    "subject": "Прадмет",
+    "subject": "Тэма",
     "subjectPlaceholder": "Тэма запыту",
-    "message": "паведамленне",
+    "message": "Паведамленне",
     "messagePlaceholder": "Апішыце сваё пытанне або ідэю...",
     "sending": "Адпраўка...",
     "send": "Адправіць паведамленне",
@@ -3351,7 +3448,7 @@
   "qr": {
     "inviteTitle": "QR-код запрашэння",
     "copyLink": "Скапіраваць спасылку",
-    "hint": "Адсканіруйце QR-код камерай тэлефона, каб далучыцца да паездкі",
+    "hint": "Адсканіруйце QR-код камерай тэлефона, каб далучыцца да паездкі. Па ім можа далучыцца адзін чалавек.",
     "downloadPng": "Спампаваць PNG",
     "viewTitle": "QR-код маршруту",
     "viewHint": "Адсканіруйце QR-код, каб адкрыць маршрут толькі для прагляду без права рэдагавання."
@@ -3359,13 +3456,13 @@
   "profileScreen": {
     "profile": "Профіль",
     "profileCenter": "Профільны цэнтр",
-    "backToDashboard": "Назад да прыборнай панэлі",
+    "backToDashboard": "Вярнуцца на галоўную",
     "sectionsAria": "Раздзелы профілю",
     "traveler": "Падарожнік",
     "initialsFallback": "VT",
-    "emailNotSet": "Адрас электроннай пошты не ўсталяваны",
-    "homeCityNotSet": "Родны горад не зададзены",
-    "avatarAria": "{{name}} аватар",
+    "emailNotSet": "Email не пазначаны",
+    "homeCityNotSet": "Горад пражывання не пазначаны",
+    "avatarAria": "Аватар {{name}}",
     "changeCover": "Змяніць вокладку",
     "notSet": "Не ўстаноўлена",
     "datesTbd": "Даты ўдакладняюцца",
@@ -3373,7 +3470,7 @@
     "nav": {
       "overview": "Агляд",
       "security": "Бяспека",
-      "billing": "План і аплата",
+      "billing": "Тарыф і аплата",
       "notifications": "Апавяшчэнні",
       "privacy": "Прыватнасць",
       "support": "Дапамога і падтрымка",
@@ -3382,8 +3479,8 @@
     "navShort": {
       "overview": "Агляд",
       "security": "Бяспека",
-      "billing": "Выстаўленне рахункаў",
-      "notifications": "Абвесткі",
+      "billing": "Аплата",
+      "notifications": "Апавяшчэнні",
       "privacy": "Прыватнасць",
       "support": "Даведка",
       "danger": "Небяспека"
@@ -3391,10 +3488,10 @@
     "fields": {
       "name": "Імя",
       "email": "Электронная пошта",
-      "homeCity": "Родны горад",
+      "homeCity": "Горад пражывання",
       "language": "мова",
       "timezone": "Часавы пояс",
-      "bio": "Біяграфія"
+      "bio": "Пра сябе"
     },
     "friend": {
       "fallbackName": "Новы сябар",
@@ -3424,7 +3521,7 @@
     "recentTrips": "Апошнія паездкі",
     "viewAll": "Паглядзець усе",
     "noTripsTitle": "Паездак пакуль няма",
-    "noTripsText": "Стварыце сваю першую паездку з прыборнай панэлі.",
+    "noTripsText": "Стварыце сваю першую паездку на панэлі кіравання.",
     "friends": "Сябры",
     "noFriendsTitle": "Пакуль няма сяброў",
     "noFriendsText": "Сябры, дададзеныя праз запрашэнні, з'явяцца тут.",
@@ -3436,10 +3533,10 @@
     "cancelChanges": "Адмяніць змены",
     "editing": "Рэдагаванне",
     "security": {
-      "emailVerification": "Праверка электроннай пошты",
-      "emailConfirmed": "Пацверджаны адрас электроннай пошты ўліковага запісу.",
+      "emailVerification": "Пацвярджэнне email",
+      "emailConfirmed": "Email акаўнта пацверджаны.",
       "emailNotConfirmed": "Адрас электроннай пошты не пацверджаны.",
-      "verified": "Праверана",
+      "verified": "Пацверджана",
       "verify": "Праверыць",
       "googleAccount": "Google уліковы запіс",
       "googleConnected": "Google уваход падключаны.",
@@ -3476,24 +3573,24 @@
       "push": "Push-апавяшчэнні",
       "pushDesc": "Хуткія напаміны аб актыўных паездках.",
       "tripReminders": "Напаміны пра паездкі",
-      "tripRemindersDesc": "Спатканні, перадачы, кантрольныя.",
-      "friendInvites": "Запрашэнні сяброў/групы",
-      "friendInvitesDesc": "Дзейнасць сацыяльнага планавання.",
-      "alesyaSuggestions": "Alesya прапановы",
-      "alesyaSuggestionsDesc": "AI падштурхоўвае дапаможны маршрут."
+      "tripRemindersDesc": "Даты, трансферы, чэк-лісты.",
+      "friendInvites": "Запрашэнні ад сяброў і груп",
+      "friendInvitesDesc": "Актыўнасць у сумесным планаванні.",
+      "alesyaSuggestions": "Прапановы ад Алесі",
+      "alesyaSuggestionsDesc": "Падказкі AI-памочніка па маршруце."
     },
     "privacy": {
       "profileVisibility": "Бачнасць профілю",
       "sharedTripsVisibility": "Бачнасць агульных паездак",
-      "friendDiscovery": "Адкрыццё сябра",
+      "friendDiscovery": "Пошук сяброў",
       "friendDiscoveryDesc": "Дазвольце сябрам знайсці вас па электроннай пошце/імені.",
       "analytics": "Аналітыка прадукту",
-      "analyticsDesc": "Падзяліцеся ананімным выкарыстаннем для якасці прадукту.",
-      "savePrivacy": "Захаваць прыватнасць",
+      "analyticsDesc": "Дзяліцеся ананімнымі данымі аб выкарыстанні, каб палепшыць якасць прадукту.",
+      "savePrivacy": "Захаваць налады прыватнасці",
       "exportData": "Экспартаваць мае даныя"
     },
     "visibility": {
-      "Public": "Грамадскі",
+      "Public": "Публічны",
       "Friends": "Сябры",
       "Private": "Прыватны",
       "InviteOnly": "Толькі па запрашэнні"
@@ -3504,30 +3601,30 @@
       "faqItems": {
         "createTrip": {
           "question": "Як стварыць паездку?",
-          "answer": "Вярніцеся ў раздзел «Мае паездкі», націсніце «Новая паездка», а потым выконвайце працэдуру стварэння паездкі."
+          "answer": "Вярніцеся ў раздзел «Мае паездкі», націсніце «Новая паездка» і выконвайце інструкцыі па стварэнні."
         },
         "inviteFriends": {
           "question": "Як запрасіць сяброў?",
-          "answer": "Адкрыйце \"Сябры\" на прыборнай панэлі, выкарыстоўвайце \"Дадаць сябра\", затым дадайце або скапіруйце спасылку на запрашэнне."
+          "answer": "Адкрыйце раздзел «Сябры» на панэлі кіравання, націсніце «Дадаць сябра», а затым дадайце або скапіруйце спасылку-запрашэнне."
         },
         "invoices": {
-          "question": "Дзе захоўваюцца рахункі-фактуры?",
-          "answer": "Рахункі-фактуры з'яўляюцца ў планах і выстаўленні рахункаў пасля інтэграцыі пастаўшчыка плацяжоў."
+          "question": "Дзе захоўваюцца рахункі?",
+          "answer": "Рахункі з'яўляюцца ў раздзеле «Тарыф і аплата» пасля падключэння плацежнага правайдара."
         }
       },
       "requestType": "Тып запыту",
-      "message": "паведамленне",
+      "message": "Паведамленне",
       "sendRequest": "Адправіць запыт",
       "recentRequests": "Апошнія запыты",
-      "noTickets": "Квіткоў у службу падтрымкі пакуль няма.",
+      "noTickets": "Зваротаў у падтрымку пакуль няма.",
       "types": {
-        "bug": "Справаздача пра памылку",
-        "support": "Звярніцеся ў службу падтрымкі",
+        "bug": "Паведаміць пра памылку",
+        "support": "Звязацца з падтрымкай",
         "feedback": "Зваротная сувязь"
       },
       "typeValues": {
-        "Bug report": "Справаздача пра памылку",
-        "Contact support": "Звярніцеся ў службу падтрымкі",
+        "Bug report": "Паведаміць пра памылку",
+        "Contact support": "Звязацца з падтрымкай",
         "Feedback": "Зваротная сувязь"
       }
     },
@@ -3538,7 +3635,7 @@
     "danger": {
       "deleteToken": "ВЫДАЛІЦЬ",
       "exportFirst": "Спачатку экспартуйце даныя",
-      "exportFirstDesc": "Спампуйце профіль/налады перад дэструктыўнымі дзеяннямі.",
+      "exportFirstDesc": "Спампуйце профіль і налады перад незваротнымі дзеяннямі.",
       "exportData": "Экспарт дадзеных",
       "logoutAllDevices": "Выйсці з акаўнта",
       "logoutAllDevicesDesc": "Завяршыць бягучы сеанс на гэтай прыладзе.",
@@ -3551,6 +3648,7 @@
       "nameRequired": "Патрабуецца імя.",
       "validEmailRequired": "Патрабуецца сапраўдны адрас электроннай пошты.",
       "profileSaved": "Профіль захаваны.",
+      "emailChangePending": "Профіль захаваны. Мы адправілі спасылку на {{email}}: пошта зменіцца, калі вы яе адкрыеце.",
       "verificationComplete": "Праверка пазначана як завершаная.",
       "googleDisconnected": "Google адключаны.",
       "googleConnected": "Google падключаны лакальна.",
@@ -3561,8 +3659,8 @@
       "privacySaved": "Налады прыватнасці захаваны.",
       "exportDownloaded": "Экспарт профілю спампаваны.",
       "supportMinChars": "Напішыце не менш за 8 сімвалаў.",
-      "supportCreated": "Заява ў службу падтрымкі створана.",
-      "dataExported": "Экспарт даных.",
+      "supportCreated": "Запыт у службу падтрымкі створаны.",
+      "dataExported": "Даныя экспартаваны.",
       "typeDeleteFirst": "Спачатку ўвядзіце {{token}}.",
       "localDeleted": "Лакальны профіль выдалены і сесія закрыта.",
       "avatarUpdated": "Аватар абноўлены.",
@@ -3611,6 +3709,7 @@
       "createTitle": "Стварыць новую паездку",
       "createText": "Пачніце планаваць сваю наступную прыгоду",
       "empty": "Паездак пакуль няма. Стварыце свой першы маршрут, каб убачыць яго тут.",
+      "loadError": "Не ўдалося загрузіць паездкі",
       "openTrip": "Адкрыць {{name}}",
       "datesNotSet": "Даты не ўстаноўлены",
       "untitled": "Падарожжа без назвы",
@@ -3628,9 +3727,9 @@
       "initialsFallback": "NF",
       "invitePending": "Запрашэнне чакае разгляду",
       "linkCopied": "Спасылка на запрашэнне скапіравана.",
-      "addTravelBuddy": "Дадаць сябра па падарожжы",
+      "addTravelBuddy": "Дадаць спадарожніка",
       "inviteLink": "Спасылка на запрашэнне",
-      "inviteLinkDesc": "Скапіруйце адзін раз і адпраўце куды заўгодна. Пры адкрыцці {{name}} можна падключыць у якасці прыяцеля.",
+      "inviteLinkDesc": "Скапіруйце адзін раз і адпраўце куды заўгодна. Калі {{name}} адкрые яе, вы зможаце стаць спадарожнікамі.",
       "copyInviteLink": "Скапіраваць спасылку на запрашэнне",
       "linkCreating": "Стварэнне спасылкі...",
       "linkCreatingHint": "Генеруем спасылку-запрашэнне, імгненне...",
@@ -3639,12 +3738,13 @@
       "sendInvite": "Адправіць запрашэнне",
       "searchPlaceholder": "Знайсці сяброў...",
       "addFriend": "Дадаць сябра",
-      "travelBuddies": "Мае падарожныя сябры",
-      "shared": "{{count}} абагулены",
-      "noMatch": "Няма супадзенняў сяброў {{query}}.",
+      "travelBuddies": "Мае спадарожнікі",
+      "shared": "агульных: {{count}}",
+      "noMatch": "Сяброў па запыце «{{query}}» не знойдзена.",
       "empty": "Пакуль няма сяброў. Запрасіце каго-небудзь для сумеснага планавання.",
       "inviteInvalid": "Спасылка-запрашэнне несапраўдная.",
-      "inviteInvalidOrExpired": "Спасылка-запрашэнне несапраўдная або мінула тэрмін.",
+      "inviteInvalidOrExpired": "Спасылка-запрашэнне несапраўдная або яе тэрмін скончыўся.",
+      "linkUnavailable": "Не ўдалося адкрыць запрашэнне: сервер не адказаў. Паспрабуйце яшчэ раз.",
       "alreadyFriends": "{{name}} ужо ў сябрах.",
       "friendAdded": "{{name}} дададзены ў сябры.",
       "sendRequest": "Адправіць заяўку",
@@ -3658,18 +3758,18 @@
     "news": {
       "title": "Навіны",
       "back": "Вярнуцца да навін",
-      "empty": "Пакуль няма навінавых артыкулаў. Неўзабаве праверце абнаўленні паездак.",
-      "featured": "Рэкамендаваны",
+      "empty": "Навін пакуль няма. Зазірніце пазней, каб даведацца пра абнаўленні для падарожжаў.",
+      "featured": "Рэкамендаванае",
       "fallbackTitle": "Абнаўленні паездак ад BELTRIP",
       "fallbackDesc": "Свежыя маршруты, парады і натхненне для вашай наступнай паездкі.",
       "latest": "Апошнія абнаўленні"
     },
     "plan": {
-      "openSettings": "Налады адкрытага плана",
-      "upgrade": "План абнаўлення"
+      "openSettings": "Адкрыць налады плана",
+      "upgrade": "Палепшыць план"
     },
     "profile": {
-      "traveler": "BELTRIP падарожнік",
+      "traveler": "Падарожнік BELTRIP",
       "initialsFallback": "VT",
       "view": "Паглядзець профіль",
       "yourProfile": "Ваш профіль",
@@ -3678,7 +3778,7 @@
     }
   },
   "faqPage": {
-    "title": "Часта задаюць пытанні",
+    "title": "Частыя пытанні",
     "subtitle": "Адказы пра BELTRIP, планы, уліковыя запісы і планаванне падарожжаў.",
     "items": [
       {
@@ -3751,7 +3851,7 @@
       },
       {
         "title": "Суправаджэнне",
-        "text": "У платным тарыфе куратар можа дапамагчы з білетамі, пражываннем, трансферамі і экскурсіямі."
+        "text": "У тарыфе «Суправаджэнне» куратар можа дапамагчы з білетамі, пражываннем, трансферамі і экскурсіямі."
       },
       {
         "title": "Хуткі старт",
@@ -3764,7 +3864,7 @@
     ]
   },
   "savedPosts": {
-    "title": "Захавана",
+    "title": "Захаванае",
     "subtitle": "Артыкулы, якія вы захавалі для наступнага чытання",
     "back": "Вярнуцца да захаваных",
     "saved": "Захавана",
@@ -3791,15 +3891,30 @@
     "name-asc": "Назва А-Я",
     "votes-desc": "Па галасах ↓"
   },
+  "dragAndDrop": {
+    "instructions": "Каб узяць элемент, націсніце прабел. Перамяшчайце яго стрэлкамі. Націсніце прабел яшчэ раз, каб адпусціць, або Escape, каб адмяніць.",
+    "started": "{{name}}: узята",
+    "over": "{{name}}: новае месца — {{target}}",
+    "dropped": "{{name}}: адпушчана",
+    "cancelled": "{{name}}: перамяшчэнне адменена"
+  },
   "theme": {
     "label": "Тэма афармлення",
     "light": "Светлая",
     "system": "Сістэмная",
-    "dark": "Цёмная"
+    "dark": "Цёмная",
+    "toLight": "Уключыць светлую тэму",
+    "toDark": "Уключыць цёмную тэму"
   },
   "errorBoundary": {
     "title": "Нешта пайшло не так",
     "message": "Адбылася непрадбачаная памылка."
+  },
+  "apiErrors": {
+    "timeout": "Сервер адказвае занадта доўга. Паспрабуйце яшчэ раз праз некалькі секунд.",
+    "network": "Сэрвіс BELTRIP часова недаступны. Праверце падключэнне да інтэрнэту і паспрабуйце зноў.",
+    "unavailable": "Сэрвіс BELTRIP часова недаступны. Паспрабуйце яшчэ раз праз некалькі секунд.",
+    "failed": "Не ўдалося выканаць запыт. Паспрабуйце яшчэ раз праз некалькі секунд."
   },
   "tripSkeleton": {
     "chat": "Загрузка чата",
@@ -3814,7 +3929,7 @@
   },
   "cookie": {
     "title": "Згода на файлы cookie",
-    "text": "Мы выкарыстоўваем кукі для працы сайта, аўтэнтыфікацыі і захавання мовы. Падрабязней — у Палітыцы прыватнасці.",
+    "text": "Мы выкарыстоўваем кукі для працы сайта, аўтэнтыфікацыі, захавання мовы і аналізу выкарыстання. Падрабязней — у Палітыцы канфідэнцыяльнасці.",
     "accept": "Прыняць",
     "dismiss": "Зачыніць"
   },
@@ -3841,8 +3956,8 @@
       "hotel": "Гатэль",
       "transfer": "Трансфер"
     },
-    "fieldRequired": "Назавіце ваша імя",
-    "emailRequired": "Пакажыце карэктны email",
+    "fieldRequired": "Укажыце ваша імя",
+    "emailRequired": "Укажыце карэктны email",
     "error": "Не ўдалося адправіць заяўку. Паспрабуйце зноў.",
     "formTitle": "Заяўка на суправаджэнне",
     "formSubtitle": "Мэнэджар звяжацца з вамі на працягу 24 гадзін",
@@ -3869,12 +3984,15 @@
     "submit": "Адправіць заяўку"
   },
   "smartTips": {
-    "prefsTitle": "Перавагі ўдзельнікаў",
-    "prefsDesc": "{{count}} удзельнік(аў) не ўказалі перавагі",
+    "prefsTitle": "Упадабанні ўдзельнікаў",
+    "prefsDesc_one": "{{count}} удзельнік не ўказаў упадабанні",
+    "prefsDesc_few": "{{count}} удзельнікі не ўказалі ўпадабанні",
+    "prefsDesc_many": "{{count}} удзельнікаў не ўказалі ўпадабанні",
+    "prefsDesc_other": "{{count}} удзельніка не ўказалі ўпадабанні",
     "fillPrefs": "Запоўніць",
     "datesTitle": "Даты паездкі",
     "datesDesc": "Укажыце даты паездкі для браніравання жылля і білетаў",
-    "setDates": "пазначыць даты",
+    "setDates": "Указаць даты",
     "optimizeTitle": "Алеся можа дапамагчы",
     "optimizeDesc": "Алеся можа падказаць, як зрабіць бягучы маршрут зручнейшым для групы",
     "optimizePrompt": "Падкажы, як зрабіць наш бягучы маршрут зручнейшым з улікам парадку пунктаў і лагістыкі",
@@ -3935,22 +4053,22 @@
       },
       {
         "title": "ІДЭАЛЬНЫЯ МАРШРУТЫ",
-        "description": "Мы аўтаматычна пабудуем ідэальны шлях, беражліва ўлічваючы густы, рытм і перавагі кожнага ўдзельніка вашай каманды."
+        "description": "Мы аўтаматычна пабудуем ідэальны шлях, беражліва ўлічваючы густы, рытм і ўпадабанні кожнага ўдзельніка вашай каманды."
       },
       {
-        "title": "БІЛЕТЫ І БЮДЖЭТ",
-        "description": "Усе набытыя білеты, неабходныя дакументы і дэталёвая зводка верагодных выдаткаў заўсёды пад рукой."
+        "title": "ТРАНСПАРТ І БЮДЖЭТ",
+        "description": "Варыянты транспарту і дэталёвая зводка верагодных выдаткаў заўсёды пад рукой."
       },
       {
-        "title": "БРАНІРАВАННЕ І ГІДЫ",
-        "description": "Знайдзіце прафесійнага гіда і забраніруйце найлепшыя гатэлі, лазні і іншыя месцы адпачынку, якія марыце наведаць."
+        "title": "МЕСЦЫ І АДПАЧЫНАК",
+        "description": "Знайдзіце рэстараны, аграсядзібы, парк-гатэлі і іншыя месцы адпачынку, якія марыце наведаць."
       }
     ]
   },
   "events": {
     "title": "ПАДЗЕІ",
     "dashboardTitle": "Падзеі",
-    "dashboardSubtitle": "Каляндар падзей BELTRIP — тая ж крыніца, што і на лендынгу.",
+    "dashboardSubtitle": "Падзеі Беларусі па днях і катэгорыях.",
     "dashboardCategories": "Катэгорыі падзей",
     "viewAll": "Паглядзець усе",
     "backHome": "Назад на галоўную",
@@ -3967,7 +4085,7 @@
     "archiveAvailable": "Адкрыйце архіў 2024, каб паглядзець падзеі з афіцыйнага дакумента.",
     "openArchive2024": "Адкрыць каляндар 2024",
     "dashboardAllEvents": "Усе мерапрыемствы ({{count}})",
-    "dashboardAllEventsHint": "Поўны набор картак, для якіх загружаныя фатаграфіі."
+    "dashboardAllEventsHint": "Падзеі на ўсе даты, па парадку."
   },
   "journal": {
     "title": "ЧАСОПІС",
@@ -3976,8 +4094,8 @@
     "subtitle": "Натхняльныя гісторыі, даведнікі і нататкі пра самыя цікавыя месцы. Даследуйце, плануйце і адкрывайце новыя гарызонты разам з намі."
   },
   "footer": {
-    "privacy": "Палітыка прыватнасці",
-    "terms": "Правілы карыстання",
+    "privacy": "Палітыка канфідэнцыяльнасці",
+    "terms": "Умовы выкарыстання",
     "contacts": "КАНТАКТЫ",
     "cooperation": "Супрацоўніцтва"
   },
@@ -4082,6 +4200,7 @@
       "searchPlaceholder": "Назва, горад або вобласць",
       "loading": "Загружаем правераны каталог…",
       "empty": "Паводле гэтых умоў правераных месцаў няма. Змяніце фільтры або напрамак.",
+      "more": "Паказаць яшчэ ({{count}})",
       "free": "Бясплатна",
       "fee": "Уваход {{amount}} BYN",
       "feeUnknown": "Цана не пацверджана"
@@ -4090,7 +4209,10 @@
       "title": "Папярэдні маршрут",
       "subtitle": "Ён захоўваецца толькі ў гэтай укладцы да пацвярджэння імпарту.",
       "mapLabel": "Карта папярэдняга маршруту",
-      "poiCount": "{{count}} турыстычных кропак",
+      "poiCount_one": "{{count}} турыстычная кропка",
+      "poiCount_few": "{{count}} турыстычныя кропкі",
+      "poiCount_many": "{{count}} турыстычных кропак",
+      "poiCount_other": "{{count}} турыстычнай кропкі",
       "distance": "Адлегласць",
       "duration": "У дарозе",
       "distanceValue": "≈ {{value}} км",
@@ -4125,6 +4247,7 @@
       "budget": "Увядзіце цэлае значэнне ад 0 да 1 000 000 BYN.",
       "poiRequired": "Выберыце хаця б адну турыстычную кропку.",
       "poiLimit": "Ліміт бясплатнага маршруту — 5 кропак. Выдаліце адну кропку, каб дадаць іншую.",
+      "zeroBudgetRemoved": "Месцы без пацверджанага бясплатнага ўваходу прыбраны: бюджэт паездкі 0 BYN.",
       "catalog": "Каталог часова недаступны.",
       "preview": "Не ўдалося праверыць маршрут.",
       "storage": "Браўзер не змог бяспечна захаваць чарнавік у гэтай укладцы."
@@ -4292,9 +4415,10 @@
     "error": "Не атрымалася адправіць заяўку. Праверце палі і паспрабуйце яшчэ раз."
   },
   "sharedTrip": {
+    "pageTitle": "Агульная паездка",
     "loading": "Загружаем маршрут…",
     "notFoundTitle": "Маршрут недаступны",
-    "notFoundText": "Спасылка скончылася, была адключана або паездка больш недаступная.",
+    "notFoundText": "Тэрмін дзеяння спасылкі скончыўся, яна была адключана або паездка больш недаступная.",
     "readOnly": "Толькі прагляд",
     "stops": "Пунктаў: {{count}}",
     "notice": "Гэта публічная спасылка толькі для прагляду. Яна не дае доступу да чату, удзельнікаў, бюджэту або рэдагавання паездкі.",
@@ -4332,9 +4456,10 @@
     "grantEscort": "Выдаць Escort на 30 дзён",
     "revoke": "Зняць тэставую падпіску",
     "loading": "Загрузка білінгу…",
+    "loadError": "Не ўдалося загрузіць тарыф",
     "inviteReason": "Вы далучыліся да групы, дзе кожны ўдзельнік аплачвае сваю падпіску.",
-    "groupAccessReason": "Для доступу да гэтай групы патрэбна дзейная падпіска або аплата арганізатарам.",
-    "organizerPending": "Арганізатар выбраў аплату ўсёй групы. Доступ адкрыецца пасля паспяховай аплаты арганізатарам.",
+    "groupAccessReason": "Уваход у групу бясплатны. Для групавога чата і Алесі патрэбна дзейная падпіска або аплата арганізатарам.",
+    "organizerPending": "Арганізатар выбраў аплату ўсёй групы. Платныя функцыі адкрыюцца пасля паспяховай аплаты арганізатарам.",
     "organizerCovered": "Гэтая паездка аплачана арганізатарам — доступ ужо адкрыты.",
     "individualInfo": "У гэтай групе кожны ўдзельнік выкарыстоўвае сваю платную падпіску.",
     "mockBadge": "ТЭСТАВЫ КОНТУР АПЛАТЫ",
@@ -4360,8 +4485,8 @@
     "invitePaymentTitle": "Хто аплачвае доступ удзельнікаў?",
     "invitePaymentOrganizer": "Я аплачваю ўсю групу",
     "invitePaymentIndividual": "Кожны ўдзельнік аплачвае сам",
-    "invitePaymentOrganizerHint": "Пасля аплаты арганізатара доступ адкрыецца ўсім удзельнікам гэтай групы, у тым ліку тым, хто далучыцца пазней.",
-    "invitePaymentIndividualHint": "Пасля прыняцця запрашэння кожны ўдзельнік аплачвае сваю падпіску перад доступам да працоўнай прасторы групы.",
+    "invitePaymentOrganizerHint": "Пасля аплаты арганізатара платныя функцыі адкрыюцца ўсім удзельнікам гэтай групы, у тым ліку тым, хто далучыцца пазней.",
+    "invitePaymentIndividualHint": "Удзельнікі ўваходзяць у групу бясплатна. Падпіску на групавы чат і Алесю кожны аплачвае сам.",
     "escortAccessTitle": "Суправаджэнне актыўнае",
     "escortAccessDesc": "Тарыф уключае персанальнае суправаджэнне. Адпраўце заяўку менеджару па гэтай паездцы або вашым акаўнце.",
     "escortRequest": "Пакінуць заяўку на суправаджэнне",
@@ -4373,6 +4498,7 @@
     "webpayPendingAction": "Аплата падключаецца"
   },
   "publicUi": {
+    "pageNotFound": "Старонка не знойдзена",
     "photoUnavailable": "Фота адсутнічае",
     "selectTripBeforeEvent": "Спачатку выберыце паездку, у маршрут якой трэба дадаць падзею.",
     "ratingOutOfFive": "Ацэнка {{rating}} з 5",
@@ -4381,6 +4507,8 @@
     "chooseMonth": "Выбраць месяц",
     "previousDate": "Папярэдні дзень",
     "nextDate": "Наступны дзень",
+    "previousPlace": "Папярэдняе месца",
+    "nextPlace": "Наступнае месца",
     "general": "Агульнае"
   }
 }

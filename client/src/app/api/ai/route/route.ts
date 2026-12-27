@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatCompletion, isAiConfigured } from "@/lib/aiProvider";
 import { appendRagToSystemPromptWithMeta } from "@/lib/ragContext";
+import { requireSession } from "@/lib/alesyaTripAccess";
+import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 
 type RouteLocale = "ru" | "be" | "en" | "zh";
 
@@ -143,7 +145,7 @@ function routeDays(context: unknown): number {
   if (!start || !end) return 3;
   const ms = new Date(`${end.slice(0, 10)}T00:00:00`).getTime() - new Date(`${start.slice(0, 10)}T00:00:00`).getTime();
   if (!Number.isFinite(ms) || ms < 0) return 3;
-  return Math.max(1, Math.min(14, Math.round(ms / 86_400_000) + 1));
+  return Math.max(1, Math.round(ms / 86_400_000) + 1);
 }
 
 function routeBudgetEstimate(selectedPlaces: RoutePlace[], context: unknown) {
@@ -276,7 +278,7 @@ function buildRoute(userMessage: string, selectedPlaces: RoutePlace[], context: 
       description: place.description,
       coordinates: place.coordinates,
       category: place.sourceCategory || place.category,
-      estimatedTime: place.duration,
+      estimatedTime: catalogLocalizedMeta(place, "duration", locale),
       estimatedCost: place.entryFee ?? 0,
       image: place.image,
     })),
@@ -287,6 +289,9 @@ function buildRoute(userMessage: string, selectedPlaces: RoutePlace[], context: 
 }
 
 export async function POST(req: NextRequest) {
+  const unauthorized = await requireSession(req);
+  if (unauthorized) return unauthorized;
+
   const fallbackLocale = routeLocale(req.cookies.get("vandrouka.language")?.value ?? req.headers.get("accept-language"));
   try {
     const { userMessage = "", context } = await req.json();

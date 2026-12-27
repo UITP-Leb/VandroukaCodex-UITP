@@ -1,3 +1,5 @@
+import { toDateInputValue } from "@/lib/dateUtils";
+
 export interface TripBudgetAllocation {
   transport: number;
   stay: number;
@@ -42,6 +44,8 @@ export interface TripRoutePlanning {
   dismissedSuggestedPlaceIds?: string[];
   /** Event IDs removed from route corridor recommendations, persisted per trip. */
   dismissedSuggestedEventIds?: string[];
+  routeBasis?: string;
+  routeEdited?: boolean;
   selectedPlaceModalId: string | null;
   lastAlesyaQuery: string;
 }
@@ -56,6 +60,8 @@ export interface TripCreationState {
   onboardingCompleted?: boolean;
   step: string;
   tripType: string | null;
+  /** How many people the trip is planned for, when it was stated before anybody joined. */
+  travelers?: number;
   selectedFriends: unknown[];
   emailInvites: unknown[];
   budgetMode: string;
@@ -69,6 +75,13 @@ export interface TripCreationState {
   travelDates: TripTravelDates;
   routePlanning: TripRoutePlanning;
   transport: TripTransportPlanning;
+}
+
+/** Real dates, not "in a week": a new trip must not move to the next day every day. */
+function dateInDays(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return toDateInputValue(date);
 }
 
 export const DEFAULT_TRIP_CREATION_STATE: TripCreationState = {
@@ -91,15 +104,17 @@ export const DEFAULT_TRIP_CREATION_STATE: TripCreationState = {
     city: "Minsk",
     country: "Belarus",
     source: "default",
+    lat: 53.9006,
+    lng: 27.559,
   },
   selectedTripGoal: "culture",
   selectedTripGoals: ["culture"],
   customTripGoal: "",
   travelDates: {
-    startDate: "auto +7 days",
-    endDate: "auto +14 days",
-    departureDate: "auto +7 days",
-    returnDate: "auto +14 days",
+    startDate: dateInDays(7),
+    endDate: dateInDays(14),
+    departureDate: dateInDays(7),
+    returnDate: dateInDays(14),
     flexibleDates: false,
   },
   routePlanning: {

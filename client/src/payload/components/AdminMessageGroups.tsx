@@ -14,6 +14,7 @@ type Message = {
   text: string;
   type: string;
   is_deleted: boolean;
+  deleted_by_participant: boolean;
   created_at: string;
   edited_at: string | null;
 };
@@ -141,17 +142,17 @@ export default function AdminMessageGroups({ search }: { search: string }) {
               {message.author_email && <small>{message.author_email}</small>}
               <time dateTime={message.created_at}>{datetime(message.created_at)}</time>
               <span className="vandrouka-status-pill is-neutral">{messageType[message.type] ?? message.type}</span>
-              {message.is_deleted && <span className="vandrouka-status-pill is-danger">Скрыто</span>}
+              {message.is_deleted && <span className="vandrouka-status-pill is-danger">{message.deleted_by_participant ? "Удалил участник" : "Скрыто"}</span>}
               {message.edited_at && <small title={datetime(message.edited_at)}>Изменено</small>}
             </div>
             <p className="vandrouka-message-text">{message.text || (message.type === "poll" ? "Опрос / вложение — подробности в JSON" : "Текст отсутствует")}</p>
           </div>
           <div className="vandrouka-message-actions">
             <button type="button" className="vandrouka-button is-secondary is-small" onClick={() => setSelectedJson(message)}>JSON</button>
-            <button type="button" className={`vandrouka-button ${message.is_deleted ? "is-secondary" : "is-danger-ghost"} is-small`}
+            {!message.deleted_by_participant && <button type="button" className={`vandrouka-button ${message.is_deleted ? "is-secondary" : "is-danger-ghost"} is-small`}
               disabled={Boolean(busyMessage)} onClick={() => void moderate(message)}>
               {busyMessage === message.id ? "Сохраняем…" : message.is_deleted ? "Восстановить" : "Скрыть"}
-            </button>
+            </button>}
           </div>
         </div>)}
         {!loadingChild && current && <footer className="vandrouka-pagination">

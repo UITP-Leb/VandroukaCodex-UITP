@@ -1,5 +1,7 @@
-import { QaReport, assert, assertQaIdentity, baseUrl, bearer, request, runId } from "./lib.mjs";
+import { QaReport, apiUrl, assert, assertQaIdentity, baseUrl, bearer, request, runId } from "./lib.mjs";
 import { randomUUID } from "node:crypto";
+import net from "node:net";
+import { runAdminChecks } from "./admin-checks.mjs";
 
 const report = new QaReport("api");
 const credentials = ["ORGANIZER", "ORGANIZER_B", "MEMBER", "OUTSIDER", "CURATOR"].map((role) => ({
@@ -26,6 +28,7 @@ const guestPoiIds = [
   "qa-poi-vitebsk-culture",
 ];
 const groupTripId = "20000000-0000-4000-8000-000000000002";
+const departureStopId = "30000000-0000-4000-8000-000000000001";
 const mirStopId = "30000000-0000-4000-8000-000000000002";
 const guestInput = {
   draftId: guestDraftId,
@@ -43,6 +46,19 @@ const guestInput = {
 await report.check("health", async () => {
   const { response, body } = await request("/api/health");
   assert(response.status === 200 && body?.ok === true, `health ${response.status}`);
+  // The load scripts decide by this value whether they may start.
+  assert(body.environment === "qa", `health environment ${body.environment}`);
+});
+await report.check("API listens on its own loopback address only", async () => {
+  const { hostname, port } = new URL(apiUrl);
+  if (hostname !== "127.0.0.1") return { skipped: "the API runs elsewhere" };
+  // The second loopback address answers only when a service listens on every address.
+  const answered = await new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.2", port: Number(port), timeout: 3_000 }, () => { socket.destroy(); resolve(true); });
+    socket.on("error", () => resolve(false));
+    socket.on("timeout", () => { socket.destroy(); resolve(false); });
+  });
+  assert(!answered, "the API answers on another address");
 });
 await report.check("unknown API returns JSON 404", async () => {
   const { response, body } = await request(`/api/qa-missing-${Date.now()}`);
@@ -115,7 +131,7 @@ await report.check("catalog public visibility and metadata provenance", async ()
 
   const licensed = await request("/api/locations/catalog?ids=qa-poi-mir-culture");
   const place = licensed.body?.items?.[0];
-  assert(licensed.response.status === 200 && place?.image?.endsWith("/photo.webp"), `licensed photo ${licensed.response.status}`);
+  assert(licensed.response.status === 200 && /\/photo\.webp\?v=./.test(place?.image ?? ""), `licensed photo ${licensed.response.status}`);
   assert(place.photo?.attribution === "QA Photographer" && place.photo?.license === "cc-by-4.0" && place.photo?.sourceUrl === "https://example.test/mir-source", "licensed photo provenance missing");
 
   const unlicensedPhoto = await request("/api/locations/catalog/qa-poi-naliboki-nature/photo.webp");
@@ -135,6 +151,22 @@ await report.check("security headers", async () => {
   const response = await fetch(`${baseUrl}/ru/auth`, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
   const missing = ["strict-transport-security", "x-content-type-options", "content-security-policy", "referrer-policy"].filter((name) => !response.headers.get(name));
   assert(missing.length === 0, `missing headers: ${missing.join(", ")}`);
+});
+await report.check("Auth.js returns the browser to the platform under test", async () => {
+  const csrf = await fetch(`${baseUrl}/api/auth/csrf`, { signal: AbortSignal.timeout(20_000) });
+  const { csrfToken } = await csrf.json();
+  const cookies = csrf.headers.getSetCookie().map((cookie) => cookie.split(";", 1)[0]);
+  // Over plain HTTP a browser drops cookies with these prefixes, and no sign-in could end.
+  assert(csrfToken && cookies.every((cookie) => !/^__(?:Host|Secure)-/.test(cookie)), `Auth.js cookies ${cookies.map((cookie) => cookie.split("=", 1)[0])}`);
+  const signedOut = await fetch(`${baseUrl}/api/auth/signout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Auth-Return-Redirect": "1", Cookie: cookies.join("; ") },
+    body: new URLSearchParams({ csrfToken, callbackUrl: `${baseUrl}/ru/auth` }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const { url } = await signedOut.json();
+  // Next names every loopback address "localhost".
+  assert(url.replace("//localhost:", "//127.0.0.1:").startsWith(baseUrl.replace("//localhost:", "//127.0.0.1:")), `sign-out leads to ${url}`);
 });
 await report.check("tampered bearer token rejected", async () => {
   const { response } = await request("/api/auth/me", { headers: bearer("not.a.valid.jwt") });
@@ -168,8 +200,10 @@ await report.check("forged OAuth exchange is rejected", async () => {
 await report.check("guest planner catalog is bounded and public-safe", async () => {
   const { response, body } = await request("/api/guest-planner/catalog?destination=belarus&limit=24&page=1&locale=en");
   assert(response.status === 200 && Array.isArray(body?.items) && body.items.length > 0 && body.items.length <= 24, `guest catalog ${response.status}`);
-  const allowed = new Set(["id", "name", "names", "description", "category", "rating", "duration", "coordinates", "city", "region", "entryFee", "priceDetails", "isFree", "image"]);
+  const allowed = new Set(["id", "name", "names", "description", "category", "rating", "duration", "coordinates", "city", "region", "entryFee", "priceDetails", "isFree", "image", "photoCredit"]);
   assert(body.items.every((item) => Object.keys(item).every((key) => allowed.has(key))), "guest catalog exposed internal fields");
+  // What a CC BY photo has to be shown with, and nothing else about its rights.
+  assert(body.items.every((item) => Object.keys(item.photoCredit ?? {}).every((key) => ["attribution", "license", "sourceUrl"].includes(key))), "guest catalog exposed photo fields");
   assert(body.items.every((item) => item.coordinates[0] >= 51.2 && item.coordinates[0] <= 56.2 && item.coordinates[1] >= 23.1 && item.coordinates[1] <= 32.9), "guest catalog exposed foreign POI");
 });
 await report.check("guest planner builds one and five POI previews", async () => {
@@ -270,6 +304,57 @@ if (!hasCredentials) {
     assert(winners.length === 1 && rejected.length === 1, `refresh race statuses ${attempts.map(({ response }) => response.status).join(",")}`);
     sessions.OUTSIDER = { ...sessions.OUTSIDER, ...winners[0].body };
   });
+  await report.check("password recovery sends a letter with a link and tells nothing about unknown addresses", async () => {
+    const { email, password } = credentials.find((item) => item.role === "MEMBER");
+    const unknown = `qa-nobody-${randomUUID()}@example.test`;
+    const lettersTo = async (address) => (await (await fetch(`${process.env.QA_FAKE_URL}/events`)).json()).mail.filter((letter) => letter.recipient === address);
+    const before = (await lettersTo(email)).length;
+    const [stranger, known] = [unknown, email].map((address) => request("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email: address }) }));
+    const answers = await Promise.all([stranger, known]);
+    assert(answers.every(({ response, text }) => response.status === 200 && text === answers[0].text), `recovery answers ${answers.map(({ response }) => response.status)}`);
+    let letters = [];
+    for (let attempt = 0; attempt < 40 && letters.length === 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      letters = (await lettersTo(email)).slice(before);
+    }
+    assert(letters.length === 1 && letters[0].hasLocalLink, `recovery letters ${letters.length}`);
+    assert((await lettersTo(unknown)).length === 0, "an unknown address received a letter");
+    // The link itself, its single use and the end of the open sessions: server/scripts/testAuthAccounts.ts.
+    const guessed = await request("/api/auth/reset-password", { method: "POST", body: JSON.stringify({ token: randomUUID(), password: "qa-guessed-password" }) });
+    assert(guessed.response.status === 400, `guessed recovery link ${guessed.response.status}`);
+    const login = await request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+    assert(login.response.status === 200, `the old password must work until a new one is set ${login.response.status}`);
+  });
+  await report.check("trial payment belongs to its payer and gives nothing until it is paid", async () => {
+    const payer = bearer(sessions.OUTSIDER.accessToken);
+    const plan = async () => (await request("/api/billing/me", { headers: payer })).body?.tier;
+    const before = await plan();
+    const { provider } = (await request("/api/billing/plans")).body;
+    const order = { tier: "PAID", period: "monthly", paymentMethod: "card", targetKind: "user", idempotencyKey: `${runId}-${randomUUID()}` };
+    const anonymous = await request("/api/billing/checkout", { method: "POST", body: JSON.stringify(order) });
+    assert(anonymous.response.status === 401, `anonymous checkout ${anonymous.response.status}`);
+    const created = await request("/api/billing/checkout", { method: "POST", headers: payer, body: JSON.stringify(order) });
+    if (!provider.mockAvailable) {
+      // A production build has no trial payments, and the real ones wait for the contract with the bank.
+      assert(created.response.status === 503 && created.body?.code, `checkout without a provider ${created.response.status}`);
+      assert(await plan() === before, "a refused checkout changed the plan");
+      return { trialPayments: false };
+    }
+    const paymentId = created.body?.payment?.id;
+    assert(created.response.status === 201 && paymentId, `checkout ${created.response.status}`);
+    const repeated = await request("/api/billing/checkout", { method: "POST", headers: payer, body: JSON.stringify(order) });
+    assert(repeated.body?.payment?.id === paymentId, "a repeated request opened a second payment");
+    const path = `/api/billing/payments/${paymentId}`;
+    const own = await request(path, { headers: payer });
+    const foreign = await request(path, { headers: bearer(sessions.MEMBER.accessToken) });
+    assert(own.response.status === 200 && foreign.response.status === 404, `payment reads ${own.response.status}/${foreign.response.status}`);
+    const resolve = (session, outcome) => request(`/api/billing/mock/payments/${paymentId}/resolve`, { method: "POST", headers: bearer(session.accessToken), body: JSON.stringify({ outcome }) });
+    const stolen = await resolve(sessions.MEMBER, "paid");
+    const cancelled = await resolve(sessions.OUTSIDER, "cancelled");
+    assert(stolen.response.status === 403 && cancelled.response.status === 200, `payment outcomes ${stolen.response.status}/${cancelled.response.status}`);
+    assert(await plan() === before, "an unpaid order changed the plan");
+    return { trialPayments: true };
+  });
   await report.check("curator lists only assigned trips and reads allowed summaries", async () => {
     const listed = await request("/api/trips", { headers: bearer(sessions.CURATOR.accessToken) });
     assert(listed.response.status === 200 && Array.isArray(listed.body), `curator list ${listed.response.status}`);
@@ -364,7 +449,7 @@ if (!hasCredentials) {
     assert(statuses[0] === 200 && statuses[1] === 409, `participant revision race ${statuses.join(",")}`);
     assert(raced.find(({ response }) => response.status === 409)?.body?.code === "PARTICIPANT_PLAN_REVISION_CONFLICT", "participant revision conflict code missing");
   });
-  await report.check("organizer may coordinate participants while domestic flights stay hidden", async () => {
+  await report.check("organizer may coordinate participants, domestic flights and stops that are no sights are refused", async () => {
     const snapshot = await request(`/api/trips/${groupTripId}/participant-transport`, { headers: bearer(sessions.ORGANIZER.accessToken) });
     const member = snapshot.body.participants.find((participant) => participant.userId === sessions.MEMBER.user.id);
     const current = snapshot.body.plans.find((plan) => plan.membershipId === member.membershipId);
@@ -402,6 +487,21 @@ if (!hasCredentials) {
       }),
     });
     assert(domesticFlight.response.status === 422 && domesticFlight.body?.code === "DOMESTIC_FLIGHT_HIDDEN", `domestic participant flight ${domesticFlight.response.status}/${domesticFlight.body?.code}`);
+    // The first stop of the trip is the departure abroad, not a sight.
+    const toDeparture = await request(`/api/trips/${groupTripId}/participant-transport/${member.membershipId}`, {
+      method: "PUT",
+      headers: bearer(sessions.ORGANIZER.accessToken),
+      body: JSON.stringify({
+        revision: coordinated.body.plan.revision,
+        originQuery: "Minsk, Belarus",
+        returnQuery: "Minsk, Belarus",
+        destinationStopId: departureStopId,
+        outboundAt: "2026-08-10T06:00:00.000Z",
+        returnAt: "2026-08-13T18:00:00.000Z",
+        mode: "car",
+      }),
+    });
+    assert(toDeparture.response.status === 422 && toDeparture.body?.code === "DESTINATION_NOT_BELARUS_POI", `participant destination ${toDeparture.response.status}/${toDeparture.body?.code}`);
   });
   await report.check("guest draft creates no trip before confirmed import", async () => {
     const before = await request(`/api/trips/${guestDraftId}`, { headers: bearer(sessions.ORGANIZER.accessToken) });
@@ -487,6 +587,15 @@ if (!hasCredentials) {
     assert(first.response.status === 200 && second.response.status === 200, `accept ${first.response.status}/${second.response.status}`);
     assert(second.body?.alreadyAccepted === true, "repeat accept was not idempotent");
   });
+  await report.check("an unused invite link is repeated and survives a visit of the organizer", async () => {
+    const link = () => request(`/api/trips/${createdTripId}/invite-link`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: "{}" });
+    const [first, again] = [await link(), await link()];
+    assert(first.response.status === 201 && first.body.url === again.body.url, `repeated link ${first.response.status}/${again.response.status}`);
+    const path = `/api/trips/invites/${encodeURIComponent(new URL(first.body.url).searchParams.get("token"))}`;
+    const own = await request(`${path}/accept`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: "{}" });
+    const preview = await request(path);
+    assert(own.response.status === 200 && own.body?.alreadyAccepted === true && preview.body?.status === "pending", `organizer visit ${own.response.status}/${preview.body?.status}`);
+  });
   await report.check("member cannot invite", async () => {
     const { response } = await request(`/api/trips/${createdTripId}/invite`, {
       method: "POST",
@@ -522,8 +631,12 @@ if (!hasCredentials) {
     });
   }
   await report.check("budget zero persists", async () => {
-    const { response } = await request(`/api/trips/${createdTripId}/budget`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ totalBudget: 0, currency: "BYN" }) });
-    assert(response.status === 200, `budget ${response.status}`);
+    // Zero after another amount: a new trip may already have no budget.
+    for (const totalBudget of [700, 0]) {
+      const { response } = await request(`/api/trips/${createdTripId}/budget`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ totalBudget, currency: "BYN" }) });
+      const saved = await request(`/api/trips/${createdTripId}/budget`, { headers: bearer(sessions.ORGANIZER.accessToken) });
+      assert(response.status === 200 && saved.body?.total_budget === totalBudget, `budget ${totalBudget}: ${response.status}, saved ${saved.body?.total_budget}`);
+    }
   });
   await report.check("budget accepts totals above the former 5000 BYN cap", async () => {
     const { response } = await request(`/api/trips/${createdTripId}/budget`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ totalBudget: 5001, currency: "BYN" }) });
@@ -580,6 +693,9 @@ if (!hasCredentials) {
     const { response, body } = await request(`/api/trips/${createdTripId}/messages`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ text: `${runId} chat`, type: "user" }) });
     assert([200, 201].includes(response.status) && body?.id, `chat ${response.status}`);
     createdMessageId = body.id;
+    const seen = await request(`/api/trips/${createdTripId}/messages`, { headers: bearer(sessions.MEMBER.accessToken) });
+    const saved = seen.body?.items?.find((message) => message.id === createdMessageId);
+    assert(saved?.text === `${runId} chat`, `the member reads ${seen.response.status}/${JSON.stringify(saved ?? null)}`);
   });
   await report.check("message owner edit/reaction/delete", async () => {
     const edited = await request(`/api/trips/${createdTripId}/messages/${createdMessageId}`, { method: "PATCH", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ text: `${runId} edited` }) });
@@ -590,12 +706,48 @@ if (!hasCredentials) {
     assert([200, 204].includes(removed.response.status), `message delete ${removed.response.status}`);
     createdMessageId = null;
   });
+  await report.check("poll counts one changeable vote of every member", async () => {
+    const polls = `/api/trips/${createdTripId}/polls`;
+    const created = await request(polls, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ question: `${runId} poll`, options: ["Mir", "Brest"] }) });
+    const [mir, brest] = created.body?.poll?.options ?? [];
+    assert(created.response.status === 200 && mir && brest, `poll create ${created.response.status}`);
+    const vote = (session, optionId) => request(`${polls}/${created.body.id}/vote`, { method: "POST", headers: bearer(session.accessToken), body: JSON.stringify({ optionId }) });
+    const statuses = [];
+    for (const [session, option] of [[sessions.ORGANIZER, mir.id], [sessions.MEMBER, brest.id], [sessions.MEMBER, mir.id], [sessions.MEMBER, "missing"], [sessions.OUTSIDER, brest.id]]) {
+      statuses.push((await vote(session, option)).response.status);
+    }
+    assert(statuses.join() === "200,200,200,400,404", `poll votes ${statuses}`);
+    const { body } = await request(`/api/trips/${createdTripId}/messages`, { headers: bearer(sessions.MEMBER.accessToken) });
+    const stored = body.items.find((message) => message.id === created.body.id);
+    const votes = stored.poll.options.map((option) => option.voterIds);
+    assert(JSON.stringify(votes) === JSON.stringify([[sessions.ORGANIZER.user.id, sessions.MEMBER.user.id], []]), `stored votes ${votes.map((voters) => voters.length)}`);
+  });
+  let publicTripToken = null;
+  const openPublicTrip = () => request(`/api/trips/shared/${publicTripToken}`);
+  await report.check("public link shows the plan without the group and its money", async () => {
+    const path = `/api/trips/${createdTripId}/share-link`;
+    const foreign = await request(path, { method: "POST", headers: bearer(sessions.OUTSIDER.accessToken), body: "{}" });
+    const created = await request(path, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: "{}" });
+    assert(foreign.response.status === 404 && created.response.status === 201, `public link ${foreign.response.status}/${created.response.status}`);
+    const link = new URL(created.body.url);
+    assert(link.origin === baseUrl, `public link leads to ${link.origin}`);
+    publicTripToken = link.pathname.split("/").pop();
+    const page = await fetch(link, { signal: AbortSignal.timeout(20_000) });
+    const { response, body, text } = await openPublicTrip();
+    assert(page.status === 200 && response.status === 200 && body.readOnly === true && body.trip.name === runId, `public trip ${page.status}/${response.status}`);
+    const leaked = [sessions.ORGANIZER, sessions.MEMBER].flatMap(({ user }) => [user.id, user.email]).filter((value) => text.includes(value));
+    assert(leaked.length === 0 && !/budget|member|expense/i.test(Object.keys(body).concat(Object.keys(body.trip)).join()), "public trip shows people or money");
+    const guessed = await request(`/api/trips/shared/${"0".repeat(publicTripToken.length)}`);
+    assert(guessed.response.status === 404, `guessed public link ${guessed.response.status}`);
+  });
   await report.check("closed group is read-only and organizer can restore it", async () => {
     const closed = await request(`/api/trips/${createdTripId}/group/status`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ status: "closed" }) });
     const blocked = await request(`/api/trips/${createdTripId}/messages`, { method: "POST", headers: bearer(sessions.MEMBER.accessToken), body: JSON.stringify({ text: "must not persist" }) });
     const history = await request(`/api/trips/${createdTripId}/messages`, { headers: bearer(sessions.MEMBER.accessToken) });
     const restored = await request(`/api/trips/${createdTripId}/group/status`, { method: "POST", headers: bearer(sessions.ORGANIZER.accessToken), body: JSON.stringify({ status: "active" }) });
     assert(closed.response.status === 200 && blocked.response.status === 409 && history.response.status === 200 && restored.response.status === 200, `group lifecycle ${closed.response.status}/${blocked.response.status}/${history.response.status}/${restored.response.status}`);
+    const shared = await openPublicTrip();
+    assert(shared.response.status === 404, `public link of a group that was closed ${shared.response.status}`);
   });
   await report.check("organizer removes member and access is revoked", async () => {
     const removed = await request(`/api/trips/${createdTripId}/members/${sessions.MEMBER.user.id}`, { method: "DELETE", headers: bearer(sessions.ORGANIZER.accessToken) });
@@ -610,6 +762,7 @@ if (!hasCredentials) {
     const read = await request(`/api/trips/${createdTripId}`, { headers: bearer(sessions.MEMBER.accessToken) });
     assert(accepted.response.status === 200 && left.response.status === 204 && read.response.status === 404, `member leave ${accepted.response.status}/${left.response.status}/${read.response.status}`);
   });
+  await runAdminChecks(report, sessions.ORGANIZER.accessToken);
   await report.check("cleanup isolated trip", async () => {
     assert(String(runId).startsWith("qa-release-"), "unsafe cleanup prefix");
     const { response } = await request(`/api/trips/${createdTripId}`, { method: "DELETE", headers: bearer(sessions.ORGANIZER.accessToken) });

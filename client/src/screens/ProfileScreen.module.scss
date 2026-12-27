@@ -125,6 +125,11 @@
   object-position: left center;
 }
 
+/* The logo is dark blue on a transparent ground: swap light and dark, keep the hue. */
+:global([data-theme="dark"]) :is(.desktopBrandLogo, .mobileBrandLogo) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .backDashboard {
   min-height: 42px;
   padding: 0 16px;
@@ -225,8 +230,9 @@
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
+  // The gradient is the same in both themes, and so are the letters on it.
   background: linear-gradient(135deg, #7c516e, #4d7895);
-  color: var(--c-text-inverse);
+  color: #fff;
   font-weight: 900;
   letter-spacing: 0;
 }
@@ -270,7 +276,8 @@
 
   > .sectionNav {
     position: sticky;
-    top: 24px;
+    // Below .desktopTop, which sticks too.
+    top: calc(72px + 24px);
     align-self: start;
     padding: 12px;
     border: 1px solid var(--c-plum-border);
@@ -805,6 +812,11 @@
     outline: 0;
     padding: 0 14px;
     box-shadow: none;
+
+    &:focus {
+      border-color: var(--c-brand);
+      box-shadow: 0 0 0 3px var(--c-brand-ring);
+    }
   }
 
   select {
@@ -1189,6 +1201,10 @@
     color: #7f1d1d;
   }
 
+  :global([data-theme="dark"]) & h2 {
+    color: var(--c-danger);
+  }
+
   p {
     color: var(--c-plum-text-muted);
   }
@@ -1209,6 +1225,8 @@
 @media (max-width: $bp-lg) {
   .page {
     grid-template-columns: 1fr;
+    // Spare height of a short section goes below the content, not into the header.
+    align-content: start;
   }
 
   .sidebar,
@@ -1485,8 +1503,14 @@
 }
 
 @media (max-width: 340px) {
+  // Only the icon fits, the name stays for screen readers.
   .mobileBottom button span {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .mobileBottom button {

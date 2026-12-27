@@ -5,11 +5,12 @@ import { Calendar, MapPin, Plus, Receipt, Trash2, Users, Wallet } from "lucide-r
 import { useTranslation } from "react-i18next";
 import { Avatar, AvatarGroup } from "@/components/ui";
 import { useTripsStore } from "@/store/tripsStore";
+import { tripEstimate } from "@/hooks/useTripEstimateSummary";
 import { useShallow } from "zustand/react/shallow";
 import { getListedTrips } from "@/lib/tripList";
 import { useAuthStore } from "@/store/authStore";
 import { showToast } from "@/lib/toast";
-import { getLastChatPreview, getTripProgress } from "@/lib/groupTripProgress";
+import { getLastChatPreview, getTripProgress, getTripTiming } from "@/lib/groupTripProgress";
 import { cn } from "@/lib/utils";
 import { toDateInputValue } from "@/lib/dateUtils";
 import styles from "./GroupTripList.module.scss";
@@ -19,13 +20,6 @@ interface GroupTripListProps {
   compact?: boolean;
 }
 
-function dateKeyToUtcMs(value: string): number | null {
-  const key = toDateInputValue(value);
-  if (!key) return null;
-  const [year, month, day] = key.split("-").map(Number);
-  return Date.UTC(year, month - 1, day);
-}
-
 function isTripDateActive(endDate?: string): boolean {
   if (!endDate) return true;
   const endKey = toDateInputValue(endDate);
@@ -33,22 +27,15 @@ function isTripDateActive(endDate?: string): boolean {
   return !endKey || endKey >= todayKey;
 }
 
-function daysUntilDate(endDate?: string): number | null {
-  if (!endDate) return null;
-  const end = dateKeyToUtcMs(endDate);
-  const today = dateKeyToUtcMs(toDateInputValue(new Date()));
-  if (end == null || today == null) return null;
-  return Math.ceil((end - today) / 86_400_000);
-}
-
 export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListProps) {
   const { t } = useTranslation();
-  const { trips, activeTrip, setActiveTrip, createTrip, deleteTrip } = useTripsStore(
+  const { trips, activeTrip, setActiveTrip, createTrip, patchCreationState, deleteTrip } = useTripsStore(
     useShallow((s) => ({
       trips: s.trips,
       activeTrip: s.activeTrip,
       setActiveTrip: s.setActiveTrip,
       createTrip: s.createTrip,
+      patchCreationState: s.patchCreationState,
       deleteTrip: s.deleteTrip,
     }))
   );
@@ -56,6 +43,7 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
   const { user } = useAuthStore();
   const [creating, setCreating] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Сортируем: сначала активные (с датами в будущем или текущие), потом завершенные
   const sortedTrips = useMemo(() => {
@@ -96,27 +84,33 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
 
   const handleCreate = async () => {
     if (creating) return;
-    const currentTrip = trips.find((tr) => tr.id === activeTrip);
-    if (currentTrip && currentTrip.routePoints.length === 0 && currentTrip.aiMessages.length <= 1) {
-      showToast.info(t("componentExtra.describeTrip"));
-      return;
-    }
     setCreating(true);
     try {
       const id = await createTrip(t("groupsMessenger.newGroup"));
+      // A group made here never goes through the wizard: without the mark every list hides it as a draft.
+      await patchCreationState(id, { tripType: "friends", onboardingCompleted: true });
       setActiveTrip(id);
       onSelectTrip?.(id);
       showToast.success(t("groupsMessenger.groupCreated"));
+    } catch {
+      showToast.error(t("tripWorkspace.chat.actionFailed"));
     } finally {
       setCreating(false);
     }
   };
 
   const confirmDelete = async () => {
-    if (!confirmDeleteId) return;
-    await deleteTrip(confirmDeleteId).catch(console.error);
-    showToast.success(t("trips.deleted"));
-    setConfirmDeleteId(null);
+    if (!confirmDeleteId || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteTrip(confirmDeleteId);
+      showToast.success(t("trips.deleted"));
+      setConfirmDeleteId(null);
+    } catch {
+      showToast.error(t("tripWorkspace.settings.deleteTripError"));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -141,10 +135,10 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
         <div className={styles.confirmBox}>
           <p>{t("trips.deleteConfirm")}</p>
           <div className={styles.confirmActions}>
-            <button type="button" onClick={() => setConfirmDeleteId(null)}>
+            <button type="button" onClick={() => setConfirmDeleteId(null)} disabled={deleting}>
               {t("common.cancel")}
             </button>
-            <button type="button" className={styles.confirmOk} onClick={confirmDelete}>
+            <button type="button" className={styles.confirmOk} onClick={confirmDelete} disabled={deleting}>
               {t("common.delete")}
             </button>
           </div>
@@ -166,15 +160,15 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                 {activeTrips.map((trip) => {
                   const memberCount = trip.members?.length ?? 0;
                   const isActive = trip.id === activeTrip;
-                  const preview = getLastChatPreview(trip);
+                  const preview = getLastChatPreview(trip, t);
                   const progress = getTripProgress(trip);
                   const avatars = [
                     { id: user?.id ?? "me", name: user?.name ?? "", avatar: user?.avatar },
                     ...(trip.members ?? []).filter((m) => m.id !== user?.id).slice(0, 2),
                   ];
                   const pointCount = trip.route?.points?.length ?? trip.routePoints?.length ?? 0;
-                  const estimate = trip.route?.budget?.total ?? trip.totalBudget ?? 0;
-                  const daysLeft = daysUntilDate(trip.endDate);
+                  const estimate = tripEstimate(trip);
+                  const { daysToStart } = getTripTiming(trip);
 
                   return (
                     <li key={trip.id}>
@@ -202,16 +196,16 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                             )}
                           </div>
                           <div className={styles.itemMeta}>
-                            {daysLeft !== null && daysLeft > 0 && daysLeft <= 7 && (
-                              <span className={cn(styles.metaBadge, daysLeft <= 3 && styles.urgent)}>
+                            {daysToStart !== null && daysToStart > 0 && daysToStart <= 7 && (
+                              <span className={cn(styles.metaBadge, daysToStart <= 3 && styles.urgent)}>
                                 <Calendar size={10} />
-                                {daysLeft} {daysLeft === 1 ? t("common.day") : t("common.days")}
+                                {t("common.dayCount", { count: daysToStart })}
                               </span>
                             )}
-                            {estimate > 0 && (
+                            {estimate.total > 0 && (
                               <span className={styles.metaBadge}>
                                 <Receipt size={10} />
-                                {estimate} BYN
+                                {estimate.total} {estimate.currency}
                               </span>
                             )}
                             {pointCount > 0 && (
@@ -223,8 +217,8 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                           </div>
                           <span className={styles.itemPreview}>
                             {preview ??
-                              (memberCount > 0
-                                ? t("groupsMessenger.memberCount", { count: memberCount + 1 })
+                              (memberCount > 1
+                                ? t("groupsMessenger.memberCount", { count: memberCount })
                                 : t("groupsMessenger.soloTrip"))}
                           </span>
                         </div>
@@ -256,7 +250,7 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
                 {pastTrips.map((trip) => {
                   const memberCount = trip.members?.length ?? 0;
                   const isActive = trip.id === activeTrip;
-                  const preview = getLastChatPreview(trip);
+                  const preview = getLastChatPreview(trip, t);
                   const progress = getTripProgress(trip);
                   const avatars = [
                     { id: user?.id ?? "me", name: user?.name ?? "", avatar: user?.avatar },

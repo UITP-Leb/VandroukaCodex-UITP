@@ -1,21 +1,27 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { query, withTransaction } from "../../db.js";
+import { lockTrip, query, runInTransaction } from "../../db.js";
 import type { MessageRow } from "../../db/types.js";
 import type { AuthedRequest } from "../../auth/middleware.js";
 import { authorizeTrip } from "../access.js";
 import { onTripMembershipChanged } from "../../friends/sharedCount.js";
 import { hub } from "../../ws/hub.js";
+import { clientErrorStatus } from "../../lib/httpErrors.js";
 import { uuid } from "../../lib/ids.js";
 import { messageToApi } from "../mapper.js";
 import { sendMail } from "../../lib/email.js";
 import { actionEmailHtml, tripInviteEmailCopy, normalizePublicMessageLocale } from "../../lib/publicMessageCopy.js";
+import { noticeFailed } from "../../notifications/outgoingNotices.js";
+import { notificationEnabled } from "../../profile/defaults.js";
+import { releaseMemberPlacesInTx } from "../selectionChanges.js";
+import { revokeShareLinksOfMemberInTx } from "../shareService.js";
 import {
   GroupServiceError,
   auditGroupMutation,
   createGroupInvites,
   currentGroupCapacity,
   listGroupInvites,
+  recordInviteDelivery,
   resendGroupInvite,
   revokeGroupInvite,
   setGroupStatus,
@@ -28,6 +34,7 @@ function groupError(res: Response, error: unknown) {
   if (error instanceof GroupServiceError) {
     return res.status(error.status).json({ error: error.message, code: error.code });
   }
+  if (clientErrorStatus(error)) throw error;
   console.error("[groups] operation failed", error);
   return res.status(500).json({ error: "Group operation failed", code: "GROUP_OPERATION_FAILED" });
 }
@@ -64,15 +71,15 @@ async function upsertTripInviteNotification(input: {
   inviterName: string;
 }) {
   if (!input.invite.email || !input.invite.token || input.invite.status !== "pending") return;
-  const recipients = await query<{ id: string; language: string | null }>(
-    `SELECT id::text, profile_json ->> 'language' AS language
+  const recipients = await query<{ id: string; language: string | null; notifications_json: unknown }>(
+    `SELECT id::text, profile_json ->> 'language' AS language, notifications_json
      FROM users
      WHERE lower(email) = lower($1)
      LIMIT 1`,
     [input.invite.email],
   );
   const recipient = recipients[0];
-  if (!recipient) return;
+  if (!recipient || !notificationEnabled(recipient.notifications_json, "friendInvites")) return;
   const copy = tripInviteCopy(recipient.language, input.inviterName, input.tripName);
   await query(
     `INSERT INTO user_notifications (id, user_id, trip_id, type, title, message, action_url)
@@ -110,6 +117,12 @@ async function sendTripInviteEmail(opts: {
   if (!delivered) throw new Error("Invite email delivery failed");
 }
 
+async function rememberDelivery(inviteId: string, token: string, delivered: boolean): Promise<void> {
+  await recordInviteDelivery(inviteId, token, delivered).catch((error) => {
+    console.warn("[invite] delivery state not saved", error);
+  });
+}
+
 async function deliverInvites(
   tripId: string,
   tripName: string,
@@ -119,10 +132,12 @@ async function deliverInvites(
 ): Promise<Array<Record<string, unknown>>> {
   const sender = await inviterName(actorId);
   return Promise.all(invites.map(async (invite) => {
-    if (invite.status === "already_member") {
-      return { id: invite.id, email: invite.email, status: invite.status };
+    // Nothing to deliver: a member already, no free place, or an invitation that is still active.
+    if (!invite.token) {
+      return { id: invite.id, email: invite.email, status: invite.status, expiresAt: invite.expiresAt };
     }
-    const url = joinUrl(invite.token!);
+    const { token } = invite;
+    const url = joinUrl(token);
     try {
       await upsertTripInviteNotification({ invite, tripId, tripName, inviterName: sender });
     } catch (error) {
@@ -134,15 +149,23 @@ async function deliverInvites(
     try {
       // For registered recipients, respect their saved language; for unregistered
       // invitees use the language selected by the sender when the email was sent.
-      const recipients = await query<{ language: string | null }>(
-        `SELECT profile_json ->> 'language' AS language FROM users WHERE lower(email) = lower($1) LIMIT 1`,
+      const recipients = await query<{ language: string | null; notifications_json: unknown }>(
+        `SELECT profile_json ->> 'language' AS language, notifications_json
+         FROM users WHERE lower(email) = lower($1) LIMIT 1`,
         [invite.email],
       );
-      await sendTripInviteEmail({ to: invite.email, tripName, inviterName: sender, url,
-        language: recipients[0]?.language || requestLanguage });
+      // A person who turned these messages off can still join by the link the organizer gets.
+      const choices = recipients[0]?.notifications_json;
+      if (notificationEnabled(choices, "friendInvites") && notificationEnabled(choices, "email")) {
+        await sendTripInviteEmail({ to: invite.email, tripName, inviterName: sender, url,
+          language: recipients[0]?.language || requestLanguage });
+      }
+      await rememberDelivery(invite.id, token, true);
       return { id: invite.id, email: invite.email, status: "pending", url, expiresAt: invite.expiresAt };
     } catch (error) {
       console.warn("[invite] delivery failed", error);
+      await rememberDelivery(invite.id, token, false);
+      if (invite.noticeId) await noticeFailed(invite.noticeId);
       return { id: invite.id, email: invite.email, status: "delivery_failed", url, expiresAt: invite.expiresAt };
     }
   }));
@@ -150,6 +173,7 @@ async function deliverInvites(
 
 const inviteSchema = z.object({
   emails: z.array(z.string().trim().email()).min(1).max(8),
+  resend: z.boolean().optional(),
 });
 
 async function createAddressedInvites(req: AuthedRequest, res: Response) {
@@ -159,7 +183,9 @@ async function createAddressedInvites(req: AuthedRequest, res: Response) {
   const parsed = inviteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid payload", code: "INVALID_PAYLOAD" });
   try {
-    const created = await createGroupInvites(tripId, req.user!.sub, parsed.data.emails);
+    const created = await createGroupInvites(tripId, req.user!.sub, parsed.data.emails, {
+      resend: parsed.data.resend,
+    });
     const results = await deliverInvites(tripId, created.tripName, req.user!.sub, created.invites, req.get("accept-language"));
     hub.broadcast(tripId, { type: "group_invites_updated" });
     return res.status(201).json({ results });
@@ -252,6 +278,7 @@ membersRouter.delete("/invites/:email", async (req: AuthedRequest, res: Response
 
 type MembershipRemovalResult = {
   removed: boolean;
+  placesChanged: boolean;
   systemMessage: MessageRow | null;
 };
 
@@ -261,21 +288,29 @@ async function removeMembership(
   memberId: string,
   eventType: "member.removed" | "member.left"
 ): Promise<MembershipRemovalResult> {
-  return withTransaction(async (client) => {
+  return runInTransaction(async (client) => {
+    await lockTrip(client, tripId);
     const member = await client.query<{ name: string; avatar: string | null }>(
       "SELECT name, avatar FROM users WHERE id = $1 LIMIT 1",
       [memberId]
     );
 
-    const deleted = await client.query<{ user_id: string }>(
+    const deleted = await client.query<{ membership_id: string }>(
       `DELETE FROM trip_members tm
        USING trips t
        WHERE tm.trip_id = $1 AND tm.user_id = $2
          AND t.id = tm.trip_id AND t.owner_id <> tm.user_id
-       RETURNING tm.user_id`,
+       RETURNING tm.membership_id`,
       [tripId, memberId]
     );
-    if (!deleted.rows[0]) return { removed: false, systemMessage: null };
+    if (!deleted.rows[0]) return { removed: false, placesChanged: false, systemMessage: null };
+    const placesChanged = await releaseMemberPlacesInTx(client, {
+      tripId,
+      membershipId: deleted.rows[0].membership_id,
+      actorUserId: actorId,
+    });
+
+    await revokeShareLinksOfMemberInTx(client, memberId, tripId);
 
     await auditGroupMutation(client, {
       tripId,
@@ -307,7 +342,7 @@ async function removeMembership(
     );
 
     await client.query("UPDATE trips SET updated_at = now() WHERE id = $1", [tripId]);
-    return { removed: true, systemMessage: inserted.rows[0] ?? null };
+    return { removed: true, placesChanged, systemMessage: inserted.rows[0] ?? null };
   });
 }
 
@@ -331,9 +366,37 @@ membersRouter.delete("/members/:memberId", async (req: AuthedRequest, res: Respo
   if (!removal.removed) return res.status(400).json({ error: "Organizer cannot leave", code: "ORGANIZER_CANNOT_LEAVE" });
   void onTripMembershipChanged(tripId, memberId).catch((error) => console.warn("[sharedCount] recompute failed", error));
   broadcastMembershipSystemMessage(tripId, removal.systemMessage);
+  if (removal.placesChanged) hub.broadcast(tripId, { type: "activity_selections_updated", tripId });
   hub.broadcast(tripId, { type: selfLeave ? "member_left" : "member_removed", userId: memberId });
   hub.disconnectUser(tripId, memberId, selfLeave ? "You left the trip" : "Trip membership removed");
   return res.status(204).end();
+});
+
+const preferencesSchema = z.object({
+  dietaryRestrictions: z.string().trim().max(500),
+  activityLevel: z.enum(["low", "medium", "high"]),
+  bringing: z.string().trim().max(500),
+  notes: z.string().trim().max(2000),
+});
+
+/** Everybody fills in their own preferences; the organizer may do it for the others. */
+membersRouter.patch("/members/:memberId/preferences", async (req: AuthedRequest, res: Response) => {
+  const tripId = req.params.tripId!;
+  const memberId = z.string().uuid().parse(req.params.memberId);
+  const own = memberId.toLowerCase() === req.user!.sub.toLowerCase();
+  const access = await authorizeTrip(tripId, req.user!.sub, own ? "workspace:collaborate" : "group:manage");
+  if (!access.ok) return res.status(access.status).json({ error: access.error, code: access.code });
+  const parsed = preferencesSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid payload", code: "INVALID_PAYLOAD" });
+  const saved = await query<{ preferences: unknown }>(
+    `UPDATE trip_members SET preferences_json = $3::jsonb
+      WHERE trip_id = $1 AND user_id = $2
+      RETURNING preferences_json AS preferences`,
+    [tripId, memberId, JSON.stringify(parsed.data)],
+  );
+  if (!saved[0]) return res.status(404).json({ error: "Member not found", code: "MEMBER_NOT_FOUND" });
+  hub.broadcast(tripId, { type: "trip_updated" });
+  return res.json(saved[0]);
 });
 
 membersRouter.post("/leave", async (req: AuthedRequest, res: Response) => {
@@ -344,6 +407,7 @@ membersRouter.post("/leave", async (req: AuthedRequest, res: Response) => {
   if (!removal.removed) return res.status(400).json({ error: "Organizer cannot leave", code: "ORGANIZER_CANNOT_LEAVE" });
   void onTripMembershipChanged(tripId, req.user!.sub).catch((error) => console.warn("[sharedCount] recompute failed", error));
   broadcastMembershipSystemMessage(tripId, removal.systemMessage);
+  if (removal.placesChanged) hub.broadcast(tripId, { type: "activity_selections_updated", tripId });
   hub.broadcast(tripId, { type: "member_left", userId: req.user!.sub });
   hub.disconnectUser(tripId, req.user!.sub, "You left the trip");
   return res.status(204).end();

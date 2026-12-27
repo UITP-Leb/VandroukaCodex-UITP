@@ -55,7 +55,7 @@
 
 .badge {
   background: var(--c-danger);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: $fs-11;
   font-weight: $fw-bold;
   padding: 2px 6px;
@@ -204,8 +204,9 @@
 
 .unreadDot {
   position: absolute;
-  top: $space-8;
-  right: $space-8;
+  // On the corner of the icon: the right corner of the card belongs to the delete button.
+  top: $space-6;
+  left: 48px;
   width: 8px;
   height: 8px;
   border-radius: $radius-full;
@@ -233,7 +234,7 @@
   top: 0;
   right: 0;
   background: var(--c-danger);
-  color: #fff;
+  color: var(--c-text-inverse);
   font-size: 10px;
   font-weight: $fw-bold;
   width: 16px;
@@ -287,7 +288,8 @@
 .content { min-height: 0; overscroll-behavior: contain; }
 .header { gap: 8px; }
 .headerTitle, .headerActions { min-width: 0; }
-.headerTitle h2 { overflow-wrap: anywhere; }
+// The button beside it wraps, so the title does not break inside a word.
+.headerTitle { flex-shrink: 0; }
 .closeButton { width: 44px; height: 44px; flex: 0 0 44px; display: inline-grid; place-items: center; }
 .markAllButton { min-height: 44px; overflow-wrap: anywhere; }
 .itemOpen:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; border-radius: 10px; }
@@ -314,7 +316,7 @@
 }
 .item { cursor: default; }
 .itemOpen .itemContent { min-width: 0; }
-.deleteButton:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+.deleteButton:focus-visible { opacity: 1; outline: 2px solid var(--c-brand); outline-offset: 2px; }
 @media (hover: none) { .deleteButton { opacity: 1; } }
 
 .itemOpen .itemTitle, .itemOpen .itemMessage, .itemOpen .itemTime { display: block; }

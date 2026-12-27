@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { query, queryOne } from "../db.js";
-import { seedNewsArticles } from "./seed.js";
 
 export const newsRouter = Router();
 
@@ -43,7 +42,7 @@ async function publishedNews(): Promise<NewsRow[]> {
     `SELECT id, tag, title, summary, body_json, image, published_at
      FROM news_articles
      WHERE is_published = true
-     ORDER BY position DESC, published_at DESC`
+     ORDER BY position ASC, published_at DESC`
   );
 }
 
@@ -57,14 +56,7 @@ async function publishedArticle(articleId: string): Promise<NewsRow | null> {
 }
 
 newsRouter.get("/", async (_req, res) => {
-  let rows = await publishedNews();
-
-  // Production should never show an empty news screen while the bundled
-  // landing-blog feed exists. Re-seed once on demand if the DB is empty.
-  if (rows.length === 0) {
-    await seedNewsArticles();
-    rows = await publishedNews();
-  }
+  const rows = await publishedNews();
 
   // Do not let an old empty response survive a deploy in browser/CDN caches.
   res.set("Cache-Control", "no-store, max-age=0");
@@ -72,12 +64,7 @@ newsRouter.get("/", async (_req, res) => {
 });
 
 newsRouter.get("/:articleId", async (req, res) => {
-  let row = await publishedArticle(req.params.articleId);
-
-  if (!row) {
-    await seedNewsArticles();
-    row = await publishedArticle(req.params.articleId);
-  }
+  const row = await publishedArticle(req.params.articleId);
 
   if (!row) return res.status(404).json({ error: "Article not found" });
 

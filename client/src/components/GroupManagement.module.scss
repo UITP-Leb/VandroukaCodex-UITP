@@ -1,4 +1,5 @@
 @use '../styles/variables' as *;
+@use '../styles/mixins' as *;
 
 .container {
   padding: 2rem;
@@ -166,7 +167,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: white;
+    color: var(--c-text-inverse);
     border-color: var(--c-brand);
   }
 }
@@ -252,6 +253,13 @@
 
   @media (min-width: $breakpoint-lg) {
     grid-template-columns: repeat(3, 1fr);
+  }
+
+  // Next to the chat the cards stand in a narrow panel, however wide the window is.
+  @media (min-width: 1280px) {
+    .embedded & {
+      grid-template-columns: 1fr;
+    }
   }
 }
 
@@ -757,6 +765,7 @@
   background: var(--c-bg-subtle);
   color: var(--c-text);
   font-size: 0.875rem;
+  @include phone-field-text;
   font-family: inherit;
   transition: border-color 0.15s;
 
@@ -851,6 +860,7 @@
   background: var(--c-bg-subtle);
   color: var(--c-text);
   font-size: $fs-14;
+  @include phone-field-text;
   font-family: inherit;
   line-height: 1.5;
   resize: vertical;
@@ -947,7 +957,7 @@
 
   &:hover {
     background: var(--c-brand);
-    color: #fff;
+    color: var(--c-text-inverse);
   }
 }
 
@@ -1056,6 +1066,7 @@
   background: var(--c-bg-subtle);
   color: var(--c-text);
   font-size: 0.8125rem;
+  @include phone-field-text;
   font-family: inherit;
   transition: border-color 0.15s;
 
@@ -1089,13 +1100,14 @@
   font-size: 0.75rem;
   font-weight: 600;
   background: var(--c-brand);
-  color: white;
+  color: var(--c-text-inverse);
   border: none;
   border-radius: $radius-md;
   cursor: pointer;
   transition: background 0.15s;
 
-  &:hover { background: var(--c-brand-hover); }
+  &:hover:not(:disabled) { background: var(--c-brand-hover); }
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
 }
 
 .qrBtn {
@@ -1138,7 +1150,8 @@
 
 
 // Member/invite administration: keyboard-safe, scrollable touch sheet.
-.container, .header, .membersGrid, .memberCard, .pendingItem { min-width: 0; max-width: 100%; }
+.container, .header, .membersGrid, .memberCard, .pendingItem { min-width: 0; }
+.header, .membersGrid, .memberCard, .pendingItem { max-width: 100%; }
 @media (max-width: $breakpoint-md) {
   .invitePanel {
     max-width: min(520px, 100vw); max-height: 100dvh; height: 100dvh;

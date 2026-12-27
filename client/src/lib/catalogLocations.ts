@@ -1,10 +1,11 @@
+import type { TFunction } from "i18next";
 import { api } from "@/lib/apiClient";
 import { catalogPhotoApiUrl, resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import type { RoutePlaceInput } from "@/lib/tripLocationRouteSync";
 import type { CatalogLocation, CatalogLocale, CatalogNames, LocationCategory } from "@/types/tripLocationsCatalog";
 import type { TripGoal } from "@/onboarding/onboardingTypes";
 import type { Trip } from "@/store/tripsStore";
-import { catalogLanguage, catalogLocalizedName, catalogLocalizedDescription } from "@/lib/catalogLocalization";
+import { catalogLanguage, catalogLocalizedName, catalogLocalizedDescription, catalogLocalizedMeta } from "@/lib/catalogLocalization";
 
 export type ApiRoutePlace = {
   id: string;
@@ -117,8 +118,9 @@ export function catalogDescription(place: CatalogLocation, locale: string): stri
   return catalogLocalizedDescription(place, locale);
 }
 
-export function catalogCategoryLabel(place: CatalogLocation): string {
-  return (place.sourceCategory || place.category).toUpperCase();
+/** The sources name more kinds of places than the dictionaries; such a place gets the name of its main category. */
+export function catalogCategoryLabel(place: CatalogLocation, t: TFunction): string {
+  return t([`catalog.categories.${place.sourceCategory}`, `catalog.categories.${normalizeCatalogCategory(place.category)}`]);
 }
 
 export function apiRoutePlaceToCatalog(place: ApiRoutePlace): CatalogLocation {
@@ -213,6 +215,15 @@ export async function fetchCatalogLocationsByIds(ids: string[]): Promise<Catalog
   });
 }
 
+/** The catalog measures distances inside Belarus only; a start abroad keeps its own order of places. */
+function setDeparture(params: URLSearchParams, departure?: { lat?: number; lng?: number }): void {
+  const { lat = Number.NaN, lng = Number.NaN } = departure ?? {};
+  if (!(lat >= 51.2 && lat <= 56.3 && lng >= 23.1 && lng <= 32.8)) return;
+  params.set("nearLat", String(lat));
+  params.set("nearLng", String(lng));
+  params.set("sort", "recommended");
+}
+
 export async function fetchCatalogSuggestionsForGoal(
   goal: TripGoal,
   limit = 6,
@@ -223,12 +234,7 @@ export async function fetchCatalogSuggestionsForGoal(
   params.set("category", category);
   params.set("limit", String(Math.min(Math.max(1, limit), 48)));
   params.set("page", "1");
-
-  if (Number.isFinite(departure?.lat) && Number.isFinite(departure?.lng)) {
-    params.set("nearLat", String(departure!.lat));
-    params.set("nearLng", String(departure!.lng));
-    params.set("sort", "recommended");
-  }
+  setDeparture(params, departure);
 
   const res = await api.get<{ items?: CatalogLocation[] }>(
     `/locations/catalog?${params.toString()}`,
@@ -243,7 +249,7 @@ export async function fetchCatalogSuggestionsForPreferences(
   customWish: string,
   limit = 36,
   departure?: { lat?: number; lng?: number },
-): Promise<CatalogLocation[]> {
+): Promise<{ places: CatalogLocation[]; wishedIds: string[] }> {
   const normalizedGoals = [...new Set(goals.filter(Boolean))];
   const effectiveGoals = normalizedGoals.length > 0 ? normalizedGoals : (["culture"] as TripGoal[]);
   const perGoal = Math.max(8, Math.min(18, Math.ceil(limit / effectiveGoals.length)));
@@ -256,14 +262,10 @@ export async function fetchCatalogSuggestionsForPreferences(
   let wishMatches: CatalogLocation[] = [];
   if (wish) {
     const params = new URLSearchParams();
-    params.set("q", wish.slice(0, 240));
+    params.set("wish", wish);
     params.set("limit", String(Math.min(24, Math.max(8, Math.ceil(limit / 2)))));
     params.set("page", "1");
-    if (Number.isFinite(departure?.lat) && Number.isFinite(departure?.lng)) {
-      params.set("nearLat", String(departure!.lat));
-      params.set("nearLng", String(departure!.lng));
-      params.set("sort", "recommended");
-    }
+    setDeparture(params, departure);
     const response = await api.get<{ items?: CatalogLocation[] }>(
       `/locations/catalog?${params.toString()}`,
       { skipAuth: true },
@@ -271,16 +273,17 @@ export async function fetchCatalogSuggestionsForPreferences(
     wishMatches = response.items ?? [];
   }
 
-  // Give exact free-text matches priority, then merge category candidates while
+  // Give the places that answer the wish priority, then merge category candidates while
   // preserving the backend recommendation order. Alesya can rank this verified
   // candidate pool for paid users without inventing locations.
   const merged = [...wishMatches, ...batches.flat()];
   const seen = new Set<string>();
-  return merged.filter((place) => {
+  const places = merged.filter((place) => {
     if (!place?.id || seen.has(place.id)) return false;
     seen.add(place.id);
     return true;
   }).slice(0, Math.min(60, Math.max(10, limit)));
+  return { places, wishedIds: wishMatches.map((place) => place.id) };
 }
 
 /**
@@ -342,7 +345,7 @@ export function buildRoutePointsFromCatalog(
     name: catalogDisplayName(place, locale),
     coordinates: place.coordinates,
     description: catalogDescription(place, locale),
-    estimatedTime: place.duration?.trim() || defaultVisitDuration(locale),
+    estimatedTime: catalogLocalizedMeta(place, "duration", locale) || defaultVisitDuration(locale),
   }));
 }
 

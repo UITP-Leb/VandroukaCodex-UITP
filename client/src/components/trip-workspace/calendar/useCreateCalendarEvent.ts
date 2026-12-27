@@ -5,10 +5,11 @@ import { useTranslation } from "react-i18next";
 import {
   deleteTripCalendarEvent,
   saveTripCalendarEvent,
-  saveTripRoute,
   syncTripRouteFromCalendar,
 } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
+import { saveRouteEdit } from "@/lib/routeEdits";
 import { showToast } from "@/lib/toast";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
 import {
@@ -36,7 +37,18 @@ export function useCreateCalendarEvent({
   calendar: TripCalendarData;
 }) {
   const { t } = useTranslation();
-  const { baseWeekStart, days, refetch, refetchRoute, routeLegs, routeStops, setDays, setSelectedDate } = calendar;
+  const {
+    baseWeekStart,
+    days,
+    loadedRoute,
+    preferredTransport,
+    refetch,
+    refetchRoute,
+    resetDays,
+    routeStops,
+    setDays,
+    setSelectedDate,
+  } = calendar;
   const [addEventOpen, setAddEventOpen] = useState(false);
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
   const [addEventTitle, setAddEventTitle] = useState("");
@@ -129,10 +141,12 @@ export function useCreateCalendarEvent({
         t,
       );
       if (routeStop) {
-        const nextStops = [...routeStops, routeStop].sort((a, b) => routeStopSortValue(a) - routeStopSortValue(b));
-        await saveTripRoute(tripId, {
-          stops: nextStops.map((stop, index) => ({ ...stop, showStart: index === 0 })),
-          legs: rebuildRouteLegs(nextStops, routeLegs),
+        await saveRouteEdit(tripId, loadedRoute, (current) => {
+          const nextStops = [...current.stops, routeStop].sort((a, b) => routeStopSortValue(a) - routeStopSortValue(b));
+          return {
+            stops: nextStops.map((stop, index) => ({ ...stop, showStart: index === 0 })),
+            legs: rebuildRouteLegs(nextStops, current.legs, preferredTransport),
+          };
         });
         // Delete the manual event after route save — the route rebuild creates
         // a cal-stop-* event for the new stop, so keeping the cal-manual-*
@@ -150,9 +164,10 @@ export function useCreateCalendarEvent({
       dispatchItineraryUpdated(tripId);
       void refetch();
       showToast.success(t("tripWorkspace.calendar.eventCreated"));
-    } catch {
-      setDays(previousDays);
-      showToast.error(t("tripWorkspace.calendar.createEventError"));
+    } catch (error) {
+      resetDays();
+      showToast.error(routeSaveErrorText(error, t, "tripWorkspace.calendar.createEventError"));
+      void Promise.all([refetch(), refetchRoute()]);
     } finally {
       setSavingEvent(false);
     }

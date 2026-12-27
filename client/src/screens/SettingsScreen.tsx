@@ -1,15 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAccessibleOverlay } from "@/hooks/useAccessibleOverlay";
+import { useAccessibleOverlay, useOverlayClick } from "@/hooks/useAccessibleOverlay";
 import { useRouter, usePathname } from "next/navigation";
 import { AlertTriangle, Check, CreditCard, Eye, EyeOff, Lock, LogOut, Monitor, Moon, SlidersHorizontal, Sparkles, Sun, User } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Button, Switch } from "../components/ui";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
-import { ONBOARDING_DONE_KEY } from "../components/OnboardingTour";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "../i18n/locales";
-import { useAuthStore } from "../store/authStore";
+import { forgetRecentAccount, useAuthStore } from "../store/authStore";
 import { useProfileStore } from "../store/profileStore";
 import { ACCENT_OPTIONS, useTheme, type AccentPreference } from "../contexts/ThemeContext";
 import { showToast } from "../lib/toast";
@@ -37,6 +36,7 @@ function ConfirmDialog({ isOpen, title, message, confirmLabel, danger, onConfirm
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
   useAccessibleOverlay({ open: isOpen, containerRef: dialogRef, onClose: onCancel });
+  const overlayClick = useOverlayClick(onCancel);
 
   return (
     <AnimatePresence>
@@ -46,7 +46,7 @@ function ConfirmDialog({ isOpen, title, message, confirmLabel, danger, onConfirm
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className={styles.dialogOverlay}
-          onClick={onCancel}
+          {...overlayClick}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 8 }}
@@ -134,7 +134,7 @@ function ChangePasswordForm({ onClose }: { onClose: () => void }) {
             placeholder="••••••••"
             autoComplete="current-password"
           />
-          <button type="button" className={styles.eyeBtn} onClick={() => setShowCurrent(v => !v)}>
+          <button type="button" className={styles.eyeBtn} aria-label={t(showCurrent ? "settingsExtra.hidePassword" : "settingsExtra.showPassword")} onClick={() => setShowCurrent(v => !v)}>
             {showCurrent ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
         </div>
@@ -152,7 +152,7 @@ function ChangePasswordForm({ onClose }: { onClose: () => void }) {
             placeholder="••••••••"
             autoComplete="new-password"
           />
-          <button type="button" className={styles.eyeBtn} onClick={() => setShowNext(v => !v)}>
+          <button type="button" className={styles.eyeBtn} aria-label={t(showNext ? "settingsExtra.hidePassword" : "settingsExtra.showPassword")} onClick={() => setShowNext(v => !v)}>
             {showNext ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
         </div>
@@ -194,7 +194,7 @@ export function SettingsScreen() {
   const pathname = usePathname();
   const locale = getLocaleFromPath(pathname ?? "/") ?? DEFAULT_LOCALE;
   const { user, logout, updateProfile, isGuest, isAuthenticated } = useAuthStore();
-  const { notifications, loadRemoteProfile } = useProfileStore();
+  const { notifications, security, loadRemoteProfile } = useProfileStore();
   const { tier, provider, loadSubscription } = useSubscriptionStore();
   const { preference, accent, setPreference, setAccent } = useTheme();
 
@@ -204,16 +204,12 @@ export function SettingsScreen() {
     }
   }, [isAuthenticated, isGuest, loadRemoteProfile]);
 
-  const handleStartTour = () => {
-    try { localStorage.removeItem(ONBOARDING_DONE_KEY); } catch { /* noop */ }
-    router.push(withLocale("/onboarding", locale));
-  };
-
   const [activeSection, setActiveSection] = useState<SettingsSection>("account");
   const [editingName, setEditingName] = useState(false);
   const [newName, setNewName] = useState(user?.name ?? "");
   const [savingName, setSavingName] = useState(false);
   const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [sendingPasswordLink, setSendingPasswordLink] = useState(false);
   const [enablingPaid, setEnablingPaid] = useState(false);
 
   useEffect(() => {
@@ -221,6 +217,20 @@ export function SettingsScreen() {
       setNewName(user?.name ?? "");
     }
   }, [user?.name, editingName]);
+
+  /** An account created through an outside service has no current password to ask for. */
+  const handleSetFirstPassword = async () => {
+    if (!user?.email) return;
+    setSendingPasswordLink(true);
+    try {
+      await api.post("/auth/forgot-password", { email: user.email }, { skipAuth: true });
+      showToast.success(t("auth.forgotPasswordSent", { email: user.email }));
+    } catch (err) {
+      showToast.error(err instanceof ApiError ? err.message : t("settingsExtra.changeError"));
+    } finally {
+      setSendingPasswordLink(false);
+    }
+  };
 
   const handleEnablePaid = async () => {
     if (enablingPaid || isGuest) return;
@@ -286,6 +296,7 @@ export function SettingsScreen() {
     setDeletingAccount(true);
     try {
       await api.delete("/auth/me");
+      if (user) forgetRecentAccount(user.id);
       await logout();
       router.push(withLocale("/", locale));
     } catch (err) {
@@ -399,6 +410,7 @@ export function SettingsScreen() {
                 <input
                   type="text"
                   value={newName}
+                  maxLength={80}
                   onChange={(e) => setNewName(e.target.value)}
                   className={styles.input}
                   autoFocus
@@ -450,7 +462,8 @@ export function SettingsScreen() {
                 size="sm"
                 variant="outline"
                 leftIcon={<Lock size={14} />}
-                onClick={() => setShowPasswordForm(v => !v)}
+                disabled={sendingPasswordLink}
+                onClick={() => security.hasPassword === false ? void handleSetFirstPassword() : setShowPasswordForm(v => !v)}
               >
                 {showPasswordForm ? t("settings.cancel") : t("settings.change")}
               </Button>
@@ -577,23 +590,6 @@ export function SettingsScreen() {
             </div>
             <div className={styles.settingControl}>
               <Switch checked={notifications.push} onChange={(v) => void handleNotificationChange("push", v)} />
-            </div>
-          </div>
-
-          <div className={styles.settingRow}>
-            <div className={styles.settingInfo}>
-              <h3>{t("settings.tour")}</h3>
-              <p>{t("settings.tour_desc")}</p>
-            </div>
-            <div className={styles.settingControl}>
-              <Button
-                size="sm"
-                variant="outline"
-                leftIcon={<Sparkles size={14} />}
-                onClick={handleStartTour}
-              >
-                {t("settings.tourStart")}
-              </Button>
             </div>
           </div>
             </section>

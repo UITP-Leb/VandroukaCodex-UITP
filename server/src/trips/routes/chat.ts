@@ -53,7 +53,27 @@ const messageRateLimit = rateLimit({
 const messageSchema = z.object({
   text: z.string().min(1).max(4000),
   replyTo: z.string().optional(),
+  /** The same value on a repeated request returns the stored message instead of adding a second one. */
+  clientMessageKey: z.string().min(1).max(64).optional(),
 });
+
+/** Uploading a new picture deletes the old file, so the copy in a message only serves authors without an account. */
+async function withCurrentAvatars(rows: MessageRow[]): Promise<MessageRow[]> {
+  const authorIds = [...new Set(rows.map((row) => row.user_id))];
+  const authors = await query<{ id: string; avatar: string | null }>("SELECT id, avatar FROM users WHERE id = ANY($1)", [authorIds]);
+  const avatars = new Map(authors.map((author) => [author.id, author.avatar]));
+  return rows.map((row) => (avatars.has(row.user_id) ? { ...row, user_avatar: avatars.get(row.user_id) ?? null } : row));
+}
+
+/** The message that an earlier request with this key has saved. */
+export async function storedMessage(tripId: string, userId: string, clientKey: string | null) {
+  const row = await queryOne<MessageRow>(
+    "SELECT * FROM messages WHERE trip_id = $1 AND user_id = $2 AND client_message_key = $3",
+    [tripId, userId, clientKey]
+  );
+  if (!row) throw new Error("Failed to save message");
+  return messageToApi(row);
+}
 
 chatRouter.get("/", async (req: AuthedRequest, res) => {
   const tripId = req.params.tripId!;
@@ -94,7 +114,7 @@ chatRouter.get("/", async (req: AuthedRequest, res) => {
   }
 
   const hasMore = rows.length > limit;
-  const page = (hasMore ? rows.slice(0, limit) : rows).reverse().map(messageToApi);
+  const page = (await withCurrentAvatars(hasMore ? rows.slice(0, limit) : rows)).reverse().map(messageToApi);
   const oldest = page[0];
   const nextCursor = hasMore && oldest
     ? Buffer.from(JSON.stringify({ t: oldest.created_at, id: oldest.id })).toString("base64url")
@@ -121,18 +141,19 @@ chatRouter.post("/", messageRateLimit, async (req: AuthedRequest, res) => {
     if (!reply) return res.status(400).json({ error: "Reply target not found" });
   }
 
-  const id = uuid();
-  await query(
-    `INSERT INTO messages (id, trip_id, user_id, user_name, user_avatar, text, type, author_role, reply_to, reactions_json, attachments_json, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, 'user', $7, $8, '[]', '[]', now())`,
-    [id, tripId, user.id, user.name, user.avatar, parsed.data.text, access.role, parsed.data.replyTo ?? null]
+  const clientKey = parsed.data.clientMessageKey ?? null;
+  const row = await queryOne<MessageRow>(
+    `INSERT INTO messages (id, trip_id, user_id, user_name, user_avatar, text, type, author_role, reply_to, reactions_json, attachments_json, client_message_key, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 'user', $7, $8, '[]', '[]', $9, now())
+     ON CONFLICT (trip_id, user_id, client_message_key) DO NOTHING
+     RETURNING *`,
+    [uuid(), tripId, user.id, user.name, user.avatar, parsed.data.text, access.role, parsed.data.replyTo ?? null, clientKey]
   );
-
-  const row = await queryOne<MessageRow>("SELECT * FROM messages WHERE id = $1", [id]);
-  if (!row) return res.status(500).json({ error: "Failed to save message" });
+  if (!row) return res.json(await storedMessage(tripId, user.id, clientKey));
   const payload = messageToApi(row);
   await touchTrip(tripId);
-  hub.broadcast(tripId, { type: "new_message", message: payload }, { exceptUser: user.id });
+  // The author gets it too: the chat may be open on their other device.
+  hub.broadcast(tripId, { type: "new_message", message: payload });
   res.json(payload);
 });
 
@@ -146,9 +167,20 @@ chatRouter.get("/read", async (req: AuthedRequest, res) => {
      WHERE trip_id = $1 AND user_id = $2`,
     [tripId, req.user!.sub]
   );
+  // The same messages that the browser counts in an open chat (`countUnreadMessages`).
+  const unread = await queryOne<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM messages m
+     LEFT JOIN messages seen ON seen.trip_id = m.trip_id AND seen.id::text = $3::text
+     WHERE m.trip_id = $1 AND m.is_deleted = false AND m.type <> 'system'
+       AND m.user_id::text IS DISTINCT FROM $2::text
+       AND (seen.id IS NULL OR (m.created_at, m.id) > (seen.created_at, seen.id))`,
+    [tripId, req.user!.sub, row?.last_read_message_id ?? null]
+  );
   res.json({
     last_read_message_id: row?.last_read_message_id ?? null,
     last_read_at: row?.last_read_at ?? null,
+    unread_count: unread?.count ?? 0,
   });
 });
 
@@ -171,8 +203,17 @@ chatRouter.post("/read", async (req: AuthedRequest, res) => {
     `INSERT INTO message_reads (trip_id, user_id, last_read_message_id, last_read_at)
      VALUES ($1, $2, $3, now())
      ON CONFLICT (trip_id, user_id)
-     DO UPDATE SET last_read_message_id = EXCLUDED.last_read_message_id, last_read_at = now()`,
-    [tripId, req.user!.sub, resolvedLastReadId]
+     DO UPDATE SET last_read_message_id = EXCLUDED.last_read_message_id, last_read_at = now()
+     -- A device that lags behind must not move the mark back.
+     WHERE NOT EXISTS (
+       SELECT 1 FROM messages seen
+       LEFT JOIN messages reported
+         ON reported.trip_id = seen.trip_id AND reported.id::text = EXCLUDED.last_read_message_id::text
+       WHERE seen.trip_id = $4
+         AND seen.id::text = message_reads.last_read_message_id::text
+         AND (reported.id IS NULL OR (seen.created_at, seen.id) > (reported.created_at, reported.id))
+     )`,
+    [tripId, req.user!.sub, resolvedLastReadId, tripId]
   );
   res.status(204).end();
 });

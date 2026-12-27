@@ -31,14 +31,17 @@ await report.check("catalog city, price policy and stable order", async () => {
   assert(JSON.stringify(first.body.items.map((item) => item.id)) === JSON.stringify(second.body.items.map((item) => item.id)), "unstable catalog order");
 });
 
-await report.check("catalog hides unpublished, unverified rating and unlicensed photo", async () => {
+await report.check("catalog hides unpublished places and unlicensed photos and names no source for an editorial rating", async () => {
   for (const query of ["QA Draft hidden", "QA Foreign attraction"]) {
     const hidden = await request(`/api/locations/catalog?q=${encodeURIComponent(query)}`);
     assert(hidden.response.status === 200 && hidden.body?.items?.length === 0, `public leak ${query}`);
   }
   const cafe = await request(`/api/locations/catalog?q=${encodeURIComponent("QA Belarusian cafe")}`);
   assert(cafe.response.status === 200 && cafe.body?.items?.length === 1, `cafe ${cafe.response.status}`);
-  assert(cafe.body.items[0].rating == null && cafe.body.items[0].image === "" && !cafe.body.items[0].photo, "unverified metadata leaked");
+  const [place] = cafe.body.items;
+  // The rule of the catalog contract: a rating of the editors is shown, but it never claims reviews that it does not have.
+  assert(typeof place.rating === "number" && !place.ratingMeta?.sourceUrl && !place.ratingMeta?.count, "editorial rating is hidden or claims a source it does not have");
+  assert(place.image === "" && !place.photo, "unlicensed photo leaked");
   const unlicensed = await request("/api/locations/catalog/qa-poi-naliboki-nature/photo.webp");
   assert(unlicensed.response.status === 404, `unlicensed photo ${unlicensed.response.status}`);
 });
@@ -46,7 +49,7 @@ await report.check("catalog hides unpublished, unverified rating and unlicensed 
 await report.check("catalog renders licensed photo provenance", async () => {
   const item = await request("/api/locations/catalog?ids=qa-poi-mir-culture");
   const place = item.body?.items?.[0];
-  assert(item.response.status === 200 && place?.image?.endsWith("/photo.webp"), `licensed item ${item.response.status}`);
+  assert(item.response.status === 200 && /\/photo\.webp\?v=./.test(place?.image ?? ""), `licensed item ${item.response.status}`);
   assert(place.photo?.attribution === "QA Photographer" && place.photo?.license === "cc-by-4.0" && place.photo?.sourceUrl === "https://example.test/mir-source", "photo provenance missing");
   const photo = await request("/api/locations/catalog/qa-poi-mir-culture/photo.webp");
   assert(photo.response.status === 200 && photo.response.headers.get("content-type")?.startsWith("image/webp"), `licensed photo ${photo.response.status}`);
