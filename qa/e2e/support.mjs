@@ -59,8 +59,8 @@ const SIDEWAYS = [
  * Names everything that is wider than its place. The page and many blocks hide what does not fit,
  * so the width of the document alone never tells about a part that is cut off.
  */
-export function tooWide(page) {
-  return page.evaluate((sideways) => {
+export async function tooWide(page) {
+  const measure = () => page.evaluate((sideways) => {
     const found = [];
     const roots = [document.documentElement, document.body];
     for (const root of roots) root.style.setProperty("overflow-x", "visible", "important");
@@ -79,4 +79,12 @@ export function tooWide(page) {
     }
     return found;
   }, SIDEWAYS);
+  // Parts of the landing slide in from the side: only what stays too wide counts.
+  const end = Date.now() + 3_000;
+  let found = await measure();
+  while (found.length > 0 && Date.now() < end) {
+    await page.waitForTimeout(250);
+    found = await measure();
+  }
+  return found;
 }

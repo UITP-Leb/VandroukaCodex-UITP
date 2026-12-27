@@ -58,6 +58,8 @@ async function loginIfConfigured(page) {
   await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await page.waitForURL(/\/ru\/(?:dashboard|register|onboarding)/, { timeout: 15_000 });
+  // The first measured page would cut off the requests of this one and report them as its own errors.
+  await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
   return true;
 }
 
