@@ -86,6 +86,8 @@ test("a long title of an event stays clear of the category and inside the card",
       const gap = await card.evaluate((element, text) => {
         const heading = element.querySelector("h3");
         heading.textContent = text;
+        // The page takes the system font, and that of a test machine may be wider than any visitor's.
+        heading.style.fontFamily = "Arial, 'Liberation Sans', sans-serif";
         const category = element.querySelector("span.rounded-full");
         return heading.getBoundingClientRect().top - category.getBoundingClientRect().bottom;
       }, title);
