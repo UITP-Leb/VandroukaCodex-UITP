@@ -48,13 +48,15 @@ test("an article keeps its language versions, and broken JSON is not saved", asy
     const save = page.locator("#action-save");
 
     await versions.fill('{ "en": { "title": "Mir Castle" ');
-    await expect(page.getByText("Проверьте JSON", { exact: false })).toBeVisible();
+    // Payload hides the text of a field error on small screens and marks the field only.
+    const problem = page.getByText("Проверьте JSON");
+    await expect(problem).toBeAttached();
     await save.click();
     const stored = async () => (await (await page.request.get(`/api/blog-posts/${doc.id}`, { headers })).json()).translations ?? null;
     expect(await stored()).toBeNull();
 
     await versions.fill('{ "en": { "title": "Mir Castle" } }');
-    await expect(page.getByText("Проверьте JSON", { exact: false })).toBeHidden();
+    await expect(problem).not.toBeAttached();
     await save.click();
     await expect.poll(stored).toEqual({ en: { title: "Mir Castle" } });
     await page.reload({ waitUntil: "domcontentloaded" });
