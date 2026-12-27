@@ -3,9 +3,10 @@ import { SUPPORTED_LOCALES } from "@/i18n/locales";
 
 const PUBLIC_FILE = /\.(.*)$/;
 
-const AI_RATE_LIMIT_WINDOW_MS = 60_000;
-const AI_RATE_LIMIT_MAX = 20;
-const aiRateMap = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 20;
+const RATE_MAP_SWEEP_SIZE = 1_000;
+const rateMap = new Map<string, { count: number; resetAt: number }>();
 
 const PAYLOAD_API_PREFIXES = [
   "/api/admin-users",
@@ -21,22 +22,26 @@ const PAYLOAD_API_PREFIXES = [
   "/api/graphql",
 ] as const;
 
-function checkAiRateLimit(ip: string): boolean {
+function checkRateLimit(key: string): boolean {
   const now = Date.now();
-  const entry = aiRateMap.get(ip);
+  if (rateMap.size > RATE_MAP_SWEEP_SIZE) {
+    for (const [stored, { resetAt }] of rateMap) if (now > resetAt) rateMap.delete(stored);
+  }
+  const entry = rateMap.get(key);
   if (!entry || now > entry.resetAt) {
-    aiRateMap.set(ip, { count: 1, resetAt: now + AI_RATE_LIMIT_WINDOW_MS });
+    rateMap.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
     return true;
   }
-  if (entry.count >= AI_RATE_LIMIT_MAX) return false;
+  if (entry.count >= RATE_LIMIT_MAX) return false;
   entry.count += 1;
   return true;
 }
 
-function clientIp(request: NextRequest): string {
+/** Only the last forwarded entry comes from the proxy, see lib/backendClientIp.ts. */
+function clientIp(request: { headers: Headers }): string {
   return (
     request.headers.get("x-real-ip")
-    ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    ?? request.headers.get("x-forwarded-for")?.split(",").at(-1)
     ?? ""
   ).trim();
 }
@@ -66,7 +71,7 @@ function ipMatches(client: string, rule: string): boolean {
   return (clientInt & mask) === (networkInt & mask);
 }
 
-function adminIpAllowed(request: NextRequest): boolean {
+function adminIpAllowed(request: { headers: Headers }): boolean {
   const allowedIps = (process.env.ADMIN_ALLOWED_IPS ?? "")
     .split(",")
     .map((value) => value.trim())
@@ -84,8 +89,29 @@ function isPayloadApi(pathname: string): boolean {
   );
 }
 
+function isLocale(segment: string | undefined): boolean {
+  return SUPPORTED_LOCALES.includes(segment as (typeof SUPPORTED_LOCALES)[number]);
+}
+
+/**
+ * The path that finally answers: one page has several spellings (language prefix,
+ * percent-encoding, repeated slashes) and the rules below must see them as one.
+ */
+function servedPathname(pathname: string): string {
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // Next itself refuses a malformed address.
+  }
+  const segments = decoded.toLowerCase().split(/[\\/]+/).filter(Boolean);
+  while (isLocale(segments[0])) segments.shift();
+  return `/${segments.join("/")}`;
+}
+
 function isAdminSecuritySurface(pathname: string): boolean {
   return pathname === "/admin"
+    || pathname === "/admin-login"
     || pathname.startsWith("/admin/")
     || pathname.startsWith("/api/admin/")
     || isPayloadApi(pathname);
@@ -93,16 +119,26 @@ function isAdminSecuritySurface(pathname: string): boolean {
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const servedPath = servedPathname(pathname);
   const requestHeaders = new Headers(request.headers);
 
   // Admin UI and Payload/admin APIs are protected by the production IP allowlist.
   // 2FA is intentionally not part of BELTRIP Admin authentication.
-  if (isAdminSecuritySurface(pathname) && !adminIpAllowed(request)) {
+  if (isAdminSecuritySurface(servedPath) && !adminIpAllowed(request)) {
     return new NextResponse(
       process.env.NODE_ENV === "production" && !(process.env.ADMIN_ALLOWED_IPS ?? "").trim()
         ? "Admin access is disabled until ADMIN_ALLOWED_IPS is configured"
         : "Forbidden",
       { status: 403 },
+    );
+  }
+
+  // Both spend the quota of an outside provider.
+  const metered = /^\/api\/(ai|transport)(?:\/|$)/.exec(servedPath)?.[1];
+  if (metered && !checkRateLimit(`${metered}:${clientIp(request) || "anonymous"}`)) {
+    return new NextResponse(
+      JSON.stringify({ error: `Too many ${metered === "ai" ? "AI" : metered} requests. Try again in a minute.` }),
+      { status: 429, headers: { "Content-Type": "application/json" } },
     );
   }
 
@@ -125,15 +161,6 @@ export function middleware(request: NextRequest) {
     pathname === "/sitemap.xml" ||
     PUBLIC_FILE.test(pathname)
   ) {
-    if (pathname.startsWith("/api/ai")) {
-      const ip = clientIp(request) || "anonymous";
-      if (!checkAiRateLimit(ip)) {
-        return new NextResponse(
-          JSON.stringify({ error: "Too many AI requests. Try again in a minute." }),
-          { status: 429, headers: { "Content-Type": "application/json" } },
-        );
-      }
-    }
     return NextResponse.next();
   }
 
@@ -145,7 +172,7 @@ export function middleware(request: NextRequest) {
 
   const firstSegment = pathname.split("/").filter(Boolean)[0];
 
-  if (SUPPORTED_LOCALES.includes(firstSegment as (typeof SUPPORTED_LOCALES)[number])) {
+  if (isLocale(firstSegment)) {
     requestHeaders.set("x-vandrouka-locale", firstSegment);
     const url = request.nextUrl.clone();
     url.pathname = pathname.replace(new RegExp(`^/${firstSegment}(?=/|$)`), "") || "/";
