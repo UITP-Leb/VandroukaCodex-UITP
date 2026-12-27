@@ -16,6 +16,7 @@ const { createApp } = await import("../src/app.js");
 const { signAccess } = await import("../src/auth/jwt.js");
 const { pool, query, queryOne } = await import("../src/db.js");
 const { defaultTripCreationState } = await import("../src/trips/creationState.js");
+const { fetchTripContext } = await import("../src/rag/tripContext.js");
 const { backfillMissingRoutesFromSelections } = await import("../src/trips/routeFromSelections.js");
 const { hub } = await import("../src/ws/hub.js");
 
@@ -338,6 +339,20 @@ try {
     assert.equal((await chosen(emptied)).length, 0);
     assert.equal((await chosen(draft)).length, 0);
     assert.equal((await route(broken)).stops.length, 2);
+  });
+
+  await check("Alesya reads the journeys of the members in Minsk time", async () => {
+    const tripId = await newTrip();
+    await query(
+      `INSERT INTO participant_travel_plans (id, trip_id, membership_id, user_id, origin_json, destination_json, return_json,
+                                             outbound_at, return_at, mode, currency, color_key)
+       VALUES ($1, $2, $3, $4, '{"label":"Брест"}', '{"label":"Минск"}', '{"label":"Брест"}',
+               '2027-05-10T05:00:00Z', '2027-05-15T21:30:00Z', 'bus', 'BYN', 'blue')`,
+      [randomUUID(), tripId, await membership(tripId, owner), owner]
+    );
+    const context = await fetchTripContext(tripId, { currentUserId: owner });
+    assert.match(context ?? "", /отправление 2027-05-10 08:00/);
+    assert.match(context ?? "", /возвращение 2027-05-16 00:30/);
   });
 
   await check("a deleted trip closes for everybody and leaves nothing behind", async () => {
