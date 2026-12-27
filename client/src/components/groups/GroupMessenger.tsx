@@ -108,7 +108,7 @@ function MessengerConnected({
 
   return (
     <div className={styles.messenger}>
-      <header className={styles.header}>
+      <header className={cn(styles.header, styles.groupHeader)}>
         <div className={styles.headerMain}>
           {showMobileTripSwitcher && (
             <button

@@ -229,7 +229,7 @@ $chat-bubble-tail-radius: 14px;
   }
 
   .messageBlockOwn .messageContent.own {
-    max-width: 80%;
+    max-width: 80cqw;
   }
 
   .messageAttachments {
@@ -423,10 +423,13 @@ $chat-bubble-tail-radius: 14px;
     border-bottom: none;
     background: transparent;
     gap: 6px;
+    flex-shrink: 1;
+    min-width: 0;
 
     .searchBox {
       width: min(220px, 36vw);
-      flex: none;
+      min-width: 0;
+      flex: 0 1 auto;
     }
   }
 }
@@ -912,16 +915,11 @@ $chat-bubble-tail-radius: 14px;
   min-width: 0;
   flex: 1;
 
+  // A share of the chat, not of the row, which is itself as narrow as a short message.
   &.own {
     align-items: flex-end;
-    max-width: 80%;
+    max-width: 80cqw;
     flex: 0 1 auto;
-  }
-
-  @media (max-width: 420px) {
-    &.own {
-      max-width: 80%;
-    }
   }
 }
 
@@ -1087,7 +1085,7 @@ $chat-bubble-tail-radius: 14px;
   text-overflow: ellipsis;
 
   .ownBubble & {
-    color: color-mix(in srgb, var(--c-chat-user-text) 72%, transparent);
+    color: color-mix(in srgb, var(--c-chat-user-text) 90%, transparent);
   }
 }
 
@@ -1818,7 +1816,6 @@ $chat-bubble-tail-radius: 14px;
     border-radius: $radius-xl;
   }
 
-  .messageContent.own,
   .messageBlockOther {
     max-width: 80%;
   }
@@ -1840,8 +1837,7 @@ $chat-bubble-tail-radius: 14px;
       gap: 8px;
     }
 
-    .messageBlockOther,
-    .messageBlockOwn .messageContent.own {
+    .messageBlockOther {
       max-width: 80%;
     }
 
@@ -1921,7 +1917,8 @@ $chat-bubble-tail-radius: 14px;
 }
 @media (max-width: 420px) {
   .tripMessenger .inputArea { padding-inline: 8px; }
-  .tripMessenger .messageBlockOther, .tripMessenger .messageBlockOwn .messageContent.own { max-width: 94%; }
+  .tripMessenger .messageBlockOther { max-width: 94%; }
+  .tripMessenger .messageBlockOwn .messageContent.own { max-width: 94cqw; }
 }
 @media (prefers-reduced-motion: reduce) { .tripMessenger .sendButton { transition: none; } }
 
@@ -1974,5 +1971,16 @@ $chat-bubble-tail-radius: 14px;
     width: 100% !important;
     max-width: 100% !important;
     height: min(420px, 58dvh);
+  }
+}
+
+// The chat between two columns is as narrow as on a phone: an answer with cards needs its whole width.
+@container chat-messages (max-width: 480px) {
+  .messageBlockOther:has(.messageAttachmentsRow),
+  .messageBlockOwn:has(.messageAttachmentsRow),
+  .messageAttachments,
+  .messageAttachmentsOwn .messageAttachments {
+    max-width: 100%;
+    width: 100%;
   }
 }
