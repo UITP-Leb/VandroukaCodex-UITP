@@ -329,6 +329,8 @@ export function GuestPlannerClient() {
     setPreviewError("");
     try {
       const result = await createGuestPlannerPreview({ ...form, locale });
+      // The visitor may have changed the choice, the step or the page while the route was on its way.
+      if (formRef.current !== form || history.state?.guestPlannerStep !== step) return;
       setPreview(result);
       previewFormRef.current = form;
       saveGuestImportDraft(result);

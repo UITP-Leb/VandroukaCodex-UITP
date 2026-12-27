@@ -125,6 +125,40 @@ test("guest planner restores draft, supports history, and redirects save safely"
   await expect(page).toHaveURL(/\/ru\/auth\?redirect=%2Fru%2Fplanner%2Fimport$/);
 });
 
+test("guest planner does not open a route for a choice that changed while it was built", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
+  await openPlaces(page);
+  let release;
+  await page.route("**/guest-planner/preview", async (route) => {
+    await new Promise((resolve) => { release = resolve; });
+    await route.continue();
+  });
+  const build = async (whileBuilding) => {
+    release = undefined;
+    await page.getByTestId("guest-build").click();
+    await expect.poll(() => typeof release).toBe("function");
+    await whileBuilding();
+    const answer = page.waitForResponse("**/guest-planner/preview");
+    release();
+    await answer;
+  };
+  const places = page.locator('[data-testid^="guest-place-"]');
+  await places.nth(0).click();
+  await places.nth(1).click();
+  await build(() => places.nth(0).click());
+  await expect(page.getByTestId("guest-build")).toBeEnabled();
+  await expect(page).toHaveURL(/#places$/);
+
+  // A visitor who went back to the details stays there.
+  await build(() => page.goBack());
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/#details$/);
+  await page.getByTestId("guest-continue").click();
+
+  await build(async () => {});
+  await expect(page.getByTestId("guest-preview").locator("ol li")).toHaveCount(2);
+});
+
 test("guest planner never shows an empty step after leaving the page and going back", async ({ page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
   await openPlaces(page);
