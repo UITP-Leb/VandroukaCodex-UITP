@@ -80,7 +80,7 @@ Primary files: `server/src/trips/access.ts`, `server/src/trips/groupService.ts`,
 - `routePlanning.routeBasis` holds the answers (interests, wish, start) the wizard built the route from. When they change, a route nobody has edited is built again; with `routeEdited` it stays and only the recommendations beside it are refreshed. The free-text wish gets up to three stops of the first route.
 - `GET /transport/yandex/route` gives every run its own `transportType`, `durationMinutes`, `carrier` and `price: { amount, currency, estimated } | null`; without a known currency there is no price. Towns are matched by their full name in Russian, Belarusian or English, first in Belarus, or by `fromStationCode`/`toStationCode`. A failure of the provider is 502 and is never remembered as "no runs". The wizard step "Transport" asks for no schedules.
 - Authenticated `/trips/:tripId/workspace` hides SQL/internal exceptions behind sanitized section errors; details remain server-side. Responses use `private, no-store`.
-- Regression: `npm --prefix server run test:route`, `npm --prefix server run test:transport-schedule`, `npm --prefix client run test:trips`, `npm run qa:db`, `npm run qa:api`, `qa/e2e/trip-wizard-steps.spec.mjs`.
+- Regression: `npm --prefix server run test:route`, `npm --prefix server run test:transport-schedule`, `npm --prefix client run test:trips`, `npm run qa:db`, `npm run qa:api`, `qa/e2e/onboarding-drafts.spec.mjs`.
 
 ## One route for all members
 
