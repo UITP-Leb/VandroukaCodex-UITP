@@ -6,7 +6,11 @@ import { articles, type Article } from "../src/landing/data/articles";
 import { articleToNewsItem, mergeArticles, newsItemsFromRows, type NewsRow } from "../src/lib/articleFeed";
 import { catalogLocalizedCityLabel, catalogLocalizedMeta } from "../src/lib/catalogLocalization";
 import { openContentSeedLog } from "../src/payload/lib/contentSeedLog";
-import { isOutdatedBundledCopy } from "../src/payload/lib/siteTextPolicy";
+import {
+  BUNDLED_TEXT_DESCRIPTION,
+  isOutdatedBundledCopy,
+  isRetiredBundledCopy,
+} from "../src/payload/lib/siteTextPolicy";
 
 // The interface texts behind this module are loaded with require(), as the bundler does.
 Object.assign(globalThis, { require: createRequire(new URL("../src/i18n/messages.ts", import.meta.url)) });
@@ -71,6 +75,14 @@ await test("a site text follows the release until an editor changes it", () => {
   assert.equal(isOutdatedBundledCopy({ value_ru: "Старый текст", value_en: "New text", updated_by: null }, bundled), true);
   assert.equal(isOutdatedBundledCopy({ ...bundled, updated_by: null }, bundled), false);
   assert.equal(isOutdatedBundledCopy({ value_ru: "Правка", value_en: "New text", updated_by: "editor@example.test" }, bundled), false);
+});
+await test("a text that left the release leaves the CMS unless an editor changed it", () => {
+  const bundledKeys = new Set(["subscription.tierBenefits.paid.0"]);
+  const copy = { key: "subscription.tierBenefits.paid.3", description: BUNDLED_TEXT_DESCRIPTION, updated_by: null };
+  assert.equal(isRetiredBundledCopy(copy, bundledKeys), true);
+  assert.equal(isRetiredBundledCopy({ ...copy, key: "subscription.tierBenefits.paid.0" }, bundledKeys), false);
+  assert.equal(isRetiredBundledCopy({ ...copy, updated_by: "editor@example.test" }, bundledKeys), false);
+  assert.equal(isRetiredBundledCopy({ ...copy, description: "Свой текст" }, bundledKeys), false, "not a bundled copy");
 });
 await test("a default record is offered once", async () => {
   const stored = new Set<string>(["link:header:/planner"]);

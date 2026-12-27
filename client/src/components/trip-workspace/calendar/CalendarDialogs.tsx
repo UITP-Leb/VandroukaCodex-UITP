@@ -4,7 +4,7 @@ import { format, parseISO, type Locale } from "date-fns";
 import dynamic from "next/dynamic";
 import { useTranslation } from "react-i18next";
 import { Button, Input, Modal } from "@/components/ui";
-import { normalizeAppLocale } from "@/lib/dateUtils";
+import { datePattern, normalizeAppLocale } from "@/lib/dateUtils";
 import { cn } from "@/lib/utils";
 import { EventCardContent, eventTypeClassName } from "./CalendarEventCard";
 import { NEW_EVENT_KIND_OPTIONS, isRouteCalendarEvent, type NewCalendarEventKind } from "./calendarModel";
@@ -42,7 +42,7 @@ export function CalendarEventDialog({
       onClose={() => setSelectedEvent(null)}
       title={selectedEvent ? t(selectedEvent.tagKey, selectedEvent.tagFallback) : undefined}
       subtitle={
-        selectedEvent ? format(parseISO(selectedEvent.date), "EEEE, d MMMM", { locale: dateLocale }) : undefined
+        selectedEvent ? format(parseISO(selectedEvent.date), datePattern("EEEE, d MMMM", dateLocale.code), { locale: dateLocale }) : undefined
       }
       footer={
         selectedEvent ? (
@@ -129,7 +129,7 @@ export function CreateCalendarEventDialog({
       open={addEventOpen}
       onClose={handleCloseAddEvent}
       title={t("tripWorkspace.calendar.createEventTitle")}
-      subtitle={addEventDate ? format(parseISO(addEventDate), "EEEE, d MMMM", { locale: dateLocale }) : undefined}
+      subtitle={addEventDate ? format(parseISO(addEventDate), datePattern("EEEE, d MMMM", dateLocale.code), { locale: dateLocale }) : undefined}
       footer={
         <div className={styles.modalActions}>
           <Button

@@ -7,6 +7,7 @@ import L from "leaflet";
 import { useMap } from "react-leaflet";
 import { useTranslation } from "react-i18next";
 import { formatEventDate } from "@/landing/lib/calendar";
+import { publicImageSrc } from "@/lib/catalogPhoto";
 import type { RouteNearbySuggestion } from "@/lib/routeNearbySuggestions";
 import { MAP_CARD_MARGIN } from "./MapPointCard";
 import styles from "./RouteSuggestionCard.module.scss";
@@ -137,7 +138,7 @@ export function RouteSuggestionCard({
       {hasImage && suggestion.image ? (
         <img
           className={styles.image}
-          src={suggestion.image}
+          src={publicImageSrc(suggestion.image)}
           alt=""
           onError={() => setHasImage(false)}
         />

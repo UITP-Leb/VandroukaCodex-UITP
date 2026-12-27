@@ -128,7 +128,7 @@ await report.check("catalog public visibility and metadata provenance", async ()
 
   const licensed = await request("/api/locations/catalog?ids=qa-poi-mir-culture");
   const place = licensed.body?.items?.[0];
-  assert(licensed.response.status === 200 && place?.image?.endsWith("/photo.webp"), `licensed photo ${licensed.response.status}`);
+  assert(licensed.response.status === 200 && /\/photo\.webp\?v=./.test(place?.image ?? ""), `licensed photo ${licensed.response.status}`);
   assert(place.photo?.attribution === "QA Photographer" && place.photo?.license === "cc-by-4.0" && place.photo?.sourceUrl === "https://example.test/mir-source", "licensed photo provenance missing");
 
   const unlicensedPhoto = await request("/api/locations/catalog/qa-poi-naliboki-nature/photo.webp");

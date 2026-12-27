@@ -91,6 +91,8 @@ for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
     if (width < 1024) await page.getByRole("tab", { name: "Карта" }).click();
     const map = page.locator(".leaflet-container");
     await expect(mapCard(page)).toBeVisible();
+    await expect(map.locator(".leaflet-control-attribution")).toBeVisible();
+    await expect(map.locator(".leaflet-control-attribution")).toContainText("OpenStreetMap");
     // The map flies to the stop and its card has to fit in above the marker.
     await expect.poll(async () => {
       const [card, frame] = [await mapCard(page).boundingBox(), await map.boundingBox()];
@@ -124,4 +126,26 @@ test("a marker that was not selected can be dragged to another place", async ({ 
   await page.mouse.move(to.x + 10, to.y + 5, { steps: 12 });
   await page.mouse.up();
   await expect.poll(async () => (await savedRoute()).stops.map(({ name }) => name).indexOf("Замок")).toBeLessThan(2);
+});
+
+test("a stop from the catalog shows its photo in the list, in its details and on the map", async ({ page }) => {
+  await api("PUT", `/trips/${tripId}/route`, {
+    stops: [
+      { id: "a", type: "custom", day: 1, time: "10:00", name: "Ратуша", coordinates: [53.9033, 27.5565], source: "user-choice" },
+      {
+        id: "mir", type: "attraction", placeId: "qa-poi-mir-culture", day: 1, time: "12:00", name: "Мирский замок",
+        coordinates: [53.4515, 26.4731], source: "user-choice", image: "/api/locations/catalog/qa-poi-mir-culture/photo.webp",
+      },
+    ],
+    legs: [],
+  });
+  await openRoute(page, 1440, 900);
+  const loaded = (scope) => expect.poll(() => scope.locator("img").first().evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+  const card = stopCard(page, "Мирский замок");
+  await loaded(card);
+  await card.click();
+  await expect(mapCard(page)).toContainText("Мирский замок");
+  await loaded(mapCard(page));
+  await mapCard(page).getByRole("button", { name: "Подробнее" }).click();
+  await loaded(page.getByRole("dialog"));
 });

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "motion/react";
 import { Bookmark, BookmarkX } from "lucide-react";
 import { useBookmarksStore } from "../store/bookmarksStore";
+import { showStockCover } from "../lib/blogCover";
 import { BLOG_POSTS, type BlogPost } from "../data/blogPosts";
 
 // Re-use PostCard and ArticleView from Blog.tsx via a local inline approach
@@ -22,11 +23,12 @@ import { type BlogCategory } from "../data/blogPosts";
 import { withMessages } from "@/i18n/withMessages";
 import { localizeBlogPost } from "@/i18n/publicContent";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 
 // Ð²â€Ð‚Ð²â€Ð‚ helpers (same as Blog.tsx) Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚
 
 function formatDate(iso: string, locale: string) {
-  return new Date(iso).toLocaleDateString(locale, {
+  return formatLocaleDate(new Date(iso), locale, {
     day: "numeric", month: "long", year: "numeric",
   });
 }
@@ -109,10 +111,7 @@ function SavedPostsView() {
             <img
               src={openPost.coverImage}
               alt={openPost.title}
-              onError={(e) => {
-                (e.target as HTMLImageElement).src =
-                  "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-              }}
+              onError={(e) => showStockCover(e.currentTarget)}
             />
             <div className={styles.articleHeroOverlay} aria-hidden="true" />
             <div className={styles.articleHeroContent}>
@@ -188,10 +187,7 @@ function SavedPostsView() {
                       src={post.coverImage}
                       alt={post.title}
                       loading="lazy"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src =
-                          "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
-                      }}
+                      onError={(e) => showStockCover(e.currentTarget)}
                     />
                     <div className={styles.cardImageOverlay} aria-hidden="true" />
                     <Badge tone={categoryTone(post.category)} size="sm" className={styles.cardCategory}>

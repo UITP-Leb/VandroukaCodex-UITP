@@ -204,6 +204,12 @@ try {
   const own = await retrieveRagContext("Транспорт по Беларуси: метро, автобусы, трамваи и троллейбусы");
   assert.ok(own.hits.some((hit) => articleOf(hit) === "by-transport"));
   assert.equal(webRequests, 0, "a strong article makes the web unnecessary");
+  vectors = "breaks";
+  for (const message of ["Привет! Как поживаешь?", "Добрый день! Как настроение?", "спасибо, как дела"]) await retrieveRagContext(message);
+  assert.equal(webRequests, 0, "a greeting is not looked up in the web");
+  await retrieveRagContext("Привет! Сколько стоит билет в Мирский замок?");
+  assert.ok(webRequests > 0, "a question after a greeting is still a question");
+  vectors = "answers";
 
   // ── Passages of web pages answer one question and are not kept ──
   for (const question of ["Сколько стоит билет в Несвижский замок?", "Цена билета в Несвижский замок сегодня"]) {

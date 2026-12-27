@@ -1,6 +1,6 @@
 // Vandrouka Service Worker
 // Bump CACHE_VERSION after deploy to drop stale HTML/image caches.
-const CACHE_VERSION = 'v16';
+const CACHE_VERSION = 'v17';
 const CACHE_STATIC = `vandrouka-static-${CACHE_VERSION}`;
 const CACHE_PAGES  = `vandrouka-pages-${CACHE_VERSION}`;
 const CACHE_TILES  = `vandrouka-tiles-${CACHE_VERSION}`;
@@ -95,6 +95,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // The backend says itself how long its photos may be kept: a stored copy would hide a replaced one
+  if (url.pathname.startsWith('/remote-api/')) return;
+
   // Next.js hashed build assets — network only (SW cache-first breaks CSS after deploy)
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(fetch(request));
@@ -125,12 +128,13 @@ async function tileFirst(request) {
   const cached = await cache.match(request);
   if (cached) return cached;
   try {
-    const response = await fetch(request);
-    // Opaque responses (status 0) are fine for tiles
-    cache.put(request, response.clone());
+    // The status of a plain image request to another host is hidden, so a refusal would be kept as a tile.
+    const response = await fetch(request.url, { mode: 'cors', credentials: 'omit' });
+    if (response.ok) cache.put(request, response.clone());
     return response;
   } catch {
-    return new Response('', { status: 408 });
+    // The server did not allow reading the answer: show what it sends, keep nothing.
+    return fetch(request).catch(() => new Response('', { status: 408 }));
   }
 }
 
