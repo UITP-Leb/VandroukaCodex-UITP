@@ -61,10 +61,6 @@ export function hasCmsBody(page: CmsPage | null): boolean {
   return Boolean(page?.body?.root && hasVisibleText(page.body.root));
 }
 
-export function hasCmsBlocks(page: CmsPage | null): boolean {
-  return Boolean(page?.blocks?.length);
-}
-
 export function useCmsPage(slug: string) {
   const { i18n } = useTranslation();
   const locale = normalizeAppLocale(i18n.resolvedLanguage ?? i18n.language);
