@@ -18,7 +18,7 @@ const ROTATING_PLACES = [
     region: { ru: "Гродненская область", be: "Гродзенская вобласць", en: "Grodno Region", zh: "格罗德诺州" },
   },
   {
-    name: { ru: "Дворец Пусловских в Коссово", be: "Палац Пуслоўскіх у Косаве", en: "Puslowski Palace in Kossovo", zh: "科索沃普斯洛夫斯基宫" },
+    name: { ru: "Дворец Пусловских в Коссово", be: "Палац Пуслоўскіх у Косаве", en: "Puslowski Palace in Kossovo", zh: "科萨瓦普斯洛夫斯基宫" },
     region: { ru: "Брестская область", be: "Брэсцкая вобласць", en: "Brest Region", zh: "布列斯特州" },
   },
   {

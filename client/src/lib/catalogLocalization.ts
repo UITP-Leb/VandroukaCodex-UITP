@@ -1,13 +1,13 @@
 /**
  * Catalog texts in the visitor's language. Names and descriptions are translated
- * in the database; cities, regions, opening hours and seasons are stored in
- * Russian and take their labels from the short dictionary next to the locales.
+ * in the database; cities, regions, opening hours, seasons and visit durations are
+ * stored in Russian and take their labels from the short dictionary next to the locales.
  */
 import terms from "@/i18n/catalogTerms.json";
 
 export type CatalogLanguage = "ru" | "be" | "en" | "zh";
 
-type TermField = "city" | "region" | "workingHours" | "bestSeason";
+type TermField = "city" | "region" | "workingHours" | "bestSeason" | "duration";
 type CatalogTextRow = {
   id: string;
   name?: string | null;
@@ -23,6 +23,7 @@ type CatalogTextRow = {
   region?: string | null;
   workingHours?: string | null;
   bestSeason?: string | null;
+  duration?: string | null;
 };
 
 export function catalogLanguage(value: string | null | undefined): CatalogLanguage {
@@ -66,7 +67,7 @@ export function catalogLocalizedDescription(place: CatalogTextRow, locale: strin
 }
 
 export function catalogLocalizedMeta(place: CatalogTextRow, field: TermField, locale: string): string {
-  return termLabel(field, place[field] || "", locale);
+  return termLabel(field, place[field]?.trim() || "", locale);
 }
 
 /** Location filters keep the canonical Russian value for the backend query. */

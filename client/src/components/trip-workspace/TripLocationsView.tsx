@@ -19,7 +19,7 @@ import { Button, Input, Modal, Select } from "@/components/ui";
 import { CatalogImage } from "@/components/trip-workspace/CatalogImage";
 import { prefetchCatalogPhotos } from "@/lib/catalogPhoto";
 import { catalogDisplayName, catalogDescription, defaultVisitDuration } from "@/lib/catalogLocations";
-import { catalogLocalizedCityLabel, citiesMatchingTranslation } from "@/lib/catalogLocalization";
+import { catalogLocalizedCityLabel, catalogLocalizedMeta, citiesMatchingTranslation } from "@/lib/catalogLocalization";
 import {
   LOCATION_CATEGORIES,
   type CatalogLocation,
@@ -374,7 +374,8 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       setRoutePoints(
         tripId,
         places.map((p) => {
-          const cachedDuration = placeCacheRef.current.get(p.id)?.duration?.trim();
+          const cachedPlace = placeCacheRef.current.get(p.id);
+          const cachedDuration = cachedPlace && catalogLocalizedMeta(cachedPlace, "duration", locale);
           const existingDuration = trip?.routePoints.find((point) => point.id === p.id)?.estimatedTime?.trim();
           return {
             id: p.id,
@@ -831,7 +832,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
             : null;
           const durationLabel = place.durationKey && place.duration
             ? t(place.durationKey, place.duration)
-            : place.duration?.trim() || defaultVisitDuration(locale);
+            : catalogLocalizedMeta(place, "duration", locale) || defaultVisitDuration(locale);
 
           return (
             <article
@@ -1067,7 +1068,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
                   <span>
                     {detailPlace.durationKey && detailPlace.duration
                       ? t(detailPlace.durationKey, detailPlace.duration)
-                      : detailPlace.duration?.trim() || defaultVisitDuration(locale)}
+                      : catalogLocalizedMeta(detailPlace, "duration", locale) || defaultVisitDuration(locale)}
                   </span>
                 </div>
               </div>

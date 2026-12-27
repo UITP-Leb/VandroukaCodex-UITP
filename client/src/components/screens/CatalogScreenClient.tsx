@@ -128,7 +128,7 @@ const CatalogCard = memo(function CatalogCard({ item }: { item: CatalogApiItem }
   const price = item.entryFee == null
     ? null
     : `${item.entryFee} BYN${item.entryFeeMeta?.stale ? ` · ${t("catalog.stale")}` : ""}`;
-  const visitDuration = item.duration?.trim() || defaultVisitDuration(i18n.language);
+  const visitDuration = catalogLocalizedMeta(item, "duration", locale) || defaultVisitDuration(i18n.language);
 
   if (!item.image || !item.photo || photoFailed) return null;
 

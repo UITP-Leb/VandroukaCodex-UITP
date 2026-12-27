@@ -39,6 +39,7 @@ import {
   fetchCatalogLocationsByIds,
   fetchCatalogSuggestionsForPreferences,
 } from "@/lib/catalogLocations";
+import { catalogLocalizedMeta } from "@/lib/catalogLocalization";
 import { resolveCatalogImageSrc } from "@/lib/catalogPhoto";
 import { getAccessToken } from "@/lib/apiClient";
 import {
@@ -238,7 +239,7 @@ function DiscoverCard({
 
   if (!imageSrc) return null;
 
-  const estimatedTime = place.duration || "";
+  const estimatedTime = catalogLocalizedMeta(place, "duration", locale);
   const fee =
     place.entryFee != null
       ? `${place.entryFee} BYN`
