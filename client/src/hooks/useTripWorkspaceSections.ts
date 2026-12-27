@@ -188,6 +188,8 @@ export function useLocationCatalog(options?: {
     error: query.error instanceof Error ? query.error : query.error ? new Error(String(query.error)) : null,
     refetch,
     hasLoaded: query.isFetched,
+    /** The data still belong to the previous page or filter. */
+    isPrevious: query.isPlaceholderData,
   };
 }
 

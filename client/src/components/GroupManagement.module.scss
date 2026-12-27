@@ -256,7 +256,7 @@
   }
 
   // Next to the chat the cards stand in a narrow panel, however wide the window is.
-  @media (min-width: 1025px) {
+  @media (min-width: 1280px) {
     .embedded & {
       grid-template-columns: 1fr;
     }

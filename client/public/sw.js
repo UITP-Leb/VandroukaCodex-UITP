@@ -95,6 +95,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // The backend says itself how long its photos may be kept: a stored copy would hide a replaced one
+  if (url.pathname.startsWith('/remote-api/')) return;
+
   // Next.js hashed build assets — network only (SW cache-first breaks CSS after deploy)
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(fetch(request));
