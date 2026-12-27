@@ -62,7 +62,7 @@ export function GroupChatMessage(props: GroupChatMessageProps) {
   }
   if (isSummary && room.trip) {
     return (
-      <SystemNotice {...props} sender={message.userName ?? t("groupChatExtra.systemSender")} showFullTime>
+      <SystemNotice {...props} sender={t("groupChatExtra.systemSender")} showFullTime>
         <TripSummarySystemCard trip={room.trip} />
       </SystemNotice>
     );

@@ -291,6 +291,7 @@ test("the groups page stands beside the menu and names the open trip", async ({ 
     await expect(header).toContainText(/остал(ось|ся) [567] (дней|день|дня)/, { timeout: 30_000 });
     const item = page.locator('[class*="GroupTripList_item__"]').filter({ hasText: "QA chat: поездка" });
     await expect(item).toContainText("2 участника");
+    await expect(chat(page).getByText("Система", { exact: true })).toBeVisible();
     for (const width of [1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(400);
