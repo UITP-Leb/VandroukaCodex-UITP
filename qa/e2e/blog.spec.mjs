@@ -53,7 +53,8 @@ test("an article opens from its beginning, leads to a similar one and returns to
 
   await page.getByRole("button", { name: "Назад к блогу" }).click();
   await expect(card).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrolled);
+  // A web font that arrives late moves the list by a few pixels.
+  await expect.poll(() => page.evaluate((before) => Math.abs(window.scrollY - before), scrolled)).toBeLessThan(10);
 });
 
 test("the cover, the category and a long title of an article do not cover each other", async ({ page }) => {

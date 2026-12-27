@@ -51,6 +51,8 @@ for (const viewport of [320, 390, 768]) {
     for (const locale of locales) {
       for (const path of ["events", "journal"]) {
         await open(page, `/${locale}/${path}`);
+        // The page takes the system font, and that of a test machine may be wider than any visitor's.
+        await page.addStyleTag({ content: "* { font-family: Arial, 'Liberation Sans', sans-serif !important; }" });
         const right = (selector) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().right);
         expect(await right(".beltrip-landing-menu-toggle"), `${locale} ${path}`).toBeLessThanOrEqual(viewport);
         const login = page.locator(".beltrip-header-login");
