@@ -13,6 +13,7 @@ EXIT_CODE_FILE="$STATE_DIR/runner-exit-code"
 BACKUP_DIR="${DEPLOY_BACKUP_DIR:-/var/backups/vandrouka/postgres}"
 MIN_FREE_MB="${DEPLOY_MIN_FREE_MB:-3072}"
 CURRENT_LINK="${DEPLOY_CURRENT_LINK:-/var/www/vandrouka-current}"
+PREVIOUS_LINK="$(readlink "$CURRENT_LINK" 2>/dev/null || true)"
 PUBLIC_URL="${PUBLIC_URL:-https://beltripplanner.com}"
 EXPECTED_REPO="${DEPLOY_EXPECTED_REPO:-ChunChunMaruOfficial/vandrouka}"
 TARGET_REF="${DEPLOY_REF:-}"
@@ -366,8 +367,11 @@ END
   # The restore is destructive. It MUST run in one PostgreSQL transaction, and COMMIT is sent only
   # after pg_restore has written its whole script. If any DROP/CREATE/COPY step fails, PostgreSQL
   # rolls everything back instead of leaving production half-deleted.
+  # A migration that was cut off can go on in its database session and keep its locks, so that ends first.
+  local end_sessions="SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+    WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid();"
   if {
-      printf '%s\n' 'BEGIN;' "SET LOCAL client_min_messages = warning;" "SET LOCAL lock_timeout = '5min';" "$drop_sql"
+      printf '%s\n' "$end_sessions" 'BEGIN;' "SET LOCAL client_min_messages = warning;" "SET LOCAL lock_timeout = '5min';" "$drop_sql"
       pg_restore \
         --clean \
         --if-exists \
@@ -416,6 +420,10 @@ rollback() {
     restore_database || db_rc=$?
   fi
   restore_pm2 || pm2_rc=$?
+  # A release that fails at its very end has already moved the link, and its folder is deleted next.
+  if [ -n "$PREVIOUS_LINK" ]; then
+    ln -sfn "$PREVIOUS_LINK" "$CURRENT_LINK"
+  fi
 
   if [ "$db_rc" -eq 0 ] && [ "$pm2_rc" -eq 0 ]; then
     ROLLBACK_OK=1
