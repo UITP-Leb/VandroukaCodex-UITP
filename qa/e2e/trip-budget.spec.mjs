@@ -99,6 +99,68 @@ test("an expense saved again after a lost answer is counted once", async ({ page
   }
 });
 
+test("the chart and the bar show what is spent, the cards fit every width", async ({ page, request }) => {
+  test.skip(!email || !password, "QA account required");
+  test.setTimeout(120_000);
+  const trip = await openTrip(page, request);
+  try {
+    await page.goto(trip.url, { waitUntil: "domcontentloaded" });
+    const dialog = page.getByRole("dialog");
+    const total = page.locator('[data-alesya-target="budget-total"]');
+    await total.getByRole("button", { name: "Настроить бюджет" }).click();
+    await dialog.getByLabel("Общий лимит").fill("10000");
+    await dialog.getByRole("spinbutton").nth(1).fill("800");
+    await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const add = async (category, title, amount) => {
+      await page.locator('[data-alesya-target="budget-add"]').click();
+      await dialog.getByLabel("Название").fill(title);
+      await dialog.getByLabel("Сумма").fill(amount);
+      await dialog.getByRole("combobox").selectOption(category);
+      await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+    const chart = page.getByRole("img", { name: "График категорий бюджета" });
+    const legend = chart.locator("xpath=following-sibling::div");
+    const barColour = () => total.locator("[aria-hidden] > span").evaluate((bar) => getComputedStyle(bar).backgroundImage);
+
+    // One percent is spent and food has no limit: no warning, and the limit of transport is not an expense.
+    await add("food", "Lunch", "51");
+    await expect(chart).toContainText("51 BYN");
+    expect(await barColour()).toContain("rgb(99, 102, 241)");
+    await expect(legend.getByRole("button")).toHaveText([/Еда и напитки\s*51 BYN/]);
+    await expect(page.getByText("manual")).toHaveCount(0);
+    await page.getByRole("button", { name: "Подробный журнал" }).click();
+    await expect(dialog.getByText(/^\d{2}\.\d{2}\.\d{4}$/)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // A category over its own limit is a reason for red.
+    await add("transport", "Train", "2480.75");
+    await expect(total).toContainText("2 531,75 BYN");
+    expect(await barColour()).toContain("rgb(239, 68, 68)");
+    for (const [width, columns] of [[390, 1], [1024, 1], [1440, 2]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(() => total.evaluate((card) => new Set([...card.parentElement.children]
+        .map((item) => Math.round(item.getBoundingClientRect().left))).size)).toBe(columns);
+      const cut = await chart.locator("xpath=..").evaluate((panel) => [...panel.querySelectorAll("strong")]
+        .filter((sum) => sum.scrollWidth > sum.clientWidth && getComputedStyle(sum).overflow !== "visible").map((sum) => sum.innerText));
+      expect(cut).toEqual([]);
+      expect(await chart.evaluate((ring) => {
+        const hole = ring.firstElementChild;
+        const centre = hole.getBoundingClientRect();
+        return [...hole.children].every((line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const text = range.getBoundingClientRect();
+          return text.left >= centre.left && text.right <= centre.right && range.getClientRects().length === 1;
+        });
+      })).toBe(true);
+    }
+  } finally {
+    await trip.remove();
+  }
+});
+
 test("a budget that failed to load says so and can be loaded again", async ({ page, request }) => {
   test.skip(!email || !password, "QA account required");
   test.setTimeout(120_000);
