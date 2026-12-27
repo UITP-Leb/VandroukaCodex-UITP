@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { toDateInputValue } from "@/lib/dateUtils";
 import type { Trip } from "@/store/tripsStore";
 import type { RouteLegMode } from "@/types/tripRoute";
@@ -51,6 +52,14 @@ export function tripDurationDaysFromTrip(trip: Trip | undefined): number {
   if (!start) return 3;
   if (!end) return 7;
   return tripDurationDays(start, end);
+}
+
+/** Length of the trip in the language of the reader: the text saved with the route keeps that of its author. */
+export function tripDurationText(trip: Trip | undefined, t: TFunction): string {
+  const start = resolveTripStartDate(trip);
+  const end = resolveTripEndDate(trip);
+  if (!start || !end || end < start) return trip?.route?.totalDuration ?? "";
+  return t("common.dayCount", { count: Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1 });
 }
 
 /** Morning / afternoon slots on consecutive trip days from onboarding start. */

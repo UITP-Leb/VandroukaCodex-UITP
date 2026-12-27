@@ -158,7 +158,9 @@ export function ChatComposer({ room, composer }: { room: GroupChatRoom; composer
       <div className={styles.inputMeta}>
         <span>
           <Users size={13} />
-          {t("groupChatExtra.participantCount", { count: participants.length })}
+          {t("groupChatExtra.participantCount", {
+            count: participants.filter((participant) => participant.id !== ALESYA_ID).length,
+          })}
         </span>
         <span>{t("groupChatExtra.inputHint")}</span>
       </div>

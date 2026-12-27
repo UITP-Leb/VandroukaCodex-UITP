@@ -815,7 +815,7 @@ export function OnboardingFlow() {
         setRoute(tripId, {
           destination: buildTripName(snapshot, i18n.language, t),
           description: buildTripDescription(snapshot),
-          totalDuration: `${tripDurationDays(start, end)} ${t("onboarding.days")}`,
+          totalDuration: t("common.dayCount", { count: tripDurationDays(start, end) }),
           points: route.routePoints.map((point) => ({
             name: point.name,
             description: point.description,

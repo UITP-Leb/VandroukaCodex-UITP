@@ -1,7 +1,12 @@
-/** Which trips the "My trips" list shows and which draft the onboarding may continue. */
+/** Which trips the "My trips" list shows, which draft the onboarding may continue and what the lists say about a trip. */
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import type { AppLocale } from "../src/i18n/locales";
+import { getLastChatPreview, getTripProgress, getTripTiming } from "../src/lib/groupTripProgress";
 import { findIncompleteOnboardingDraft, isOnboardingCreationState, isTripListedInDashboard, isUnfinishedTripShell } from "../src/lib/tripList";
-import type { Trip } from "../src/types/trip";
+import { buildTripSummaryCardModel, TRIP_SUMMARY_MARKER } from "../src/lib/tripSummarySystemMessage";
+import { tripDurationText } from "../src/lib/tripTravelDates";
+import type { GroupMessage, Trip } from "../src/types/trip";
 
 const trip = (id: string, creationState: unknown, extra: Partial<Trip> = {}) =>
   ({ id, name: id, ownerId: "me", updatedAt: "2026-10-09T14:00:00Z", creationState, ...extra }) as Trip;
@@ -50,4 +55,38 @@ assert.equal(isTripListedInDashboard(trip("invited", emptyShell, { members: peop
 assert.equal(isTripListedInDashboard(trip("alone", emptyShell, { members: people.slice(1), pendingInvites: [] })), false);
 // An unfinished draft stays out of the list also when friends are already invited.
 assert.equal(isTripListedInDashboard(trip("shared-draft", draft, { members: people })), false);
+
+// The groups page: a note of the service is not the last message, and nobody invites themselves.
+const chat = (...messages: Partial<GroupMessage>[]) =>
+  messages.map((message, index) => ({ id: `m${index}`, userId: "friend", text: "", timestamp: "", type: "user", ...message }) as GroupMessage);
+const summary = { type: "system", text: TRIP_SUMMARY_MARKER, userName: "System" } as const;
+assert.equal(getLastChatPreview(trip("new", completed, { groupMessages: chat(summary) })), null);
+assert.equal(getLastChatPreview(trip("said", completed, { groupMessages: chat({ text: "Hello" }, summary, { text: "", deleted: true }) })), "Hello");
+const member = (id: string) => ({ id, name: id }) as Trip["members"][number];
+assert.equal(getTripProgress(trip("solo", completed, { members: [member("me")] })).percent, 0);
+assert.equal(getTripProgress(trip("pair", completed, { members: [member("me"), member("friend")] })).steps.invite, true);
+
+// Days are counted to the first day of the trip; a trip whose last day has passed is over.
+const evening = new Date(2026, 11, 27, 23, 30);
+assert.deepEqual(getTripTiming({ startDate: "2027-01-01", endDate: "2027-01-10" }, evening), { daysToStart: 5, isOver: false });
+assert.deepEqual(getTripTiming({ startDate: "2026-12-25", endDate: "2026-12-27" }, evening), { daysToStart: -2, isOver: false });
+assert.deepEqual(getTripTiming({ startDate: "2026-05-10", endDate: "2026-05-12" }, evening), { daysToStart: -231, isOver: true });
+assert.deepEqual(getTripTiming({ startDate: undefined, endDate: undefined }, evening), { daysToStart: null, isOver: false });
+
+// Counted words follow the number in every language, also when the route was made in another one.
+Object.assign(globalThis, { require: createRequire(new URL("../src/i18n/messages.ts", import.meta.url)) });
+const { default: i18n, changeAppLanguage } = await import("../src/i18n/config");
+const inLanguage = async (language: AppLocale, key: string, counts: number[]) => {
+  await changeAppLanguage(language);
+  return counts.map((count) => i18n.t(key, { count }));
+};
+assert.deepEqual(await inLanguage("ru", "common.dayCount", [1, 3, 5, 21]), ["1 день", "3 дня", "5 дней", "21 день"]);
+assert.deepEqual(await inLanguage("be", "common.nightCount", [1, 2, 11]), ["1 ноч", "2 ночы", "11 начэй"]);
+assert.deepEqual(await inLanguage("ru", "tripWorkspace.chat.active", [1, 2, 7]), ["1 участник в чате", "2 участника в чате", "7 участников в чате"]);
+assert.deepEqual(await inLanguage("zh", "groupsMessenger.daysLeft", [1, 5]), ["还剩 1 天", "还剩 5 天"]);
+assert.deepEqual(await inLanguage("en", "onboarding.summaryAdults", [1, 2]), ["1 adult", "2 adults"]);
+const oneNight = trip("one-night", completed, { startDate: "2027-01-06", endDate: "2027-01-07", route: { totalDuration: "2 дня" } as Trip["route"] });
+assert.equal(tripDurationText(oneNight, i18n.t), "2 days");
+const card = buildTripSummaryCardModel(oneNight, i18n.getFixedT(null, null, "tripWorkspace.chat.tripSummary"), i18n.t, "en");
+assert.equal(card.rows.find((row) => row.id === "dates")?.hint, "2 days · 1 night");
 console.log("trip list checks passed");
