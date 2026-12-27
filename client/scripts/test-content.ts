@@ -120,6 +120,10 @@ await test("an article is shown in the language it is written in", () => {
   const article = postToArticle(post, "Маршруты");
   assert.deepEqual([article.id, article.tag], ["мой-маршрут-m1", "Маршруты"]);
   assert.deepEqual(article.content, [{ type: "header", text: "День 1" }, { type: "paragraph", text: "Пишчаловский замок" }]);
+  assert.deepEqual(postToArticle({ ...post, content: "Возьмите:\n\n- воду\n- карту" }, "Маршруты").content, [
+    { type: "paragraph", text: "Возьмите:" },
+    { type: "list", items: ["воду", "карту"] },
+  ]);
 });
 await test("a submitted article is refused when it is longer than the moderators receive", () => {
   const texts = { title: "Т".repeat(120), excerpt: "О".repeat(240), content: ` ${"Т".repeat(12000)} ` };

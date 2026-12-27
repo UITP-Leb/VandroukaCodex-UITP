@@ -14,6 +14,7 @@ import { Modal } from "./ui/Modal";
 import { useAuthStore } from "../store/authStore";
 import { useBookmarksStore } from "../store/bookmarksStore";
 import { getAccessToken, tryRefreshTokens } from "../lib/apiClient";
+import { articleListItems } from "../lib/articleFeed";
 import { authErrorMessage } from "../lib/authErrorMessage";
 import { showStockCover } from "../lib/blogCover";
 import { showToast } from "../lib/toast";
@@ -55,10 +56,9 @@ export function renderContent(md: string) {
       return <h2 key={i} className={styles.articleH2}>{block.slice(3)}</h2>;
     }
     if (block.startsWith("- ")) {
-      const items = block.split("\n").filter((l) => l.startsWith("- "));
       return (
         <ul key={i} className={styles.articleList}>
-          {items.map((item, j) => <li key={j}>{item.slice(2)}</li>)}
+          {articleListItems(block).map((item, j) => <li key={j}>{item}</li>)}
         </ul>
       );
     }
