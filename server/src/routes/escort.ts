@@ -99,7 +99,8 @@ escortRouter.post("/", requireAuth, async (req: AuthedRequest, res) => {
     }
   } catch (error) {
     const candidate = error as { status?: number; code?: string; message?: string };
-    return res.status(candidate.status ?? 403).json({
+    if (!candidate.status) throw error;
+    return res.status(candidate.status).json({
       error: candidate.message ?? "Escort access unavailable",
       code: candidate.code ?? "ESCORT_ACCESS_UNAVAILABLE",
     });
