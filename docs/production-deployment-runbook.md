@@ -68,6 +68,8 @@ The release goes on when the connection is lost. Its log is `/var/lib/vandrouka-
 
 Do the same once, without `--rotate-secret`, on a server whose runner is older: `grep -c -e --detached /var/lib/vandrouka-deploy/deploy-runner.sh` prints `0`. Such a runner is stopped by its own `pm2 stop` when GitHub starts it.
 
+The script writes its settings to `/var/www/vandrouka/server/.env.production`, creates a token when that file has none, and ends with a check that the running server uses it.
+
 Then set two GitHub Actions secrets: `VANDROUKA_DEPLOY_TOKEN` with the value of `/root/.vandrouka_deploy_secret`, and `VANDROUKA_PUBLIC_URL` with `https://beltripplanner.com`. After a rotation update the secret in GitHub as well.
 
 Install the daily database backup. The timer uses `/var/www/vandrouka-current`, so it needs one finished release:
