@@ -23,6 +23,12 @@ html, body {
   max-width: 100vw;
 }
 
+// `hidden` makes body a scroll container of its own, and sticky headers and menus then
+// never stick to the window. `clip` cuts the same overflow without that.
+@supports (overflow: clip) {
+  body { overflow-x: clip; }
+}
+
 body {
   margin: 0;
   padding: 0;

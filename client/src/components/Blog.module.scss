@@ -779,7 +779,7 @@
   flex-direction: column;
   gap: $space-12;
   position: sticky;
-  top: $space-20;
+  top: calc(var(--page-header-height, 0px) + #{$space-20});
   @media (max-width: $bp-lg) { position: static; flex-direction: row; flex-wrap: wrap; }
 }
 

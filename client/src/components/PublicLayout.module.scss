@@ -221,6 +221,8 @@
 
 .main {
   flex: 1;
+  // What sticks inside a page has to stop below the sticky header.
+  --page-header-height: 84px;
 }
 
 // ── Footer ────────────────────────────────────────────────────────────────────
@@ -370,9 +372,9 @@
     > svg { display: none; }
 
     // 16px keeps iPhone Safari from zooming the page; the scale makes it look like 11px.
+    // The width holds the longest language name with the arrow of the list.
     select {
       flex-shrink: 0;
-    // The width holds the longest language name with the arrow of the list.
       width: 118px;
       max-width: 118px;
       padding: 0 3px;

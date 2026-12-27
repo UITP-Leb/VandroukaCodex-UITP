@@ -129,3 +129,20 @@ test("an account without a password gets a letter instead of the password form",
   await expect(page.locator('input[autocomplete="current-password"]')).toHaveCount(0);
   expect(asked).toEqual([{ email }]);
 });
+
+test("the profile header and its section menu stay in view while the page scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await login(page);
+  await page.goto("/ru/dashboard/profile/billing", { waitUntil: "load" });
+  const header = page.locator("header", { has: page.getByRole("img", { name: "BELTRIP" }) }).filter({ visible: true }).first();
+  const menu = page.locator("nav", { has: page.getByRole("button", { name: "Безопасность" }) }).filter({ visible: true }).first();
+  await expect(menu).toBeVisible();
+  await page.mouse.move(800, 450);
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(350);
+  const box = (locator) => locator.evaluate((element) => { const { top, bottom } = element.getBoundingClientRect(); return { top, bottom }; });
+  const [headerBox, menuBox] = [await box(header), await box(menu)];
+  expect(headerBox.top).toBe(0);
+  expect(menuBox.top).toBeGreaterThanOrEqual(headerBox.bottom);
+  expect(menuBox.top).toBeLessThan(200);
+});

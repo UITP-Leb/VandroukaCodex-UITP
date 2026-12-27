@@ -185,7 +185,7 @@
 .page, .hero, .sheet, .stepper, .previewGrid, .routeSummary { min-width: 0; }
 .page, .previewGrid, .routeSummary { max-width: 100%; }
 .sheetHeading h2, .hero h1, .routeList strong, .routeList small { overflow-wrap: anywhere; }
-.stepper { scroll-margin-top: 80px; }
+.stepper { scroll-margin-top: 84px; }
 .stepper button { overflow-wrap: anywhere; }
 @media (max-width: 1024px) {
   .field input, .field select, .catalogSearch input, .catalogCity select {
