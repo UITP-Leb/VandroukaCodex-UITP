@@ -1,5 +1,5 @@
 /** The saved route of a trip, its live updates and the state the editor changes. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParticipantTransport, useTripLocations, useTripRoute } from "@/hooks/useTripWorkspaceSections";
 import {
@@ -74,6 +74,7 @@ export function useTripRouteData(tripId: string) {
   const [displayLegs, setDisplayLegs] = useState<RouteLeg[]>([]);
   const [originLegSegments, setOriginLegSegments] = useState<OriginLegSegment[]>([]);
   const [activeStopId, setActiveStopId] = useState<string | null>(null);
+  const openedTripIdRef = useRef<string | null>(null);
   const [stopTimes, setStopTimes] = useState<Record<string, string>>({});
   // ── Set stops/legs from persisted server data (trusted source of truth) ──
   // The server changes the route together with the chosen places, so we never
@@ -89,7 +90,11 @@ export function useTripRouteData(tripId: string) {
     if (apiStops.length > 0) {
       setStops(cleanRouteStops(apiStops, t));
       setLegs(apiLegs);
-      setActiveStopId((current) => current ?? apiStops[0]?.id ?? null);
+      // The first stop opens once. A card the visitor has closed stays closed when the route changes.
+      if (openedTripIdRef.current !== tripId) {
+        openedTripIdRef.current = tripId;
+        setActiveStopId((current) => current ?? apiStops[0]?.id ?? null);
+      }
       setStopTimes(Object.fromEntries(apiStops.map((s) => [s.id, s.time])));
       return;
     }
@@ -103,7 +108,7 @@ export function useTripRouteData(tripId: string) {
     setLegs([]);
     setActiveStopId(null);
     setStopTimes({});
-  }, [apiRoute, hasLoaded, isGuest, t]);
+  }, [apiRoute, hasLoaded, isGuest, t, tripId]);
 
   useEffect(() => {
     if (stops.length === 0 || legs.length === 0) {
