@@ -207,6 +207,7 @@ const ARTICLES = [
   },
 ] as const;
 
+/** Adds the bundled articles that are missing. A stored article belongs to the news editors. */
 export async function seedNewsArticles(): Promise<void> {
   // Remove the old English demo feed so the dashboard uses the same editorial content as the landing-page blog.
   await query(
@@ -214,18 +215,13 @@ export async function seedNewsArticles(): Promise<void> {
     [[...LEGACY_DEMO_IDS]]
   );
 
+  let added = 0;
   for (const article of ARTICLES) {
-    await query(
+    const rows = await query<{ id: string }>(
       `INSERT INTO news_articles (id, tag, title, summary, body_json, image, published_at, is_published, position)
        VALUES ($1, $2, $3, $4, $5::jsonb, $6, now() - ($7 || ' hours')::interval, true, $8)
-       ON CONFLICT (id) DO UPDATE SET
-         tag = EXCLUDED.tag,
-         title = EXCLUDED.title,
-         summary = EXCLUDED.summary,
-         body_json = EXCLUDED.body_json,
-         image = EXCLUDED.image,
-         is_published = true,
-         position = EXCLUDED.position`,
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
       [
         article.id,
         article.tag,
@@ -237,6 +233,7 @@ export async function seedNewsArticles(): Promise<void> {
         article.position,
       ]
     );
+    added += rows.length;
   }
-  console.log(`[seed] landing blog synced to dashboard news (${ARTICLES.length})`);
+  console.log(`[seed] dashboard news: ${added} of ${ARTICLES.length} bundled articles added`);
 }

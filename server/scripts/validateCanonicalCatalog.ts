@@ -13,8 +13,9 @@ import {
   TOP_BELARUS_ATTRACTIONS,
   TOP_BELARUS_ATTRACTIONS_COUNT,
 } from "../src/seeds/attractions.js";
+import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js";
 
-const EXPECTED_CANONICAL_COUNT = 228;
+const EXPECTED_CANONICAL_COUNT = 227;
 const STALE_AFTER_DAYS = 365;
 const now = Date.now();
 
@@ -176,8 +177,8 @@ const report = {
     locale: {
       ru: TOP_BELARUS_ATTRACTIONS.filter((place) => place.name && place.description).length,
       en: TOP_BELARUS_ATTRACTIONS.filter((place) => place.nameEn && place.descriptionEn).length,
-      beFallbackToRu: TOP_BELARUS_ATTRACTIONS_COUNT,
-      zhFallbackToRu: TOP_BELARUS_ATTRACTIONS_COUNT,
+      beFallbackToRu: ids.filter((id) => !(id in ATTRACTION_TRANSLATIONS)).length,
+      zhFallbackToRu: ids.filter((id) => !(id in ATTRACTION_TRANSLATIONS)).length,
     },
     region: Object.fromEntries(Object.entries(regionCounts).sort(([a], [b]) => a.localeCompare(b))),
     status: { published: TOP_BELARUS_ATTRACTIONS_COUNT, draft: 0, pending: 0, rejected: 0, archived: 0 },

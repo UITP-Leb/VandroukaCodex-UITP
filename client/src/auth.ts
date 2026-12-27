@@ -113,6 +113,7 @@ interface VandroukaTokenData {
   accessToken: string;
   refreshToken: string;
   user: VandroukaUser;
+  passwordCleared?: boolean;
 }
 
 interface VandroukaSessionData {

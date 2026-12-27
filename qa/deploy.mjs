@@ -232,6 +232,9 @@ const scenarios = {
     const before = { schema: schema(), trips: sql("SELECT count(*) FROM trips"), version: (await about()).version, folders: releaseFolders() };
     const ref = commit({ healthy: false }, { "server/migration.sql": newTables });
     await webhook(ref);
+    // A migration that was cut off can stay in the database and hold a lock.
+    await until("the end of the migrations", () => log().includes("Starting candidate release"));
+    spawn("psql", [databaseUrl, "-Xqc", "BEGIN; LOCK TABLE trips IN ACCESS SHARE MODE; SELECT pg_sleep(600)"], { env, stdio: "ignore" });
     await until("the rollback", () => log().includes("[rollback] Restoring pre-deploy database"));
     for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"]) process.kill(runnerPid(), signal);
     const result = await finished(ref);
@@ -263,10 +266,18 @@ const scenarios = {
 
   async "a release by hand shows the log and returns the exit code"() {
     commit({}, { "server/migration.sql": "SELECT 1;" });
+    // The client has always received the address of the server when its own file names none.
+    write(clientEnv, "");
     const { code, output } = await byHand().closed;
+    write(clientEnv, `DATABASE_URL=${databaseUrl}\n`);
     assert.equal(code, 0, output);
     assert.match(output, /SUCCESS target=/);
+    assert.match(output, /WARNING: DATABASE_URL .* differs/);
+    assert.equal((await about(3000)).env.DATABASE_URL, databaseUrl);
     assert.equal((await byHand({ DEPLOY_REPO: "example/other" }).closed).code, 2);
+    const full = await byHand({ DEPLOY_MIN_FREE_MB: "999999999" }).closed;
+    assert.equal(full.code, 2);
+    assert.match(status().message, /MB are free/);
   },
 
   async "a release over the time limit is refused before the switch"() {
@@ -297,6 +308,22 @@ const scenarios = {
     await webhook(ref);
     await until("the refusal", () => status().message === "another deployment is running", 10);
     process.kill(-lock.pid);
+  },
+
+  async "a release that fails at its very end leaves the link on the previous version"() {
+    const active = fs.realpathSync(at("current"));
+    const online = (await about()).version;
+    const lastGood = path.join(state, "last-good-sha");
+    commit();
+    fs.renameSync(lastGood, `${lastGood}.away`);
+    fs.mkdirSync(lastGood); // Cannot be written, and the runner writes it after it has moved the link.
+    const { code, output } = await byHand().closed;
+    fs.rmdirSync(lastGood);
+    fs.renameSync(`${lastGood}.away`, lastGood);
+    assert.notEqual(code, 0, output);
+    assert.equal(status().status, "rolled_back");
+    assert.equal(fs.realpathSync(at("current")), active);
+    assert.equal((await about()).version, online);
   },
 
   async "a rollback to a server that does not answer is a failure"() {

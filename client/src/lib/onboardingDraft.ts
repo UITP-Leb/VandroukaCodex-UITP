@@ -46,11 +46,19 @@ export function readOnboardingDraft(userId: string): OnboardingDraft | null {
   return null;
 }
 
-/** True when this tab already had the wizard open: the page was reloaded, not opened anew. */
+/** The page that is open now was loaded as the wizard, and the wizard has not been shown in it yet. */
+let isFirstOpening = true;
+
+function isReloadedWizard(): boolean {
+  const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  return isFirstOpening && entry != null && entry.type !== "navigate" && new URL(entry.name).pathname.endsWith("/onboarding");
+}
+
+/** True when this tab showed the wizard just before: the page was reloaded, not opened anew. */
 export function isSameOnboardingVisit(now = Date.now()): boolean {
   try {
     const mark = sessionStorage.getItem(OPEN_KEY);
-    return mark === "open" || (mark !== null && now - Number(mark) < SAME_VISIT_MS);
+    return mark !== null && (now - Number(mark) < SAME_VISIT_MS || isReloadedWizard());
   } catch {
     return false;
   }
@@ -58,13 +66,19 @@ export function isSameOnboardingVisit(now = Date.now()): boolean {
 
 /** Call when the wizard opens; the returned function is for the moment it closes. */
 export function markOnboardingOpen(): () => void {
-  const mark = (value: string) => {
+  const mark = () => {
     try {
-      sessionStorage.setItem(OPEN_KEY, value);
+      sessionStorage.setItem(OPEN_KEY, String(Date.now()));
     } catch {
       /* private mode: a reload then counts as a new visit */
     }
   };
-  mark("open");
-  return () => mark(String(Date.now()));
+  isFirstOpening = false;
+  mark();
+  // Leaving by an address or a reload does not unmount the wizard.
+  window.addEventListener("pagehide", mark);
+  return () => {
+    window.removeEventListener("pagehide", mark);
+    mark();
+  };
 }
