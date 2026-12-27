@@ -9,7 +9,7 @@ Tests start the code or the platform and check what it does. Scripts that search
 | `npm run qa:gate` | Facts about the release: deploy scripts, migration order, dictionaries, approved translations and event source. The production runner starts it before it switches versions. | nothing |
 | `npm --prefix server test` | Contracts without a database: catalog, planner, budget, transport, groups, routes, e-mail providers, model provider, importer | nothing |
 | `npm --prefix client test` | Interface texts in four languages, Alesya rules, analytics privacy, planner, trip list, trip wizard, events, catalog photos, admin panel, transport links | nothing |
-| `npm run qa:db` | Creates an empty database, applies all migrations and reference data, then checks errors, accounts, login limits, transactions, billing, exchange rates, reminders, group life cycle, admin changes and catalog | QA stack |
+| `npm run qa:db` | Creates an empty database, applies all migrations and reference data, then checks migrations in production mode (empty database, cut-off installation, old copy with UUID user ids), errors, accounts, login limits, transactions, billing, exchange rates, reminders, group life cycle, admin changes and catalog | QA stack |
 | `npm run qa:deploy` | A release with the real `deploy.sh` and deploy endpoint under a real PM2: switch, rollback with the database, lost terminal, time limit, refusals | QA database, `npm install --global pm2`, free ports 3000 and 4000, Linux |
 | `npm run qa:api` | API of the running platform for organizer, member, outsider, guest and administrator | QA stack |
 | `npm run qa:e2e -- --project=chromium-1440` | Browser scenarios on desktop, tablet and phone sizes | QA stack, Playwright |
