@@ -17,6 +17,7 @@ import { useTripsStore, type Trip, type TripMember } from "@/store/tripsStore";
 import { TripInviteControls } from "./TripInviteControls";
 import { QRModal } from "@/components/QRModal";
 import { copyShareLink, exportTripRoutePlanToExcel, exportTripRoutePlanToPDF, type TripRoutePlanExport } from "@/lib/pdfExport";
+import { enrichRouteLegsWithRouting } from "@/lib/routeLegRouting";
 import type { TravelRoute } from "@/lib/ai";
 import type { RouteLeg, RouteStop } from "@/types/tripRoute";
 import styles from "./TripSettingsView.module.scss";
@@ -308,7 +309,9 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
     ]);
     const stops = Array.isArray(route.stops) ? route.stops : [];
     if (stops.length === 0) return null;
-    return buildTripRoutePlanExport(trip, stops, Array.isArray(route.legs) ? route.legs : [], budget);
+    // The saved times and distances are in Russian: the file gets them in the language of the page.
+    const legs = await enrichRouteLegsWithRouting(stops, Array.isArray(route.legs) ? route.legs : [], locale);
+    return buildTripRoutePlanExport(trip, stops, legs, budget);
   };
 
   const handleExportPdf = async () => {
