@@ -55,10 +55,31 @@ Other stable aliases include four Belarus POI categories, `active-trip-invite`, 
 
 - SMTP records only recipient, a semantic subject marker, and whether a localhost link exists; it never stores the verification token or message body.
 - Push records alias and translation/message key.
-- The OpenRouter fake returns deterministic chat and 1536-dimension embedding contracts through an `APP_ENV=qa` loopback-only endpoint override and a non-secret fixture token. Real OpenRouter, Google/Gmail, Resend, Yandex, and PostHog credentials are explicitly blanked or replaced in QA child processes.
+- The OpenRouter fake returns deterministic chat and 1536-dimension embedding contracts through an `APP_ENV=qa` loopback-only endpoint override and a non-secret fixture token. Real OpenRouter, Google/Gmail, Resend, Yandex, and PostHog credentials are explicitly blanked or replaced in QA child processes; only [`QA_REAL_*` variables](#real-providers) change that.
 - Nominatim calls use a recorded Minsk result with Belarus-valid coordinates.
 - Smoke QA logs in two fixture users and waits for a WebSocket broadcast by event condition with a bounded timeout, not an arbitrary sleep.
 - `APP_ENV=qa` plus `QA_DISABLE_EXTERNAL_STARTUP_TASKS=true` disables only startup RAG indexing, legacy developer-user seeding, and catalog-photo network synchronization. `NEXT_PUBLIC_QA_MODE=true` makes anonymous dashboard checks use an in-memory guest instead of the hardcoded legacy dev login. Production and ordinary development behavior are unchanged.
+
+## Real providers
+
+`npm run qa:alesya` and `npm run qa:providers` check real services and may cost money. Give the keys to the command that starts the stack and to the suite, as `QA_REAL_*` variables of the shell. Use separate test keys with a spending limit, never the keys of production. The variables are never written to a file, and an ordinary `OPENROUTER_API_KEY` of the shell changes nothing.
+
+| Variable | What it switches on |
+|---|---|
+| `QA_REAL_OPENROUTER_API_KEY` | Alesya answers with the real model |
+| `QA_REAL_YANDEX_RASP_API_KEY` | Yandex stations and schedules |
+| `QA_REAL_AUTH_GOOGLE_ID`, `QA_REAL_AUTH_GOOGLE_SECRET` | Google sign-in |
+| `QA_REAL_SMTP_HOST`, `QA_REAL_SMTP_USER`, `QA_REAL_SMTP_PASS`, `QA_REAL_EMAIL_FROM`; `QA_REAL_SMTP_PORT` and `QA_REAL_SMTP_SECURE` when they differ from 587 and `false` | Letters leave the machine. `QA_TEST_EMAIL` names the one mailbox of your own that receives a letter |
+
+```bash
+npm run qa:env:down
+export QA_REAL_OPENROUTER_API_KEY=...
+npm run qa:env:up
+npm run qa:alesya
+npm run qa:env:down
+```
+
+A check without its key prints `SKIPPED` with the missing variable. Exit codes: 0 everything was checked, 1 a check failed, 2 something was skipped. Restart the stack without the variables before you run the other suites: they expect the recorded services.
 
 ## Safety and artifacts
 

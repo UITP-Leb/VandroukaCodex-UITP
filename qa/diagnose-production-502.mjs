@@ -1,14 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const urls = [
-  "https://beltripplanner.com/",
-  "https://beltripplanner.com/ru/auth",
-  "https://beltripplanner.com/api/health",
-  "https://beltripplanner.com/api/auth/session",
-  "https://beltripplanner.com/sw.js",
-  "https://beltripplanner.com/_next/static/chunks/1255-b8cf77ab14370e57.js",
-];
+const site = (process.argv[2] || "https://beltripplanner.com").replace(/\/$/, "");
+const paths = ["/", "/ru/auth", "/api/health", "/api/auth/session", "/sw.js"];
 
 async function probe(url) {
   const started = Date.now();
@@ -22,6 +16,8 @@ async function probe(url) {
       durationMs: Date.now() - started,
       headers: Object.fromEntries([...response.headers.entries()].filter(([key]) => !/cookie|authorization|token/i.test(key))),
       bodyPreview: body.slice(0, 500),
+      // The names of build files change with every release, so the page itself tells which one to ask for.
+      buildFile: body.match(/\/_next\/static\/chunks\/[^"'\\\s]+\.js/)?.[0],
     };
   } catch (error) {
     return {
@@ -35,17 +31,27 @@ async function probe(url) {
 }
 
 const results = [];
-for (const url of urls) results.push(await probe(url));
+for (const path of paths) results.push(await probe(`${site}${path}`));
+const buildFile = results.find((item) => item.buildFile)?.buildFile;
+if (buildFile) results.push(await probe(`${site}${buildFile}`));
 
-const all502 = results.every((item) => item.status === 502);
-const landingOk = results.find((item) => item.url === "https://beltripplanner.com/")?.status === 200;
-const expressOk = results.find((item) => item.url === "https://beltripplanner.com/api/health")?.status === 200;
-const nextBroken = results.some((item) => /\/ru\/auth|\/api\/auth\/session|_next\/static/.test(item.url) && item.status === 502);
-const conclusion = landingOk && expressOk && nextBroken
-  ? "server landing and Express are reachable; Next frontend/Auth upstream is unavailable or misrouted"
-  : all502
-  ? "nginx is reachable, but frontend/API/static upstream is unavailable or misrouted"
-  : "mixed failure; inspect per-URL status";
+const works = (item) => item.status >= 200 && item.status < 400;
+const gatewayError = (item) => [502, 503, 504].includes(item.status);
+const at = (path) => results.find((item) => item.url === `${site}${path}`);
+const nextBroken = results.some((item) => /\/ru\/auth|\/api\/auth\/session|_next\/static/.test(item.url) && gatewayError(item));
+
+// Code 0: the site works. 1: a part of it fails. 2: nothing answers.
+const [conclusion, exitCode] = results.every((item) => item.status === "NETWORK_ERROR")
+  ? ["the server does not answer at all: check the machine, DNS, the firewall and nginx", 2]
+  : results.every(gatewayError)
+  ? ["nginx is reachable, but frontend/API/static upstream is unavailable or misrouted", 2]
+  : results.every(works) && buildFile
+  ? ["everything works: pages, API, session and build files answer", 0]
+  : works(at("/")) && works(at("/api/health")) && nextBroken
+  ? ["server landing and Express are reachable; Next frontend/Auth upstream is unavailable or misrouted", 1]
+  : results.every(works)
+  ? ["every address answers, but the pages name no build file: another application may answer instead of Next", 1]
+  : ["mixed failure; inspect per-URL status", 1];
 
 const artifactsDir = resolve("qa", "artifacts", `production-502-${new Date().toISOString().replace(/[:.]/g, "-")}`);
 mkdirSync(artifactsDir, { recursive: true });
@@ -54,4 +60,4 @@ writeFileSync(resolve(artifactsDir, "production-502.json"), JSON.stringify({ con
 console.log(conclusion);
 for (const result of results) console.log(`${result.status} ${result.method} ${result.url}`);
 console.log(`Artifacts: ${artifactsDir}`);
-if (all502) process.exit(2);
+process.exit(exitCode);

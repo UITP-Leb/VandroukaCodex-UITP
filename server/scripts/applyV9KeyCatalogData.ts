@@ -1,5 +1,6 @@
 import "../src/env.js";
 import { withTransaction } from "../src/db.js";
+import { editorDecisionSql } from "../src/catalog/contracts.js";
 import { BELARUS_BY_CATALOG_REGISTRY } from "../src/catalog/belarusByRegistry.js";
 
 const apply = process.argv.includes("--apply");
@@ -50,7 +51,9 @@ async function main(): Promise<void> {
            unesco_status=COALESCE(EXCLUDED.unesco_status,public.location_catalog.unesco_status),
            protected_area_tags=(SELECT ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(public.location_catalog.protected_area_tags,ARRAY[]::text[]) || EXCLUDED.protected_area_tags) x)),
            alesya_enabled=EXCLUDED.alesya_enabled,taxonomy_verified_at=now(),catalog_version=2,
-           geocoding_source='v9-curated-key-object',last_verified_at=now(),rag_status='pending',rag_indexed_at=NULL`,
+           geocoding_source='v9-curated-key-object',last_verified_at=now(),rag_status='pending',rag_indexed_at=NULL
+         -- A repeated run leaves the cards that an editor has saved.
+         WHERE NOT ${editorDecisionSql("public.location_catalog")}`,
         [
           target.id,
           `catalog.${target.id}.name`,

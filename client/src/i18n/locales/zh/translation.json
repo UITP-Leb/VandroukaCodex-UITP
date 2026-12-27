@@ -1465,7 +1465,7 @@
     "daysLeft_many": "还剩 {{count}} 天",
     "daysLeft_other": "还剩 {{count}} 天",
     "progress": "进展",
-    "activeTrips": "活跃",
+    "activeTrips": "进行中",
     "pastTrips": "已完成",
     "pastTrip": "已完成行程"
   },
@@ -1700,7 +1700,7 @@
     "settings": {
       "title": "行程设置",
       "subtitle": "基本信息、日期和参与者。",
-      "basicInfo": "一般",
+      "basicInfo": "基本信息",
       "name": "名称",
       "namePlaceholder": "例如布雷斯特的周末",
       "nameRequired": "输入行程名称",
@@ -3469,7 +3469,7 @@
     "nav": {
       "overview": "概述",
       "security": "安全性",
-      "billing": "计划和计费",
+      "billing": "套餐与付款",
       "notifications": "通知",
       "privacy": "隐私",
       "support": "帮助与支持",
@@ -3478,14 +3478,14 @@
     "navShort": {
       "overview": "概述",
       "security": "安全性",
-      "billing": "计费",
+      "billing": "付款",
       "notifications": "通知",
       "privacy": "隐私",
       "support": "帮助",
       "danger": "危险"
     },
     "fields": {
-      "name": "名称",
+      "name": "姓名",
       "email": "电子邮件",
       "homeCity": "家乡城市",
       "language": "语言",
@@ -3608,7 +3608,7 @@
         },
         "invoices": {
           "question": "发票存储在哪里？",
-          "answer": "付款提供商集成后，发票将显示在计划和账单中。"
+          "answer": "接入支付服务商后，账单将显示在“套餐与付款”中。"
         }
       },
       "requestType": "请求类型",
@@ -3705,7 +3705,7 @@
       "all": "所有行程",
       "new": "新旅程",
       "createAria": "创建新行程",
-      "createTitle": "创造新旅程",
+      "createTitle": "创建新行程",
       "createText": "开始计划你的下一次冒险",
       "empty": "还没有旅行。创建您的第一条路线并在此处查看。",
       "loadError": "无法加载行程",
@@ -3764,8 +3764,8 @@
       "latest": "最新更新"
     },
     "plan": {
-      "openSettings": "打开计划设置",
-      "upgrade": "升级计划"
+      "openSettings": "打开套餐设置",
+      "upgrade": "升级套餐"
     },
     "profile": {
       "traveler": "BELTRIP 旅行者",

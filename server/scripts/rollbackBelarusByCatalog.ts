@@ -1,26 +1,21 @@
 import "../src/env.js";
+import { IMPORTED_COLUMNS, SNAPSHOT_COLUMNS } from "../src/catalog/belarusBy.js";
 import { query, queryOne, withTransaction, type DbClient } from "../src/db.js";
 
-const SNAPSHOT_COLUMNS = `id,name,name_ru,name_en,city,region,category,source_category,source_tags,
-  theme_tags,aliases,protected_area_tags,unesco_status,alesya_enabled,taxonomy_verified_at,catalog_version,
-  rag_status,rag_indexed_at,lat,lng,content_status,is_active,source_reference`;
-const MUTATED_FIELDS = [
-  "theme_tags", "aliases", "protected_area_tags", "unesco_status", "alesya_enabled",
-  "taxonomy_verified_at", "catalog_version", "rag_status", "rag_indexed_at",
-] as const;
-
 function canonicalJson(value: unknown): string {
+  if (value instanceof Date) return canonicalJson(value.toISOString());
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (value && typeof value === "object") {
     const object = value as Record<string, unknown>;
     return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`).join(",")}}`;
   }
-  const encoded = JSON.stringify(value instanceof Date ? value.toISOString() : value);
-  return encoded ?? "null";
+  return JSON.stringify(value) ?? "null";
 }
 
+/** The index writes rag_* on every run, and a snapshot of an older import holds fewer columns: neither is an edit. */
 function fieldsMatch(current: Record<string, unknown>, expected: Record<string, unknown>, fields: readonly string[]): boolean {
-  return fields.every((field) => canonicalJson(current[field] ?? null) === canonicalJson(expected[field] ?? null));
+  return fields.every((field) => field.startsWith("rag_") || !Object.hasOwn(expected, field)
+    || canonicalJson(current[field] ?? null) === canonicalJson(expected[field] ?? null));
 }
 
 async function snapshotById(client: DbClient, catalogId: string): Promise<Record<string, unknown> | null> {
@@ -65,7 +60,11 @@ await withTransaction(async (client) => {
     const current = await snapshotById(client, change.catalog_id);
     if (change.action === "create") {
       if (!current) continue;
-      if (!change.after_json || canonicalJson(current) !== canonicalJson(change.after_json)) {
+      if (current.content_status !== "draft" || current.is_active) {
+        conflicts.push({ catalogId: change.catalog_id, action: change.action, reason: "created row is no longer an untouched inactive draft" });
+        continue;
+      }
+      if (!change.after_json || !fieldsMatch(current, change.after_json, Object.keys(current))) {
         conflicts.push({ catalogId: change.catalog_id, action: change.action, reason: "created draft was edited after import" });
         continue;
       }
@@ -82,41 +81,32 @@ await withTransaction(async (client) => {
     const before = change.before_json;
     const after = change.after_json;
     if (!before || !after || !current) continue;
-    if (!fieldsMatch(current, after, MUTATED_FIELDS)) {
-      conflicts.push({ catalogId: change.catalog_id, action: change.action, reason: "taxonomy fields were edited after import" });
+    if (!fieldsMatch(current, after, IMPORTED_COLUMNS)) {
+      // A repeated rollback meets the rows that the first one has already returned.
+      if (fieldsMatch(current, before, IMPORTED_COLUMNS)) continue;
+      conflicts.push({ catalogId: change.catalog_id, action: change.action, reason: "imported fields were edited after import" });
       continue;
     }
+    // A column that the snapshot does not hold keeps its current value.
     await client.query(
-      `UPDATE public.location_catalog SET
-         theme_tags=$2::text[],aliases=$3::text[],protected_area_tags=$4::text[],unesco_status=$5,
-         alesya_enabled=$6,taxonomy_verified_at=$7,catalog_version=$8,rag_status=$9,rag_indexed_at=$10
-       WHERE id=$1`,
-      [
-        change.catalog_id,
-        Array.isArray(before.theme_tags) ? before.theme_tags : [],
-        Array.isArray(before.aliases) ? before.aliases : [],
-        Array.isArray(before.protected_area_tags) ? before.protected_area_tags : [],
-        before.unesco_status ?? null,
-        before.alesya_enabled ?? true,
-        before.taxonomy_verified_at ?? null,
-        before.catalog_version ?? 2,
-        before.rag_status ?? null,
-        before.rag_indexed_at ?? null,
-      ],
+      `UPDATE public.location_catalog AS lc SET
+         (${IMPORTED_COLUMNS.join(",")})=(
+           SELECT ${IMPORTED_COLUMNS.join(",")} FROM jsonb_populate_record(lc,$2::jsonb)
+         ),
+         rag_status='pending',rag_indexed_at=NULL
+       WHERE lc.id=$1`,
+      [change.catalog_id, JSON.stringify(before)],
     );
     restored += 1;
   }
 
-  const conflictIds = conflicts.map((item) => item.catalogId);
-  if (conflictIds.length) {
-    await client.query(
-      `DELETE FROM public.location_catalog_sources
-       WHERE import_run_id=$1 AND NOT (catalog_id = ANY($2::text[]))`,
-      [run.run_id, conflictIds],
-    );
-  } else {
-    await client.query(`DELETE FROM public.location_catalog_sources WHERE import_run_id=$1`, [run.run_id]);
-  }
+  // Only rows that this run has inserted: older releases also wrote their run into sources known before it.
+  await client.query(
+    `DELETE FROM public.location_catalog_sources
+     WHERE import_run_id=$1 AND NOT (catalog_id = ANY($2::text[]))
+       AND created_at >= (SELECT started_at FROM public.location_catalog_import_runs WHERE run_id=$1)`,
+    [run.run_id, conflicts.map((item) => item.catalogId)],
+  );
 
   await client.query(
     `UPDATE public.location_catalog_import_runs
