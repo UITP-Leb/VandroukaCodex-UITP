@@ -201,6 +201,29 @@ try {
     assert.equal(await mark(), older.id);
   });
 
+  await check("unread messages are counted without opening the chat", async () => {
+    const unread = async (user: string) => (await call(user, "GET", "/messages/read")).body.unread_count;
+    const last = await say(boris, "before the count");
+    await call(anna, "POST", "/messages/read", { last_read_message_id: last.id });
+    assert.equal(await unread(anna), 0);
+    const hidden = await say(boris, "to be deleted");
+    await say(boris, "stays");
+    await say(anna, "an own message");
+    await query(
+      `INSERT INTO messages (id, trip_id, user_id, user_name, text, type) VALUES ($1, $2, $3, 'System', 'joined', 'system')`,
+      [randomUUID(), tripId, boris]
+    );
+    assert.equal(await unread(anna), 2);
+    assert.equal((await call(boris, "DELETE", `/messages/${hidden.id}`)).status, 204);
+    assert.equal(await unread(anna), 1);
+    // The marked message was deleted later: the count still starts from its place.
+    assert.equal((await call(boris, "DELETE", `/messages/${last.id}`)).status, 204);
+    assert.equal(await unread(anna), 1);
+    // Somebody who has never opened the chat has the whole history before them.
+    await query("DELETE FROM message_reads WHERE trip_id = $1 AND user_id = $2", [tripId, vera]);
+    assert.ok((await unread(vera)) > 3);
+  });
+
   await check("earlier messages show the present picture of their author", async () => {
     await query("UPDATE users SET avatar = '/media/old.webp' WHERE id = $1", [boris]);
     const message = await say(boris, "with a picture");

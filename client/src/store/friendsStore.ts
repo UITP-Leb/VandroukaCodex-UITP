@@ -9,7 +9,8 @@ export interface FriendModel {
   email: string;
   note: string;
   shared: number;
-  avatar: string;
+  /** Empty without a picture: `Avatar` draws the initials itself. */
+  avatar?: string | null;
   online?: boolean;
   away?: boolean;
   inviteToken?: string;
@@ -19,7 +20,7 @@ export interface FriendInvite {
   token: string;
   inviterName: string;
   inviterEmail: string;
-  inviterAvatar: string;
+  inviterAvatar?: string | null;
   url: string;
   createdAt: string;
 }
@@ -29,7 +30,7 @@ export interface FriendRequest {
   inviterId: string;
   inviterName: string;
   inviterEmail: string;
-  inviterAvatar: string;
+  inviterAvatar?: string | null;
   inviteeEmail: string;
   createdAt: string;
   expiresAt: string;

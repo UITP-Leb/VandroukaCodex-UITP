@@ -69,7 +69,9 @@ test("my trips list every trip, name the paid plan and report a failed deletion"
   start_date:"2027-05-01",end_date:"2027-05-03",created_at:now,updated_at:now,members:[],pending_invites:[],
  }));
  await page.route(/\/trips$/,(route)=>route.request().method()==="GET"&&route.request().resourceType()==="fetch"?route.fulfill({json:trips}):route.fallback());
- await page.route(/\/trips\/many-\d(\/.*)?$/,(route)=>route.fulfill({status:500,json:{error:"down"}}));
+ let answer;
+ const answered=new Promise(resolve=>{answer=resolve;});
+ await page.route(/\/trips\/many-\d(\/.*)?$/,async(route)=>{await answered;await route.fulfill({status:500,json:{error:"down"}});});
  await page.goto("/ru/dashboard/trips",{waitUntil:"domcontentloaded"});
  await expect(page.getByRole("button",{name:/Открыть Trip number/})).toHaveCount(trips.length);
  const plan=page.getByRole("button",{name:"Открыть настройки плана"});
@@ -80,8 +82,26 @@ test("my trips list every trip, name the paid plan and report a failed deletion"
  const dialog=page.getByRole("dialog");
  await dialog.getByRole("checkbox").check();
  await dialog.getByRole("button",{name:"Удалить",exact:true}).click();
+ // The dialog waits for the answer, otherwise nobody would see that the deletion failed.
+ await expect(dialog.getByRole("button",{name:"Удалить",exact:true})).toBeDisabled();
+ await expect(dialog.getByRole("button",{name:"Отмена",exact:true})).toBeDisabled();
+ await page.keyboard.press("Escape");
+ await expect(dialog).toBeVisible();
+ answer();
  await expect(dialog.getByRole("alert")).toHaveText("Не удалось удалить поездку");
+ await expect(dialog.getByRole("button",{name:"Отмена",exact:true})).toBeEnabled();
  await expect(page.getByRole("button",{name:/Открыть Trip number/,includeHidden:true})).toHaveCount(trips.length);
+});
+test("the round plus button of the bottom bar starts the trip wizard",async({page})=>{
+ test.skip(!email||!password,"Disposable QA account required");
+ await page.setViewportSize({width:390,height:844});
+ await login(page);
+ const created=[];
+ page.on("request",request=>{if(request.method()==="POST"&&/\/trips$/.test(new URL(request.url()).pathname))created.push(request.url());});
+ await page.goto("/ru/dashboard/groups",{waitUntil:"domcontentloaded"});
+ await page.getByRole("button",{name:"Создать маршрут",exact:true}).click();
+ await expect(page).toHaveURL(/\/ru\/onboarding(?:\?|$)/,{timeout:20000});
+ expect(created).toEqual([]);
 });
 test("notifications are closable with Escape and focus restoration",async({page})=>{
  test.skip(!email||!password,"Disposable QA account required");

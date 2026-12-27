@@ -914,14 +914,24 @@ export async function shareRoute(route: TravelRoute, tripId?: string): Promise<v
     duration: route.totalDuration,
     budget: budgetText,
   });
-  const url = tripId ? await requestReadonlyShareLink(tripId) : (typeof window !== "undefined" ? window.location.href : "");
+  let url = typeof window !== "undefined" ? window.location.href : "";
+  if (tripId) {
+    try {
+      url = await requestReadonlyShareLink(tripId);
+    } catch {
+      showToast.error(tr("linkCopyError"));
+      return;
+    }
+  }
 
   if (navigator.share) {
     try {
       await navigator.share({ title: tr("shareRouteTitle", undefined, { destination: route.destination }), text, url });
       return;
-    } catch {
-      // User cancellation or unsupported payload: fall back to clipboard.
+    } catch (error) {
+      // The visitor changed their mind: the clipboard is theirs.
+      if ((error as Error | null)?.name === "AbortError") return;
+      // The browser cannot share this: fall back to clipboard.
     }
   }
 

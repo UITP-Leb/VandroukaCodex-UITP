@@ -3,6 +3,7 @@ import { writePayloadAudit } from "../audit";
 import { revalidatePublicContent } from "../lib/revalidatePublicContent";
 import { canDeleteContent, canManageContent, canModerateContent } from "./contentAccess";
 import { validateCmsPublicAssetUrl } from "@/lib/cmsUrl";
+import { validateJsonObjectField } from "../lib/jsonObjectField";
 
 export const BlogPosts: CollectionConfig = {
   slug: "blog-posts",
@@ -252,7 +253,9 @@ export const BlogPosts: CollectionConfig = {
           name: "translations",
           type: "json",
           label: "Проверенные языковые версии",
+          validate: validateJsonObjectField,
           admin: {
+            components: { Field: "@/payload/components/JsonTextField" },
             description: "Объект по кодам языков. Каждая версия: title, excerpt, content, tags, authorRole и sourceDigest. Не публикуется без полного текста и совпадающего SHA-256 оригинала. Пользовательские тексты не переводятся автоматически.",
           },
         },

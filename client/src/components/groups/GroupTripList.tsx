@@ -58,6 +58,7 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
   const { user } = useAuthStore();
   const [creating, setCreating] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Сортируем: сначала активные (с датами в будущем или текущие), потом завершенные
   const sortedTrips = useMemo(() => {
@@ -106,16 +107,25 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
       setActiveTrip(id);
       onSelectTrip?.(id);
       showToast.success(t("groupsMessenger.groupCreated"));
+    } catch {
+      showToast.error(t("tripWorkspace.chat.actionFailed"));
     } finally {
       setCreating(false);
     }
   };
 
   const confirmDelete = async () => {
-    if (!confirmDeleteId) return;
-    await deleteTrip(confirmDeleteId).catch(console.error);
-    showToast.success(t("trips.deleted"));
-    setConfirmDeleteId(null);
+    if (!confirmDeleteId || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteTrip(confirmDeleteId);
+      showToast.success(t("trips.deleted"));
+      setConfirmDeleteId(null);
+    } catch {
+      showToast.error(t("tripWorkspace.settings.deleteTripError"));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -140,10 +150,10 @@ export function GroupTripList({ onSelectTrip, compact = false }: GroupTripListPr
         <div className={styles.confirmBox}>
           <p>{t("trips.deleteConfirm")}</p>
           <div className={styles.confirmActions}>
-            <button type="button" onClick={() => setConfirmDeleteId(null)}>
+            <button type="button" onClick={() => setConfirmDeleteId(null)} disabled={deleting}>
               {t("common.cancel")}
             </button>
-            <button type="button" className={styles.confirmOk} onClick={confirmDelete}>
+            <button type="button" className={styles.confirmOk} onClick={confirmDelete} disabled={deleting}>
               {t("common.delete")}
             </button>
           </div>

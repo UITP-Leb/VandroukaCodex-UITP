@@ -78,6 +78,9 @@ test("member-safe onboarding completion persists the trip and opens its workspac
     await expect(planText).toBeVisible();
     await page.goto("/ru/dashboard/groups", { waitUntil: "domcontentloaded" });
     await expect(planText).toBeVisible({ timeout: 20_000 });
+    // The questions to Alesya go through the chat: without it the button says why nothing happens.
+    await page.getByRole("button", { name: "Оптимизировать маршрут", exact: true }).first().click();
+    await expect(page.getByText("Алеся доступна на платном тарифе.", { exact: true })).toBeVisible();
     expect(refused).toEqual([]);
   } finally {
     if (createdTripId) {

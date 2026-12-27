@@ -1675,6 +1675,8 @@
       "soloModeRevokeWarning": "切换为单人行程吗？所有待处理邀请都会被撤销，旧的邀请链接也将失效。",
       "removeError": "删除参与者失败",
       "dateError": "开始日期不能晚于结束日期",
+      "datesRequired": "请填写行程的开始和结束日期",
+      "tripTooLong": "行程不能超过一年",
       "navTrip": "旅行",
       "tripDetails": "行程详情",
       "scheduleSection": "时间表",

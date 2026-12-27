@@ -1,7 +1,9 @@
 /** Members, invitations, preferences and live locations. */
 import { api } from "../../lib/apiClient";
+import { mapApiPreferences } from "./mapping";
 import { getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
+import type { MemberPreferences } from "../../types/trip";
 
 export type InviteFailure = { email: string; status: "delivery_failed" | "group_full" };
 
@@ -94,14 +96,22 @@ export const createMembersSlice: TripsSlice<
     return { id, url };
   },
 
-  updateMemberPreferences: (tripId, memberId, preferences) => {
+  updateMemberPreferences: async (tripId, memberId, preferences) => {
+    let saved: MemberPreferences | undefined = preferences;
+    if (!getIsGuest()) {
+      const answer = await api.patch<{ preferences: unknown }>(
+        `/trips/${tripId}/members/${memberId}/preferences`,
+        preferences
+      );
+      saved = mapApiPreferences(answer.preferences);
+    }
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId
           ? {
               ...t,
               members: t.members.map((m) =>
-                m.id === memberId ? { ...m, preferences } : m
+                m.id === memberId ? { ...m, preferences: saved } : m
               ),
             }
           : t
