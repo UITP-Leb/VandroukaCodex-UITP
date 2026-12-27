@@ -26,7 +26,8 @@ import {
   type LocationCategory,
 } from "@/types/tripLocationsCatalog";
 import { showToast } from "@/lib/toast";
-import { api, ApiError } from "@/lib/apiClient";
+import { api } from "@/lib/apiClient";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { cn } from "@/lib/utils";
 import { getLocaleFromPath, normalizeAppLocale, withLocale } from "@/i18n/locales";
 import { useTripsStore } from "@/store/tripsStore";
@@ -68,12 +69,6 @@ function mapsUrl(coords: [number, number]): string {
     ll: `${coords[1]},${coords[0]}`,
     z: "14",
   }).toString()}`;
-}
-
-function routePointLimitFromError(error: unknown): number | null {
-  if (!(error instanceof ApiError) || error.body?.code !== "ROUTE_POINT_LIMIT") return null;
-  const value = Number(error.body?.maxRoutePoints ?? 5);
-  return Number.isFinite(value) && value > 0 ? value : 5;
 }
 
 function LocationImage({
@@ -649,12 +644,7 @@ export function TripLocationsView({ tripId }: TripLocationsViewProps) {
       } catch (error) {
         skipServerSyncRef.current = false;
         applyRoutePoints(previousIds);
-        const maxRoutePoints = routePointLimitFromError(error);
-        showToast.error(
-          maxRoutePoints
-            ? t("tripWorkspace.locations.freeRoutePointLimit", { max: maxRoutePoints })
-            : t("tripWorkspace.locations.saveError")
-        );
+        showToast.error(routeSaveErrorText(error, t, "tripWorkspace.locations.saveError"));
         void refetch();
       } finally {
         setSavingRoute(false);

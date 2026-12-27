@@ -180,6 +180,8 @@ export interface PendingInvite {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+  /** The message did not reach the person. */
+  deliveryFailed?: boolean;
 }
 
 export interface TripPermissions {

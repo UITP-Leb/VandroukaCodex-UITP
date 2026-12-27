@@ -106,7 +106,7 @@ for (const count of [4, 12, 30]) {
     stops.splice(at, 0, stop(day, time));
   }
   const order = stops.map((item) => `${item.day} ${item.time}`);
-  assert.deepEqual(order, [...order].sort(), `${count} places in a row keep the time order`);
+  assert.deepEqual(order, [...new Set(order)].sort(), `${count} places in a row keep the time order and have times of their own`);
   assert.ok(stops.every((item) => item.day >= 1 && item.day <= 3));
 }
 

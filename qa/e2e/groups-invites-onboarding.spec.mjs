@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { test, expect } from "./support.mjs";
 
 const apiBase = (process.env.QA_API_URL || "http://127.0.0.1:4100").replace(/\/$/, "");
@@ -57,9 +58,10 @@ test("member-safe onboarding completion persists the trip and opens its workspac
     await expect(openPlanner).toBeVisible({ timeout: 10_000 });
     await openPlanner.click();
 
-    await expect(page).toHaveURL(/\/ru\/dashboard\/trip\/[^/?#]+$/, { timeout: 20_000 });
+    // The free plan has no group chat, so the new trip opens on its route.
+    await expect(page).toHaveURL(/\/ru\/dashboard\/trip\/[^/?#]+\/route$/, { timeout: 30_000 });
     await expect(page.getByText("Ошибка сервера. Попробуйте позже или перезапустите backend.", { exact: true })).toHaveCount(0);
-    createdTripId = new URL(page.url()).pathname.split("/").filter(Boolean).at(-1);
+    createdTripId = new URL(page.url()).pathname.split("/").filter(Boolean).at(-2);
     expect(createdTripId).toBeTruthy();
 
     const creation = await request.get(`${apiBase}/api/trips/${createdTripId}/creation`, {
@@ -67,6 +69,16 @@ test("member-safe onboarding completion persists the trip and opens its workspac
     });
     expect(creation.status()).toBe(200);
     expect((await creation.json()).onboardingCompleted).toBe(true);
+
+    // The chat explains the plan instead of sending requests that can only be refused.
+    const refused = [];
+    page.on("response", (response) => { if (response.status() === 402) refused.push(response.url()); });
+    const planText = page.getByText("Оплатите подписку, чтобы пользоваться групповым чатом в этой поездке.", { exact: true });
+    await page.getByRole("link", { name: "Чат", exact: true }).click();
+    await expect(planText).toBeVisible();
+    await page.goto("/ru/dashboard/groups", { waitUntil: "domcontentloaded" });
+    await expect(planText).toBeVisible({ timeout: 20_000 });
+    expect(refused).toEqual([]);
   } finally {
     if (createdTripId) {
       await request.delete(`${apiBase}/api/trips/${createdTripId}`, {
@@ -74,6 +86,24 @@ test("member-safe onboarding completion persists the trip and opens its workspac
       });
     }
   }
+});
+
+test("a link to a trip that does not exist says so and creates nothing", async ({ page, request }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("chromium"), "covered once in Chromium");
+  const tripId = randomUUID();
+  await login(page);
+  await page.goto(`/ru/dashboard/trip/${tripId}/budget`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Поездка не найдена", { exact: true })).toBeVisible({ timeout: 20_000 });
+
+  const apiLogin = await request.post(`${apiBase}/api/auth/login`, {
+    data: { email: process.env.QA_ORGANIZER_B_EMAIL, password: process.env.QA_ORGANIZER_B_PASSWORD },
+  });
+  const { accessToken } = await apiLogin.json();
+  const trip = await request.get(`${apiBase}/api/trips/${tripId}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  expect(trip.status()).toBe(404);
+
+  await page.getByRole("button", { name: "Все поездки", exact: true }).click();
+  await expect(page).toHaveURL(/\/ru\/dashboard\/trips$/);
 });
 
 test("invite preview exposes only the group summary and executable actions", async ({ page, request }, testInfo) => {

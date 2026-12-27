@@ -1,9 +1,16 @@
 /** Messages of the group chat and what the visitor has read. */
 import { ApiError, api, getAccessToken, tryRefreshTokens } from "../../lib/apiClient";
 import { countUnreadMessages } from "../../lib/tripUnread";
+import type { TripBillingAccess } from "../../types/billing";
+import { getFeatureAccess } from "../../types/subscription";
+import { useSubscriptionStore } from "../subscriptionStore";
 import { applyLatestPage, mapApiMessage } from "./mapping";
 import { getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
+
+let historyRequests = 0;
+/** The newest answer that is on the screen: requests overlap, and an older one must not undo it. */
+const shownHistory = new Map<string, number>();
 
 export const createChatSlice: TripsSlice<
   | "fetchGroupMessages"
@@ -25,11 +32,20 @@ export const createChatSlice: TripsSlice<
     if (!getAccessToken()) {
       try { await tryRefreshTokens(); } catch { /* ignore — основной api.get сам попытается */ }
     }
+    // The chat belongs to the paid plan: without it the server only refuses the request.
+    // An earlier refusal is asked again, the plan may have been paid since.
+    const billing = useSubscriptionStore.getState();
+    const isOpen = (access?: TripBillingAccess | null) => Boolean(access && getFeatureAccess(access.tier).canAccessGroupChat);
+    if (!isOpen(billing.tripAccess[tripId])) {
+      const access = await billing.loadTripAccess(tripId).catch(() => null);
+      if (access && !isOpen(access)) return true;
+    }
     set((state) => ({
       trips: state.trips.map((t) =>
         t.id === tripId ? { ...t, groupMessagesLoading: t.chatNextCursor === undefined } : t
       ),
     }));
+    const request = ++historyRequests;
     const known = new Set(get().trips.find((t) => t.id === tripId)?.groupMessages.map((m) => m.id));
     try {
       const [res, readRes] = await Promise.all([
@@ -40,6 +56,8 @@ export const createChatSlice: TripsSlice<
           last_read_message_id: null,
         })),
       ]);
+      if (request < (shownHistory.get(tripId) ?? 0)) return true;
+      shownHistory.set(tripId, request);
       const msgs = Array.isArray(res) ? res : (res.items ?? []);
       const mapped = msgs.map((m) => mapApiMessage(m as Record<string, unknown>));
       const nextCursor = Array.isArray(res) ? null : (res.next_cursor ?? null);

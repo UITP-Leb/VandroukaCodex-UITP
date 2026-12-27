@@ -6,7 +6,8 @@ import { buildGuestTripSummaryMessage } from "../../lib/tripSummarySystemMessage
 import type { Trip } from "../../types/trip";
 import { DEFAULT_TRIP_CREATION_STATE } from "../../types/tripCreationState";
 import type { TripCreationState } from "../../types/tripCreationState";
-import { deleteAbandonedShells, prunePhantomMembers, shellTripIdsToPurge } from "./cleanup";
+import { accountEpoch } from "../accountState";
+import { prunePhantomMembers, shellTripIdsToHide } from "./cleanup";
 import { WELCOME_MESSAGE, keepChatState, mapApiMember, mapApiTrip } from "./mapping";
 import { getAuthUserId, getIsGuest } from "./session";
 import type { TripsSlice } from "./state";
@@ -73,10 +74,9 @@ export const createTripsSlice: TripsSlice<
         );
         const allTrips = [...mergedServerTrips, ...pendingLocalTrips];
         const keepTripId = state.activeTrip;
-        const shellIds = shellTripIdsToPurge(allTrips, keepTripId);
+        const shellIds = shellTripIdsToHide(allTrips, keepTripId);
         const cleanedTrips = allTrips.filter((trip) => !shellIds.includes(trip.id));
         const listedTrips = getListedTrips(cleanedTrips);
-        void deleteAbandonedShells(allTrips, shellIds);
         return {
           isLoading: false,
           trips: cleanedTrips,
@@ -109,6 +109,7 @@ export const createTripsSlice: TripsSlice<
   },
 
   syncTrip: async (tripId) => {
+    const account = accountEpoch();
     try {
       const apiTrip = await api.get<any>(`/trips/${tripId}`);
       const rawMembers = (apiTrip.members ?? []).map(mapApiMember);
@@ -118,8 +119,9 @@ export const createTripsSlice: TripsSlice<
         const refreshed = await api.get<any>(`/trips/${tripId}`);
         updated = mapApiTrip(refreshed);
       }
+      if (account !== accountEpoch()) return "failed";
       set((state) => ({
-        trips: state.trips.map((t) => {
+        trips: !state.trips.some((t) => t.id === tripId) ? [...state.trips, updated] : state.trips.map((t) => {
           if (t.id !== tripId) return t;
           return {
             ...updated,
@@ -136,13 +138,16 @@ export const createTripsSlice: TripsSlice<
           };
         }),
       }));
+      return "synced";
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        console.warn("[trips] syncTrip skipped: trip not found on server", { tripId });
-        return;
+      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        // Deleted, or this person is no longer in it. A local draft has no owner yet and stays.
+        set((state) => ({ trips: state.trips.filter((t) => t.id !== tripId || !t.ownerId) }));
+        return "missing";
       }
-      if (err instanceof ApiError && err.status === 401) return;
+      if (err instanceof ApiError && err.status === 401) return "failed";
       console.error("[trips] syncTrip error:", err);
+      return "failed";
     }
   },
 
@@ -230,12 +235,8 @@ export const createTripsSlice: TripsSlice<
   },
 
   deleteTrip: async (tripId) => {
-    const { trips, activeTrip } = get();
-    const targetTrip = trips.find((trip) => trip.id === tripId);
+    const targetTrip = get().trips.find((trip) => trip.id === tripId);
     const currentUserId = getAuthUserId();
-    const keepTripId = activeTrip && activeTrip !== tripId ? activeTrip : null;
-    const shellIds = shellTripIdsToPurge(trips, keepTripId).filter((id) => id !== tripId);
-    const removeIds = [tripId, ...shellIds];
 
     if (!getIsGuest()) {
       if (targetTrip?.ownerId && currentUserId && targetTrip.ownerId !== currentUserId) {
@@ -248,13 +249,11 @@ export const createTripsSlice: TripsSlice<
           await api.delete(`/trips/${tripId}/members/${currentUserId}`);
         }
       }
-      await deleteAbandonedShells(trips, shellIds);
     }
 
     set((state) => ({
-      trips: state.trips.filter((t) => !removeIds.includes(t.id)),
-      activeTrip:
-        state.activeTrip && removeIds.includes(state.activeTrip) ? null : state.activeTrip,
+      trips: state.trips.filter((t) => t.id !== tripId),
+      activeTrip: state.activeTrip === tripId ? null : state.activeTrip,
     }));
   },
 

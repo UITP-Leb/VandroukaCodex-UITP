@@ -108,10 +108,10 @@ budgetRouter.get("/", async (req: AuthedRequest, res) => {
 });
 
 const personalBudgetSchema = z.object({
-  total_budget: z.number().finite().min(0).max(MAX_AMOUNT),
+  total_budget: z.number().finite().min(0),
   categories: z.array(z.object({
     id: z.string().min(1).max(70),
-    limit: z.number().finite().min(0).max(MAX_AMOUNT),
+    limit: z.number().finite().min(0),
   })).max(30),
 });
 
@@ -195,6 +195,13 @@ budgetRouter.patch("/", async (req: AuthedRequest, res) => {
           [typeof totalBudget === "number" ? totalBudget : null, parsed.data.currency ?? null, tripId]
         );
       }
+      if (typeof totalBudget === "number") {
+        // The budget page shows the organizer's own limit once it is saved: it follows the new plan.
+        await client.query(
+          "UPDATE trip_personal_budgets SET total_limit = $1, updated_at = now() WHERE trip_id = $2 AND user_id = $3",
+          [totalBudget, tripId, req.user!.sub]
+        );
+      }
       for (const category of parsed.data.categories ?? []) {
         await client.query(
           `INSERT INTO budget_categories (trip_id, id, limit_amount, spent_amount)
@@ -220,7 +227,7 @@ const expenseSchema = z.object({
   category_id: z.string().optional(),
   categoryId: z.string().optional(),
   title: z.string().min(1).max(MAX_TITLE_LENGTH),
-  amount: z.number().positive().max(MAX_AMOUNT),
+  amount: z.number().finite().positive(),
   currency: budgetCurrencySchema.optional(),
   paid_by: z.string().optional(),
   paidBy: z.string().optional(),
@@ -333,7 +340,7 @@ budgetRouter.post("/expenses", async (req: AuthedRequest, res) => {
 const expensePatchSchema = z.object({
   revision: z.number().int().positive().optional(),
   title: z.string().min(1).max(MAX_TITLE_LENGTH).optional(),
-  amount: z.number().positive().max(MAX_AMOUNT).optional(),
+  amount: z.number().finite().positive().optional(),
   currency: budgetCurrencySchema.optional(),
   category_id: z.string().optional(),
   categoryId: z.string().optional(),
