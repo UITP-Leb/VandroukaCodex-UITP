@@ -94,6 +94,22 @@ test("the sections of the data manager have the menu, the header and the way bac
  await expect(page.locator(".template-default--nav-open")).toHaveCount(0);
  await page.locator(".app-header__mobile-nav-toggler").click();
  await catalog.click({trial:true});
+ // The menu covers the whole screen here, so it closes after the choice.
+ await page.locator(".nav").getByRole("link",{name:"Поездки",exact:true}).click();
+ await expect(page).toHaveURL(/resource=trips/);
+ await expect(page.locator(".template-default--nav-open")).toHaveCount(0);
+});
+test("the names of the places stay readable beside the menu",async({page})=>{
+ test.skip(!email||!password,"Disposable Payload admin login required");
+ await login(page);
+ await page.goto("/admin/data?resource=catalog",{waitUntil:"domcontentloaded"});
+ const names=page.locator(".vandrouka-catalog-card h2");
+ for(const width of [1024,1280,1536]){
+  await page.setViewportSize({width,height:844});
+  await expect(names.first()).toBeVisible();
+  const narrowest=()=>names.evaluateAll((all)=>Math.min(...all.map((name)=>name.getBoundingClientRect().width)));
+  await expect.poll(narrowest,width+"px").toBeGreaterThanOrEqual(100);
+ }
 });
 test("the save buttons of a long form stay below the header",async({page})=>{
  test.skip(!email||!password,"Disposable Payload admin login required");
