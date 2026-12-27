@@ -362,7 +362,7 @@
   }
 
   .languageControl {
-    width: 42px;
+    width: 84px;
     height: 40px;
     justify-content: center;
     padding: 0;
@@ -372,8 +372,9 @@
     // 16px keeps iPhone Safari from zooming the page; the scale makes it look like 11px.
     select {
       flex-shrink: 0;
-      width: 58px;
-      max-width: 58px;
+    // The width holds the longest language name with the arrow of the list.
+      width: 118px;
+      max-width: 118px;
       padding: 0 3px;
       font-size: 16px;
       text-align: center;
@@ -414,8 +415,6 @@
 @media (max-width: 360px) {
   .headerInner { padding-inline: 8px; }
   .logo { width: 108px; }
-  .languageControl { width: 38px; }
-  .languageControl select { width: 52px; max-width: 52px; }
   .menuButton { width: 38px; height: 38px; }
 }
 
