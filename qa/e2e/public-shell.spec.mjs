@@ -45,23 +45,33 @@ test("reading pages keep their width on a wide screen", async ({ page }) => {
   }
 });
 
-test("the landing header fits a phone of 320px in every language", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  for (const locale of locales) {
-    for (const path of ["events", "journal"]) {
-      await open(page, `/${locale}/${path}`);
-      const right = (selector) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().right);
-      expect(await right(".beltrip-landing-menu-toggle"), `${locale} ${path}`).toBeLessThanOrEqual(320);
-      const login = page.locator(".beltrip-header-login");
-      const text = await login.evaluate((element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return range.getBoundingClientRect().width <= element.clientWidth;
-      });
-      expect(text, `${locale} ${path}: the sign-in label is cut`).toBe(true);
+for (const viewport of [320, 390, 768]) {
+  test(`the landing header fits a screen of ${viewport}px in every language`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport, height: 640 });
+    for (const locale of locales) {
+      for (const path of ["events", "journal"]) {
+        await open(page, `/${locale}/${path}`);
+        const right = (selector) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().right);
+        expect(await right(".beltrip-landing-menu-toggle"), `${locale} ${path}`).toBeLessThanOrEqual(viewport);
+        const login = page.locator(".beltrip-header-login");
+        const text = await login.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return range.getBoundingClientRect().width <= element.clientWidth;
+        });
+        expect(text, `${locale} ${path}: the sign-in label is cut`).toBe(true);
+        const spare = await page.locator(".beltrip-language-select").evaluate((element) => {
+          const style = getComputedStyle(element);
+          const canvas = document.createElement("canvas").getContext("2d");
+          canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+            - canvas.measureText(element.selectedOptions[0].text).width;
+        });
+        expect(spare, `${locale} ${path}: the language is cut`).toBeGreaterThanOrEqual(-1);
+      }
     }
-  }
-});
+  });
+}
 
 test("the language of a public page can be read in the phone header", async ({ page }) => {
   for (const phone of [320, 390]) {
