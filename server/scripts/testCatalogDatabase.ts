@@ -1,3 +1,4 @@
+import "./qaDatabase.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -16,15 +17,6 @@ import { ATTRACTION_TRANSLATIONS } from "../src/seeds/attractionTranslations.js"
 import { seedLocationCatalog } from "../src/seeds/locationCatalog.js";
 import { TOP_BELARUS_ATTRACTIONS } from "../src/seeds/attractions.js";
 import { catalogRouter } from "../src/trips/routes/locations.js";
-
-const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
-if (
-  !["127.0.0.1", "localhost"].includes(databaseUrl.hostname) ||
-  databaseUrl.port !== "55432" ||
-  !databaseUrl.pathname.endsWith("_qa")
-) {
-  throw new Error("Catalog database test requires the isolated loopback QA database");
-}
 
 const sentinelId = "qa-catalog-preservation-sentinel";
 const hiddenIds = ["qa-catalog-draft", "qa-catalog-rejected"];
@@ -123,6 +115,29 @@ async function editedPlacesSurvive(): Promise<void> {
         [JSON.stringify(row)],
       );
     }
+  }
+}
+
+/** Every public list of the catalog holds the published place and none of its hidden neighbours. */
+async function onlyPublishedPlacesAreGiven(): Promise<void> {
+  const ids = [sentinelId, ...hiddenIds];
+  const server = express().use(express.json()).use("/catalog", catalogRouter).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const shown = async (path: string, body?: unknown) => {
+    const answer = await fetch(origin + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+    assert.equal(answer.status, 200, path);
+    const { items } = await answer.json() as { items: { id: string }[] };
+    return items.map((item) => item.id).filter((id) => ids.includes(id));
+  };
+  try {
+    for (const [name, found] of [
+      ["places by id", await shown(`/catalog?ids=${ids.join(",")}`)],
+      ["search", await shown("/catalog?q=QA%20preservation&limit=48")],
+      ["places along a route", await shown("/catalog/route-suggestions", { routeSegments: [[[53.89, 27.55], [53.91, 27.57]]], radiusKm: 5 })],
+    ] as const) assert.deepEqual(found, [sentinelId], name);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 }
 
@@ -411,16 +426,12 @@ try {
       `INSERT INTO location_catalog(
          id,name_key,name,description_key,description,category,rating,price,duration,image,
          lat,lng,is_active,content_status,source_reference
-       ) VALUES($1,$1,$1,$1,'QA hidden catalog row','culture',0,'','','',53.9,27.56,true,$2,$1)
+       ) VALUES($1,$1,$3,$1,'QA hidden catalog row','culture',0,'','','',53.9,27.56,true,$2,$1)
        ON CONFLICT(id) DO UPDATE SET content_status=EXCLUDED.content_status,is_active=true`,
-      [id, status],
+      [id, status, `QA preservation ${status}`],
     );
   }
-  const leaked = await query<{ id: string }>(
-    "SELECT id FROM location_catalog WHERE is_active=true AND content_status='published' AND id=ANY($1::text[])",
-    [hiddenIds],
-  );
-  assert.deepEqual(leaked, [], "draft/rejected catalog rows entered the public set");
+  await onlyPublishedPlacesAreGiven();
 
   // The canonical place is hidden now and still carries the mark it had while it was public.
   await query("UPDATE location_catalog SET rag_status='indexed',rag_indexed_at=now() WHERE id=$1", [hiddenIds[0]]);
@@ -431,13 +442,14 @@ try {
     `SELECT l.id,l.rag_status,l.rag_indexed_at IS NOT NULL AS dated,
             (SELECT count(*)::int FROM knowledge_chunks k WHERE k.source='location_catalog' AND k.source_id=l.id) AS chunks
      FROM location_catalog l WHERE l.id = ANY($1::text[]) ORDER BY l.id`,
-    [[sentinelId, hiddenIds[0], canonicalId]],
+    [[sentinelId, ...hiddenIds, canonicalId]],
   );
   assert.deepEqual(
     Object.fromEntries(ragState.map((row) => [row.id, [row.rag_status, row.dated, row.chunks]])),
     {
       [sentinelId]: ["indexed", true, 1],
       [hiddenIds[0]!]: ["pending", false, 0],
+      [hiddenIds[1]!]: ["pending", false, 0],
       [canonicalId]: ["pending", false, 0],
     },
     "the index status must describe what the index really holds",

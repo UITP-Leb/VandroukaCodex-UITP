@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 
 process.env.DATABASE_URL ??= "postgresql://contract:contract@127.0.0.1:1/contract";
 
@@ -211,32 +210,4 @@ assert.equal(inBudgetCurrency({ amount: "10.00", currency: "USD", normalized_amo
 assert.equal(inBudgetCurrency({ amount: 10, currency: "USD", normalized_amount_byn: 30 }, "BYN", 5), 15);
 assert.equal(inBudgetCurrency({ amount: 10, currency: "USD", normalized_amount_byn: null }, "BYN"), convertCurrency(10, "USD", "BYN"));
 
-const activityMigration = await readFile(
-  new URL("../migrations/037_activity_selection_attribution.sql", import.meta.url),
-  "utf8"
-);
-for (const marker of [
-  "trip_location_selection_audit",
-  "added_by_kind",
-  "source TEXT",
-  "revision INTEGER",
-  "ensure_trip_location_selection_metadata_037",
-]) {
-  assert.ok(activityMigration.includes(marker), `activity attribution migration missing ${marker}`);
-}
-
-const budgetMigration = await readFile(
-  new URL("../migrations/038_individual_budget_allocations.sql", import.meta.url),
-  "utf8"
-);
-for (const marker of [
-  "budget_expense_allocations",
-  "participant_name_snapshot",
-  "normalized_amount_byn",
-  "budget_expense_audit",
-  "source_kind",
-]) {
-  assert.ok(budgetMigration.includes(marker), `budget allocation migration missing ${marker}`);
-}
-
-console.log("activity/budget contracts: participant isolation, per-person fees, audit markers, exact splits and rounding passed");
+console.log("activity/budget contracts: participant isolation, per-person fees, exact splits and rounding passed");

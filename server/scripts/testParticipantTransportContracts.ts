@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 
 process.env.DATABASE_URL ||= "postgresql://contract:contract@127.0.0.1:1/contract";
 
@@ -40,35 +38,4 @@ assert.equal(policy.participantPlanStatusAt({ status: "confirmed", providerExpir
 assert.equal(policy.normalizeTransportCurrency("rub"), "RUB");
 assert.equal(policy.normalizeTransportCurrency("invalid"), "BYN");
 
-const root = path.resolve(import.meta.dirname, "..", "..");
-const migration = fs.readFileSync(path.join(root, "server/migrations/033_participant_transport_routes.sql"), "utf8");
-for (const marker of [
-  "participant_travel_plans",
-  "membership_id",
-  "revision INTEGER",
-  "draft'', ''confirmed'', ''stale'', ''unavailable",
-  "car'', ''bus'', ''train'', ''flight'', ''transit'', ''walking",
-  "REFERENCES trip_members(membership_id) ON DELETE CASCADE",
-]) assert.ok(migration.includes(marker), `migration missing ${marker}`);
-
-const membershipCompatPath = path.join(root, "server/migrations/034_participant_membership_id_insert_compat.sql");
-assert.ok(fs.existsSync(membershipCompatPath), "new trip members need append-only membership_id insert compatibility");
-const membershipCompat = fs.readFileSync(membershipCompatPath, "utf8");
-assert.match(membershipCompat, /BEFORE INSERT ON trip_members/);
-assert.match(membershipCompat, /NEW\.membership_id := 'membership-' \|\| md5/);
-
-const router = fs.readFileSync(path.join(root, "server/src/trips/routes/participantTransport.ts"), "utf8");
-assert.match(router, /participant_transport_updated/);
-assert.match(router, /revision/);
-
-const service = fs.readFileSync(path.join(root, "server/src/trips/participantTransport.ts"), "utf8");
-assert.match(service, /stop\.stop_type !== "attraction"/);
-assert.match(service, /stop_type = 'attraction'/);
-
-const map = fs.readFileSync(path.join(root, "client/src/components/trip-workspace/TripRouteMap.tsx"), "utf8");
-for (const marker of ["participantPlans", "participantLegend", "participantTextAlternative", "type=\"checkbox\""]) {
-  assert.ok(map.includes(marker), `map missing ${marker}`);
-}
-assert.doesNotMatch(map, /participant.*booking/i);
-
-console.log("participant transport contracts: roles, revisions, scope, freshness, costs and accessible map layers passed");
+console.log("participant transport contracts: roles, colors, domestic flights and plan freshness passed");

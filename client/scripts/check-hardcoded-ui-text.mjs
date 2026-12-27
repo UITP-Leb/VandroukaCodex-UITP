@@ -17,6 +17,7 @@ const ignoredFiles = new Set([
   "lib/kiwitaxiTransfer.ts", // provider link-builder warnings (internal log strings)
   "lib/onboardingTransportLinks.ts", // internal transport link resolver warnings
   "onboarding/RoutePlanningStep.tsx", // AI prompt templates (server-bound, not UI)
+  "lib/alesyaWidgetBuilder.ts", // cards of a reply flow that no screen starts
 ]);
 const uiAttributes = new Set([
   "aria-label", "ariaLabel", "title", "placeholder", "alt", "label", "description",
@@ -48,7 +49,7 @@ const allowedExact = new Set([
   "BELTRIP — AI travel planner for Belarus", "Shared trip | BELTRIP",
   "Русский", "Беларуская", "English", "简体中文",
   // Brand and payment system names are the same in every language.
-  "BELTRIPPLANNER", "WEBPAY", "WebPay ·", "ЕРИП",
+  "BELTRIPPLANNER", "WEBPAY", "WebPay ·", "ЕРИП", "МТБанк", "Сбер Банк",
   "Visa, Visa Secure, Mastercard SecureCode, Белкарт и Белкарт Интернет Пароль",
   ": 1000 RUB · 10 EUR · 13 USD", "BT-EXAMPLE-0001",
 ]);
@@ -96,9 +97,20 @@ function report(source, file, node, value, reason) {
   problems.push(`${path.relative(process.cwd(), file)}:${lineOf(source, node)} ${reason}: ${text}`);
 }
 
-function literalValue(node) {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  return null;
+/** Every text that an expression may show: a literal, the branches of a condition, the fixed parts of a template. */
+function shownTexts(node) {
+  if (ts.isStringLiteralLike(node)) return [node];
+  if (ts.isParenthesizedExpression(node)) return shownTexts(node.expression);
+  if (ts.isConditionalExpression(node)) return [...shownTexts(node.whenTrue), ...shownTexts(node.whenFalse)];
+  if (ts.isBinaryExpression(node)) {
+    const { kind } = node.operatorToken;
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken) return shownTexts(node.right);
+    if ([ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.PlusToken].includes(kind)) {
+      return [...shownTexts(node.left), ...shownTexts(node.right)];
+    }
+  }
+  if (ts.isTemplateExpression(node)) return [node.head, ...node.templateSpans.map((span) => span.literal)];
+  return [];
 }
 
 function expressionName(node) {
@@ -117,8 +129,8 @@ function scanNode(source, file, node) {
   if (ts.isJsxText(node)) report(source, file, node, node.getText(source), "JSX text");
 
   if (ts.isJsxExpression(node) && node.expression) {
-    const value = literalValue(node.expression);
-    if (value !== null) report(source, file, node.expression, value, "JSX expression");
+    // Inside an attribute the rule for that attribute decides.
+    if (!ts.isJsxAttribute(node.parent)) for (const text of shownTexts(node.expression)) report(source, file, text, text.text, "JSX expression");
   }
 
   if (ts.isJsxAttribute(node)) {
@@ -127,17 +139,17 @@ function scanNode(source, file, node) {
       if (ts.isStringLiteral(node.initializer)) {
         report(source, file, node.initializer, node.initializer.text, `${name} attribute`);
       } else if (ts.isJsxExpression(node.initializer) && node.initializer.expression) {
-        const value = literalValue(node.initializer.expression);
-        if (value !== null) report(source, file, node.initializer.expression, value, `${name} attribute`);
+        for (const text of shownTexts(node.initializer.expression)) report(source, file, text, text.text, `${name} attribute`);
       }
     }
   }
 
   if (ts.isPropertyAssignment(node)) {
     const name = node.name.getText(source).replace(/["']/g, "");
-    if (uiProperties.has(name) || /Fallback$/.test(name)) {
-      const value = literalValue(node.initializer);
-      if (value !== null) report(source, file, node.initializer, value, `${name} property`);
+    const keyName = name.replace(/Fallback$/, "Key");
+    const hasKey = keyName !== name && node.parent.properties.some((sibling) => sibling.name?.getText(source) === keyName);
+    if (!hasKey && (uiProperties.has(name) || /Fallback$/.test(name))) {
+      for (const text of shownTexts(node.initializer)) report(source, file, text, text.text, `${name} property`);
     }
   }
 
@@ -148,21 +160,18 @@ function scanNode(source, file, node) {
     /(LABELS|TITLES|MESSAGES|MONTHS|DAYS|STEPS)$/i.test(node.parent.name.text)
   ) {
     for (const element of node.elements) {
-      const value = literalValue(element);
-      if (value !== null) report(source, file, element, value, `${node.parent.name.text} array`);
+      for (const text of shownTexts(element)) report(source, file, text, text.text, `${node.parent.name.text} array`);
     }
   }
 
   if (ts.isCallExpression(node) && userMessageCalls.has(expressionName(node.expression))) {
     for (const argument of node.arguments) {
-      const value = literalValue(argument);
-      if (value !== null) report(source, file, argument, value, `${expressionName(node.expression)} message`);
+      for (const text of shownTexts(argument)) report(source, file, text, text.text, `${expressionName(node.expression)} message`);
     }
   }
 
   if (ts.isCallExpression(node) && expressionName(node.expression) === "t" && node.arguments.length > 1) {
-    const value = literalValue(node.arguments[1]);
-    if (value !== null) report(source, file, node.arguments[1], value, "translation fallback");
+    for (const text of shownTexts(node.arguments[1])) report(source, file, text, text.text, "translation fallback");
   }
 
   ts.forEachChild(node, (child) => scanNode(source, file, child));

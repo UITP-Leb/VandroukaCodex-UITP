@@ -678,6 +678,7 @@ export function TripRouteMap({
               position={midpoint}
               icon={participantLineLabel(plan, planIndex)}
               interactive={false}
+              keyboard={false}
               zIndexOffset={350}
             />,
           ];

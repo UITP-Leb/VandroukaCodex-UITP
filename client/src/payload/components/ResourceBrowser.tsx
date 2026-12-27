@@ -722,7 +722,13 @@ export default function ResourceBrowser() {
   const [catalogPhotoPreview, setCatalogPhotoPreview] = useState("");
   const editorDrawerRef = useRef<HTMLElement>(null);
   const closeEditor = () => { setEditing(null); setCatalogPhotoFile(null); };
-  useAccessibleOverlay({ open: Boolean(editing), containerRef: editorDrawerRef, onClose: closeEditor });
+  const editorOpen = Boolean(editing);
+  useAccessibleOverlay({ open: editorOpen, containerRef: editorDrawerRef, onClose: closeEditor });
+  // Counts the closed editors: the answer to a save must not reach a record that was opened after it.
+  const closedEditors = useRef(0);
+  useEffect(() => {
+    if (!editorOpen) closedEditors.current += 1;
+  }, [editorOpen]);
 
   useEffect(() => {
     if (!catalogPhotoFile) {
@@ -869,6 +875,9 @@ export default function ResourceBrowser() {
       return response.ok ? "" : `Фото не загрузилось: ${payload.error ?? uploadFailureText(response.status)}`;
     };
 
+    const savedEditor = closedEditors.current;
+    const sameEditor = () => closedEditors.current === savedEditor;
+
     setBusy(path);
     setError("");
     setNotice("");
@@ -880,8 +889,10 @@ export default function ResourceBrowser() {
         const photoError = await uploadCatalogPhoto(id);
         if (photoError) throw new Error(`Изменения не сохранены. ${photoError}`);
         photoStored = true;
-        setCatalogPhotoFile(null);
-        setEditing((current) => current && { ...current, has_photo: true, moderated_at: new Date().toISOString() });
+        if (sameEditor()) {
+          setCatalogPhotoFile(null);
+          setEditing((current) => current && { ...current, has_photo: true, moderated_at: new Date().toISOString() });
+        }
       }
 
       const response = await fetch(path, {
@@ -917,8 +928,7 @@ export default function ResourceBrowser() {
         const photoError = await uploadCatalogPhoto(createdId);
         if (photoError) {
           setError(`${success} ${photoError}`);
-          setEditing(null);
-          setCatalogPhotoFile(null);
+          if (sameEditor()) closeEditor();
           setReload((value) => value + 1);
           return;
         }
@@ -928,13 +938,12 @@ export default function ResourceBrowser() {
 
       setNotice(noticeText);
       setPendingRagId(payload.rag === "pending" ? createdId : "");
-      setEditing(null);
-      setCatalogPhotoFile(null);
+      if (sameEditor()) closeEditor();
       setReload((value) => value + 1);
     } catch (caught) {
       if (createdDraftId) {
         // The next attempt has to change this draft, not to create a second one.
-        setEditing((current) => current && { ...current, _new: false, id: createdDraftId });
+        if (sameEditor()) setEditing((current) => current && { ...current, _new: false, id: createdDraftId });
         setReload((value) => value + 1);
       }
       showToast(caught instanceof Error ? caught.message : "Не удалось сохранить");
