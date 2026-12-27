@@ -18,7 +18,7 @@ Owns the anonymous localized `/planner` preview and authenticated `/planner/impo
 
 - The planner catalog answers names and descriptions in the requested language with the fallback of the public catalog. Its pages of 24 places take the categories in turn; the page asks for the next one with "Show more".
 - The browser session keeps the form and the names of the chosen places, never the calculated route: after leaving the page the visitor returns to the choice of places. An empty budget field changes nothing; a confirmed zero budget removes only the places without confirmed free entry and says so.
-- A signed-in visitor goes from the preview straight to `/planner/import`, everybody else through sign-in.
+- A signed-in visitor goes from the preview straight to `/planner/import`, everybody else through sign-in. `/auth?redirect=...` lets whoever still has a session through to the requested page; only a letter about a new address keeps the form, because it asks for its own account.
 - An imported trip stores the name of the destination in the visitor's language, not the planner's code (migration `107` corrects earlier imports). The stated number of people is kept in `creation_state_json.travelers` and in the trip description; Alesya's estimate of a group trip uses it until a second person joins.
 - Regression: `npm --prefix server run test:guest-planner:db`, `npm --prefix client run test:guest-planner`.
 

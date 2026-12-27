@@ -3,17 +3,18 @@
 import { ArrowRight, Lock, Mail, RotateCcw, ShieldCheck, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { signIn } from "next-auth/react";
 import { AuthExperienceShell } from "@/components/auth/AuthPageShell";
 import formStyles from "@/components/auth/AuthFormShared.module.scss";
 import { authPageStyles } from "@/components/auth/AuthPageShell";
 import { Button, Input, SegmentedControl } from "@/components/ui";
-import { ApiError } from "@/lib/apiClient";
+import { ApiError, getAccessToken } from "@/lib/apiClient";
 import { authErrorMessage } from "@/lib/authErrorMessage";
 import { postAuthPath, safePostAuthRedirect } from "@/lib/postAuthRedirect";
 import { finishRegistration, registrationIdFor, rememberRegistration } from "@/lib/registrationRef";
+import { stripLocaleFromPath } from "@/i18n/locales";
 import { forgetRecentAccount, readRecentAccounts, useAuthStore, type RecentAccount } from "@/store/authStore";
 
 type LoginMode = "password" | "magic";
@@ -51,6 +52,7 @@ export function SimpleLoginScreen() {
   const loginWithOAuth = useAuthStore((s) => s.loginWithOAuth);
   const sendPasswordReset = useAuthStore((s) => s.sendPasswordReset);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const user = useAuthStore((s) => s.user);
 
   const [view, setView] = useState<View>("login");
   const [loginMode, setLoginMode] = useState<LoginMode>("password");
@@ -67,6 +69,14 @@ export function SimpleLoginScreen() {
   const oauthError = searchParams.get("error") === "oauth";
   const redirect = safePostAuthRedirect(searchParams.get("redirect"));
   const registerHref = redirect ? `/register?redirect=${encodeURIComponent(redirect)}` : "/register";
+
+  // Whoever still has a session goes on to the page that asked for the sign-in. The letter
+  // about a new address asks for its own account, so there the form stays for another person.
+  useEffect(() => {
+    if (!redirect || stripLocaleFromPath(redirect).startsWith("/verify-email")) return;
+    if (status === "sending" || !user || user.isGuest || !getAccessToken()) return;
+    router.replace(postAuthPath(user, redirect));
+  }, [redirect, router, status, user]);
 
   function isValidEmail(value: string) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
