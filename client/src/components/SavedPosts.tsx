@@ -22,11 +22,12 @@ import {
 } from "lucide-react";
 import { type BlogCategory } from "../data/blogPosts";
 import { BROWSER_LOCALE_TAGS, normalizeAppLocale } from "@/i18n/locales";
+import { formatLocaleDate } from "@/i18n/formatDate";
 
 // Ð²â€Ð‚Ð²â€Ð‚ helpers (same as Blog.tsx) Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚Ð²â€Ð‚
 
 function formatDate(iso: string, locale: string) {
-  return new Date(iso).toLocaleDateString(locale, {
+  return formatLocaleDate(new Date(iso), locale, {
     day: "numeric", month: "long", year: "numeric",
   });
 }

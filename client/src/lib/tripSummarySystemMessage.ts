@@ -2,7 +2,7 @@ import { format } from "date-fns";
 import { be, enUS, ru, zhCN } from "date-fns/locale";
 import type { TFunction } from "i18next";
 import { catalogCleanName } from "@/lib/catalogLocations";
-import { normalizeAppLocale } from "@/lib/dateUtils";
+import { datePattern, normalizeAppLocale } from "@/lib/dateUtils";
 import { departureLabel } from "@/lib/departureLabel";
 import { placeName } from "@/lib/placeDirectory";
 import { knownTripStops, tripBudget, tripGoals, wizardAnswers, type NamedStop, type TripBudget } from "@/lib/tripPlan";
@@ -104,7 +104,7 @@ function formatTravelDates(
     return { value: t("notSpecified") };
   }
 
-  const fmt = (date: Date) => format(date, "d MMM yyyy", { locale });
+  const fmt = (date: Date) => format(date, datePattern("d MMM yyyy", language), { locale });
   const value =
     start && end
       ? `${fmt(start)} — ${fmt(end)}`
