@@ -3706,6 +3706,7 @@
       "createTitle": "创造新旅程",
       "createText": "开始计划你的下一次冒险",
       "empty": "还没有旅行。创建您的第一条路线并在此处查看。",
+      "loadError": "无法加载行程",
       "openTrip": "打开{{name}}",
       "datesNotSet": "日期未定",
       "untitled": "无题旅行",

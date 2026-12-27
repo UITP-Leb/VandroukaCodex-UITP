@@ -23,7 +23,7 @@ import { showToast, Toaster } from "@/lib/toast";
 const TOASTER_STYLE = {
   "--c-surface-raised": "#FFFFFF",
   "--c-text": "#171717",
-  "--c-text-faint": "#A2A29E",
+  "--c-text-faint": "#6B6B66",
   "--c-border": "#E8E8E5",
   "--c-success": "#2F8B68",
   "--c-success-soft": "#E6F2EA",
@@ -74,8 +74,12 @@ function EventDetail({ id }: { id: string }) {
         return;
       }
       await useTripsStore.getState().fetchTrips();
-      const { trips, activeTrip } = useTripsStore.getState();
+      const { trips, activeTrip, loadFailed } = useTripsStore.getState();
       const tripId = tripForEvent(sourceEvent, getListedTrips(trips), activeTrip);
+      if (!tripId && loadFailed) {
+        showToast.error(t("personal.trips.loadError"));
+        return;
+      }
       if (!tripId) {
         showToast.info(t("publicUi.selectTripBeforeEvent"));
         return;

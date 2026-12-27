@@ -3698,6 +3698,7 @@
       "createTitle": "Create New Trip",
       "createText": "Start planning your next adventure",
       "empty": "No trips yet. Create your first route to see it here.",
+      "loadError": "Could not load your trips",
       "openTrip": "Open {{name}}",
       "datesNotSet": "Dates not set",
       "untitled": "Untitled trip",
