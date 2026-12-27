@@ -9,6 +9,7 @@ import { requireServerEnv } from "@/lib/env";
 import { adminIpAllowed } from "@/middleware";
 import { csvLine } from "./csv";
 import { ADMIN_ROLES, isAdminRole, type AdminRole } from "./rolePolicy";
+import { validationMessage } from "./validationMessage";
 
 export { ADMIN_ROLES, type AdminRole } from "./rolePolicy";
 
@@ -135,14 +136,12 @@ export async function writeAdminAuditEvent(
   );
 }
 
-export function adminErrorResponse(error: unknown): Response {
+export function adminErrorResponse(error: unknown, fieldLabels?: Record<string, string>): Response {
   if (error instanceof AdminHttpError) {
     return Response.json({ error: error.message }, { status: error.status });
   }
   if (error instanceof ZodError) {
-    const issue = error.issues[0]?.message;
-    const message = issue && issue !== "Invalid input" ? issue : "Некорректные данные";
-    return Response.json({ error: message }, { status: 400 });
+    return Response.json({ error: validationMessage(error, fieldLabels) }, { status: 400 });
   }
   console.error("[admin-api]", error);
   return Response.json({ error: "Не удалось выполнить запрос" }, { status: 500 });
