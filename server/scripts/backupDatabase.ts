@@ -91,17 +91,30 @@ async function prune(directory: string) {
   }
 }
 
+/** What a killed run left behind. A release and the daily job may overlap, so a fresh file stays. */
+async function removeStalePartials(directory: string) {
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const files = await readdir(directory).catch(() => [] as string[]);
+  for (const file of files) {
+    if (!/^vandrouka_\d{8}T\d{6}Z\.(dump|sha256|json)\.partial$/.test(file)) continue;
+    const fullPath = path.join(directory, file);
+    const info = await stat(fullPath).catch(() => null);
+    if (info && info.mtimeMs < cutoff) await rm(fullPath, { force: true });
+  }
+}
+
 async function copyVerified(source: string, destinationDir: string, expectedHash: string) {
-  await mkdir(destinationDir, { recursive: true, mode: 0o700 });
   const destination = path.join(destinationDir, path.basename(source));
   const temp = `${destination}.partial`;
-  await copyFile(source, temp);
-  const copiedHash = await sha256(temp);
-  if (copiedHash !== expectedHash) {
-    await rm(temp, { force: true });
-    throw new Error(`Offsite backup checksum mismatch for ${destination}`);
+  try {
+    await copyFile(source, temp);
+    const copiedHash = await sha256(temp);
+    if (copiedHash !== expectedHash) throw new Error(`Offsite backup checksum mismatch for ${destination}`);
+    await rename(temp, destination);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
   }
-  await rename(temp, destination);
   await safeMode(destination, 0o600);
   return destination;
 }
@@ -110,6 +123,7 @@ async function main() {
   if (requireOffsite && !offsiteDir) throw new Error("DB_BACKUP_REQUIRE_OFFSITE=true but DB_BACKUP_OFFSITE_DIR is empty");
   await mkdir(backupDir, { recursive: true, mode: 0o700 });
   await safeMode(backupDir, 0o700);
+  await removeStalePartials(backupDir);
 
   const stamp = timestamp();
   const baseName = `vandrouka_${stamp}`;
@@ -122,15 +136,19 @@ async function main() {
   console.log(`[backup] creating ${dumpPath}`);
   const args = ["--format=custom", "--no-owner", "--no-privileges", `--file=${tempDumpPath}`];
   for (const table of excludedTableData) args.push(`--exclude-table-data=${table}`);
-  await run(pgDumpBin, args, env);
+  try {
+    await run(pgDumpBin, args, env);
 
-  const listing = await run(pgRestoreBin, ["--list", tempDumpPath], env, true);
-  if (!listing.includes("TABLE") && !listing.includes("SCHEMA")) {
+    const listing = await run(pgRestoreBin, ["--list", tempDumpPath], env, true);
+    if (!listing.includes("TABLE") && !listing.includes("SCHEMA")) {
+      throw new Error("pg_restore --list did not recognize the generated dump");
+    }
+
+    await rename(tempDumpPath, dumpPath);
+  } finally {
+    // An unfinished dump is as large as a good one, and the next runs would add more of them.
     await rm(tempDumpPath, { force: true });
-    throw new Error("pg_restore --list did not recognize the generated dump");
   }
-
-  await rename(tempDumpPath, dumpPath);
   await safeMode(dumpPath, 0o600);
   const digest = await sha256(dumpPath);
   await writeFile(checksumPath, `${digest}  ${path.basename(dumpPath)}\n`, { mode: 0o600 });
@@ -150,15 +168,24 @@ async function main() {
     offsite: offsiteDir || null,
   };
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+  // Before the offsite copy: a storage that is out of reach must not fill the local disk.
+  await prune(backupDir);
 
   if (offsiteDir) {
     console.log(`[backup] copying verified backup to ${offsiteDir}`);
-    await copyVerified(dumpPath, offsiteDir, digest);
-    await copyVerified(checksumPath, offsiteDir, await sha256(checksumPath));
-    await copyVerified(manifestPath, offsiteDir, await sha256(manifestPath));
-    await prune(offsiteDir);
+    try {
+      await mkdir(offsiteDir, { recursive: true, mode: 0o700 });
+      await removeStalePartials(offsiteDir);
+      await copyVerified(dumpPath, offsiteDir, digest);
+      await copyVerified(checksumPath, offsiteDir, await sha256(checksumPath));
+      await copyVerified(manifestPath, offsiteDir, await sha256(manifestPath));
+      await prune(offsiteDir);
+    } catch (error) {
+      if (requireOffsite) throw new Error(`the offsite copy failed, the local one is complete: ${dumpPath}`, { cause: error });
+      console.error(`[backup] OFFSITE COPY FAILED, only the local one exists: ${dumpPath}`, error);
+      await writeFile(manifestPath, `${JSON.stringify({ ...manifest, offsite: null }, null, 2)}\n`, { mode: 0o600 });
+    }
   }
-  await prune(backupDir);
 
   console.log(`[backup] OK ${dumpPath} (${info.size} bytes, sha256=${digest})`);
   if (!offsiteDir) console.warn("[backup] WARNING: no offsite destination configured; set DB_BACKUP_OFFSITE_DIR to satisfy disaster-recovery storage requirements");
