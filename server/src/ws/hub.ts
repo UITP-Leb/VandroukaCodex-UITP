@@ -27,7 +27,7 @@ interface Room {
 }
 
 /** Events with the content of the group chat. */
-const CHAT_EVENTS = new Set(["new_message", "message_updated", "message_deleted", "reaction_updated", "poll_voted"]);
+const CHAT_EVENTS = new Set(["new_message", "message_updated", "message_deleted", "message_restored", "reaction_updated", "poll_voted"]);
 
 class Hub {
   private rooms = new Map<string, Room>();

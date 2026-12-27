@@ -1,7 +1,7 @@
 /** API responses turned into the browser's trip. */
 import { toDateInputValue } from "../../lib/dateUtils";
 import { sanitizeTripMembers } from "../../lib/tripMembers";
-import type { ChatMessage, ChatAttachment, GroupMessage, Poll, Trip, TripMember } from "../../types/trip";
+import type { ChatMessage, ChatAttachment, GroupMessage, MemberPreferences, Poll, Trip, TripMember } from "../../types/trip";
 
 export const WELCOME_MESSAGE: ChatMessage = {
   id: "welcome",
@@ -9,6 +9,18 @@ export const WELCOME_MESSAGE: ChatMessage = {
   content: `Привет! 👋 Я **Алеся, AI-гид BELTRIP** по Беларуси.\n\nОтвечу на вопросы о вашем текущем маршруте, местах и логистике поездки.\n\nУпомяните @Алесю в чате, когда понадобится туристическая справка или совет по текущему плану. 🗺️`,
   at: Date.now(),
 };
+
+/** The column is an empty object until somebody fills the form in. */
+export function mapApiPreferences(raw: unknown): MemberPreferences | undefined {
+  const saved = (raw ?? {}) as Partial<MemberPreferences>;
+  if (Object.keys(saved).length === 0) return undefined;
+  return {
+    dietaryRestrictions: saved.dietaryRestrictions ?? "",
+    activityLevel: saved.activityLevel ?? "medium",
+    bringing: saved.bringing ?? "",
+    notes: saved.notes ?? "",
+  };
+}
 
 export function mapApiMember(m: Record<string, unknown>) {
   return {
@@ -20,6 +32,7 @@ export function mapApiMember(m: Record<string, unknown>) {
     role: m.role as TripMember["role"],
     joinedAt: (m.joinedAt ?? m.joined_at) as string,
     status: m.status as TripMember["status"] | undefined,
+    preferences: mapApiPreferences(m.preferences),
   };
 }
 
@@ -87,8 +100,8 @@ export function applyLatestPage(
 
 /** What a trip from the server does not contain: it comes from the chat. */
 export function keepChatState(trip: Trip) {
-  const { groupMessages, groupMessagesLoading, chatNextCursor, chatHasMore, lastReadMessageId, liveLocations } = trip;
-  return { groupMessages, groupMessagesLoading, chatNextCursor, chatHasMore, lastReadMessageId, liveLocations };
+  const { groupMessages, groupMessagesLoading, chatNextCursor, chatHasMore, lastReadMessageId, chatUnread, liveLocations } = trip;
+  return { groupMessages, groupMessagesLoading, chatNextCursor, chatHasMore, lastReadMessageId, chatUnread, liveLocations };
 }
 
 export function mapApiTrip(apiTrip: any): Trip {

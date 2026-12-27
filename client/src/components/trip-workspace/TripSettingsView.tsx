@@ -8,12 +8,13 @@ import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { Avatar, Badge, Button, Input, Loader, Modal, Select, Textarea } from "@/components/ui";
 import { DEFAULT_LOCALE, getLocaleFromPath, withLocale } from "@/i18n/locales";
-import { toDateInputValue } from "@/lib/dateUtils";
+import { needsBothDates, toDateInputValue } from "@/lib/dateUtils";
 import { showToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/apiClient";
 import { useAuthStore } from "@/store/authStore";
 import { useTripsStore, type Trip, type TripMember } from "@/store/tripsStore";
+import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import { TripInviteControls } from "./TripInviteControls";
 import { QRModal } from "@/components/QRModal";
 import { copyShareLink, exportTripRoutePlanToExcel, exportTripRoutePlanToPDF, type TripRoutePlanExport } from "@/lib/pdfExport";
@@ -138,7 +139,6 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
   const router = useRouter();
   const trip = useTripsStore((s) => s.trips.find((tr) => tr.id === tripId));
   const updateTrip = useTripsStore((s) => s.updateTrip);
-  const removeMember = useTripsStore((s) => s.removeMember);
   const deleteTrip = useTripsStore((s) => s.deleteTrip);
 
   const [activeSection, setActiveSection] = useState<SettingsSection>("general");
@@ -149,7 +149,7 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
     trip ? buildFormFromTrip(trip) : null
   );
   const [saving, setSaving] = useState(false);
-  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<TripMember | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -203,6 +203,10 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
 
   const handleSave = async () => {
     if (!trip || !form || !isOrganizer) return;
+    if (needsBothDates(trip, form.startDate, form.endDate)) {
+      showToast.error(t("tripWorkspace.settings.datesRequired"));
+      return;
+    }
     if (form.startDate && form.endDate && form.startDate > form.endDate) {
       showToast.error(t("tripWorkspace.settings.dateError"));
       return;
@@ -262,24 +266,13 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
         showToast.error(t("tripWorkspace.settings.calendarDateConflict"));
       } else if (code === "TRIP_DATE_INVALID") {
         showToast.error(t("tripWorkspace.settings.dateError"));
+      } else if (code === "TRIP_TOO_LONG") {
+        showToast.error(t("tripWorkspace.settings.tripTooLong"));
       } else {
         showToast.error(t("tripWorkspace.settings.saveError"));
       }
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleRemoveMember = async (member: TripMember) => {
-    if (!trip || !isOrganizer || member.id === trip.ownerId) return;
-    setRemovingId(member.id);
-    try {
-      await removeMember(trip.id, member.id);
-      showToast.success(t("tripWorkspace.group.memberRemoved"));
-    } catch {
-      showToast.error(t("tripWorkspace.settings.removeError"));
-    } finally {
-      setRemovingId(null);
     }
   };
 
@@ -704,8 +697,7 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
                             type="button"
                             className={styles.iconBtn}
                             aria-label={t("tripWorkspace.group.removeMember")}
-                            disabled={removingId === member.id}
-                            onClick={() => void handleRemoveMember(member)}
+                            onClick={() => setRemoving(member)}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -748,6 +740,8 @@ export function TripSettingsView({ tripId }: TripSettingsViewProps) {
           )}
         </main>
       </div>
+
+      <RemoveMemberDialog tripId={trip.id} member={removing} onClose={() => setRemoving(null)} />
 
       <Modal
         open={deleteOpen}

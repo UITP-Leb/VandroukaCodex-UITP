@@ -1,6 +1,18 @@
 export const ADMIN_ROLES = ["superadmin", "admin", "content-manager", "moderator"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
+export const ADMIN_ROLE_LABELS: Record<AdminRole, string> = {
+  superadmin: "Суперадминистратор",
+  admin: "Администратор",
+  "content-manager": "Менеджер контента",
+  moderator: "Модератор",
+};
+
+/** A role that is unknown here is shown as it is stored. */
+export function adminRoleLabel(role: unknown): string {
+  return isAdminRole(role) ? ADMIN_ROLE_LABELS[role] : String(role ?? "");
+}
+
 export const ROLE_SETS = {
   all: ADMIN_ROLES,
   operations: ["superadmin", "admin"],

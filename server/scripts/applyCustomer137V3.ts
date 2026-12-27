@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { normalizeCatalogCategory } from "../src/catalog/contracts.js";
 
 const { Pool } = pg;
 
@@ -386,8 +387,8 @@ async function updateNormalCard(client: pg.PoolClient, item: ReleaseItem) {
       item.catalog_id,
       item.name_ru,
       item.description_ru,
-      item.category,
-      item.source_category,
+      normalizeCatalogCategory(item.category),
+      item.source_category || item.category,
       item.city,
       item.region,
       item.address,

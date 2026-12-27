@@ -2,6 +2,9 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { z } from "zod";
 import { queryOne } from "../db.js";
 import { insertAiMessage, validateAttachments } from "../trips/routes/chat.js";
+import { TRIP_SETTINGS_SQL, changeTripSettings, patchSchema, type TripSettingsRow } from "../trips/routes/index.js";
+import { BudgetAllocationError } from "../trips/budgetAllocations.js";
+import { exceedsBudgetCap, recalculateBudgetCategoriesInTx } from "../trips/budgetCurrency.js";
 import { sendEmail } from "../lib/email.js";
 import { hub } from "../ws/hub.js";
 import { createServerChatCompletion } from "../llmProvider.js";
@@ -135,6 +138,67 @@ internalRouter.post("/trips/:tripId/messages/ai", async (req, res) => {
   const attachments = validateAttachments(parsed.data.attachments ?? []);
   const payload = await insertAiMessage(tripId, parsed.data.text, attachments);
   res.json(payload);
+});
+
+const adminTripPatchSchema = z.object({
+  admin: z.object({ id: z.string().min(1), email: z.string(), role: z.string().min(1) }),
+  changes: patchSchema.omit({ route: true }).strict(),
+});
+
+/** Trip settings edited in the admin panel. The panel checks the role; the trip rules are the member's own. */
+internalRouter.patch("/trips/:tripId", async (req, res) => {
+  const parsed = adminTripPatchSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid payload" });
+  const tripId = req.params.tripId!;
+  const { admin, changes } = parsed.data;
+  let row: TripSettingsRow | undefined;
+  try {
+    const result = await changeTripSettings({ id: tripId }, null, changes, async (client, before) => {
+      if (changes.totalBudget !== undefined) {
+        const currency = changes.currency ?? before.currency;
+        if (changes.totalBudget < 0 || exceedsBudgetCap(changes.totalBudget, currency)) {
+          throw new BudgetAllocationError(400, "BUDGET_CAP_EXCEEDED", "Amount exceeds 1,000,000 BYN equivalent");
+        }
+        // The budget page shows the organizer's own limit once it is saved: it follows the new plan.
+        await client.query(
+          `UPDATE trip_personal_budgets p SET total_limit = $1, updated_at = now()
+           FROM trips t WHERE t.id = $2 AND p.trip_id = t.id AND p.user_id = t.owner_id`,
+          [changes.totalBudget, tripId],
+        );
+      }
+      if (changes.currency !== undefined && changes.currency !== before.currency) {
+        await recalculateBudgetCategoriesInTx(client, tripId, changes.currency);
+      }
+      const after = await client.query<TripSettingsRow>(TRIP_SETTINGS_SQL, [tripId]);
+      row = after.rows[0];
+      await client.query(
+        `INSERT INTO admin_audit_log
+           (admin_id, admin_email, admin_role, action, resource, resource_id, before_json, after_json)
+         VALUES ($1, $2, $3, 'trip.update', 'trips', $4, $5::jsonb, $6::jsonb)`,
+        [admin.id, admin.email, admin.role, tripId, JSON.stringify(before), JSON.stringify(row)],
+      );
+    });
+    if (result.code !== "OK") return res.status(result.status).json({ code: result.code, error: "Trip change refused" });
+  } catch (error) {
+    if (error instanceof BudgetAllocationError) {
+      return res.status(error.status).json({ code: error.code, error: error.message });
+    }
+    throw error;
+  }
+  if (changes.totalBudget !== undefined) hub.broadcast(tripId, { type: "budget_updated" });
+  res.json({ ok: true, row });
+});
+
+/** The admin panel has hidden or restored a message: open chats follow what is stored now. */
+internalRouter.post("/trips/:tripId/messages/:messageId/moderated", async (req, res) => {
+  const { tripId, messageId } = req.params;
+  const message = await queryOne<{ is_deleted: boolean }>(
+    "SELECT is_deleted FROM messages WHERE id = $1 AND trip_id = $2",
+    [messageId, tripId],
+  );
+  if (!message) return res.status(404).json({ error: "Message not found" });
+  hub.broadcast(tripId!, { type: message.is_deleted ? "message_deleted" : "message_restored", messageId });
+  res.json({ ok: true });
 });
 
 const revokeTripAccessSchema = z.object({

@@ -2,9 +2,10 @@ import { isIP } from "node:net";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { reindexCatalogPlace } from "@/admin/catalogRag";
+import { catalogChangeProblem } from "@/admin/catalogTaxonomy";
 import { ROLE_SETS } from "@/admin/rolePolicy";
-import { AdminHttpError, adminErrorResponse, adminPool, requireAdmin, withTransaction, writeAdminAudit } from "@/admin/server";
-import { getBackendApiUrl } from "@/lib/backendUrl";
+import { AdminHttpError, adminErrorResponse, requireAdmin, withTransaction, writeAdminAudit } from "@/admin/server";
 
 const allowedLicenses = new Set([
   "cc0", "cc0-1.0", "cc-by-2.0", "cc-by-3.0", "cc-by-4.0",
@@ -40,13 +41,8 @@ function safeExternalUrl(value: string): boolean {
 const nullableUrl = z.string().trim().max(1000).refine(safeExternalUrl, "Некорректный или небезопасный URL").nullable();
 const nullableDate = z.string().datetime({ offset: true }).nullable();
 
-const themeTag = z.enum([
-  "sightseeing", "unesco-world-heritage", "unesco-tentative", "unesco-intangible",
-  "eco-tourism", "religious-tourism", "ethno-tourism", "military-history",
-  "gastronomic-tourism", "active-tourism", "agritourism", "event-tourism", "educational-tourism",
-  "business-tourism", "industrial-tourism", "hunting-tourism", "national-park", "nature-reserve", "zakaznik", "ramsar", "biosphere",
-]);
-const protectedTag = z.enum(["national-park", "nature-reserve", "zakaznik", "ramsar", "biosphere"]);
+// catalogChangeProblem checks these against the stored place.
+const storedTag = z.string().trim().min(1).max(120);
 
 const schema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
@@ -60,16 +56,16 @@ const schema = z.object({
   descriptionBe: z.string().trim().max(5000).nullable().optional(),
   descriptionZh: z.string().trim().max(5000).nullable().optional(),
   localeFallbacks: z.array(z.enum(["ru", "en", "be", "zh"])).max(4).optional(),
-  category: z.enum(["culture", "food", "nature", "entertainment"]).optional(),
+  category: z.string().trim().min(1).max(120).optional(),
   sourceCategory: z.string().trim().max(120).nullable().optional(),
-  city: z.string().trim().max(160).nullable().optional(),
-  region: z.string().trim().max(160).nullable().optional(),
+  city: z.string().trim().max(500).nullable().optional(),
+  region: z.string().trim().max(500).nullable().optional(),
   address: z.string().trim().max(500).nullable().optional(),
   geocodingSource: z.string().trim().max(300).nullable().optional(),
-  themeTags: z.array(themeTag).max(20).optional(),
+  themeTags: z.array(storedTag).max(100).optional(),
   aliases: z.array(z.string().trim().min(1).max(200)).max(40).optional(),
   unescoStatus: z.enum(["world-heritage", "tentative", "intangible"]).nullable().optional(),
-  protectedAreaTags: z.array(protectedTag).max(10).optional(),
+  protectedAreaTags: z.array(storedTag).max(100).optional(),
   alesyaEnabled: z.boolean().optional(),
   rating: z.number().min(0).max(5).optional(),
   ratingSourceUrl: nullableUrl.optional(),
@@ -143,29 +139,52 @@ const fieldMap = {
   isActive: "is_active",
 } as const;
 
-function validateMergedCatalogRow(row: Record<string, unknown>) {
+const PHOTO_RIGHTS_COLUMNS = [
+  "photo_source_url", "photo_attribution", "photo_license_code", "photo_license_url", "photo_verified_at", "photo_approved",
+] as const;
+
+function comparableRight(column: string, value: unknown): string {
+  if (value === null || value === undefined) return "";
+  return column === "photo_verified_at" ? new Date(value as string | Date).toISOString() : String(value);
+}
+
+const PUBLICATION_REQUIREMENTS = {
+  source: "Для публикации нужен URL или внутренний идентификатор источника",
+  coordinates: "Публичное туристическое место должно находиться в границах Беларуси",
+  photo: "Перед публикацией выберите и подтвердите фотографию с проверенными правами",
+} as const;
+
+/** What a place still lacks before publication: keys of the texts above and codes of empty languages. */
+function publicationGaps(row: Record<string, unknown>): string[] {
+  const gaps: string[] = [];
+  if (!row.source_url && !row.source_reference) gaps.push("source");
+  const lat = Number(row.lat);
+  const lng = Number(row.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 51.2 || lat > 56.3 || lng < 23.1 || lng > 32.8) gaps.push("coordinates");
+  if (!row.photo_approved || typeof row.image !== "string" || !row.image.trim()) gaps.push("photo");
+  const fallbacks = new Set(Array.isArray(row.locale_fallbacks) ? row.locale_fallbacks : []);
+  const texts = {
+    ru: [row.name_ru || row.name, row.description_ru || row.description],
+    en: [row.name_en, row.description_en],
+    be: [row.name_be, row.description_be],
+    zh: [row.name_zh, row.description_zh],
+  };
+  for (const [locale, [name, description]] of Object.entries(texts)) {
+    if ((!name || !description) && !fallbacks.has(locale)) gaps.push(locale);
+  }
+  return gaps;
+}
+
+function validateMergedCatalogRow(row: Record<string, unknown>, before: Record<string, unknown>) {
   if (row.content_status === "published") {
-    if (!row.source_url && !row.source_reference) {
-      throw new AdminHttpError(400, "Для публикации нужен URL или внутренний идентификатор источника");
+    // Imported places are on the site without an approved photo. An edit of such a
+    // place publishes nothing new, so it is refused only for what the edit itself breaks.
+    const known = before.content_status === "published" && before.is_active ? publicationGaps(before) : [];
+    const gaps = publicationGaps(row).filter((gap) => !known.includes(gap));
+    for (const [key, text] of Object.entries(PUBLICATION_REQUIREMENTS)) {
+      if (gaps.includes(key)) throw new AdminHttpError(400, text);
     }
-    const lat = Number(row.lat);
-    const lng = Number(row.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 51.2 || lat > 56.3 || lng < 23.1 || lng > 32.8) {
-      throw new AdminHttpError(400, "Публичное туристическое место должно находиться в границах Беларуси");
-    }
-    if (!row.photo_approved || typeof row.image !== "string" || !row.image.trim()) {
-      throw new AdminHttpError(400, "Перед публикацией выберите и подтвердите фотографию с проверенными правами");
-    }
-    const fallbacks = new Set(Array.isArray(row.locale_fallbacks) ? row.locale_fallbacks : []);
-    const missingLocales = [
-      ["ru", row.name_ru || row.name, row.description_ru || row.description],
-      ["en", row.name_en, row.description_en],
-      ["be", row.name_be, row.description_be],
-      ["zh", row.name_zh, row.description_zh],
-    ].filter(([locale, name, description]) => (!name || !description) && !fallbacks.has(locale));
-    if (missingLocales.length > 0) {
-      throw new AdminHttpError(400, `Не заполнены локали и не указан fallback: ${missingLocales.map(([locale]) => locale).join(", ")}`);
-    }
+    if (gaps.length > 0) throw new AdminHttpError(400, `Не заполнены локали и не указан fallback: ${gaps.join(", ")}`);
   }
   if (row.photo_approved) {
     if (
@@ -188,6 +207,8 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     const row = await withTransaction(async (client) => {
       const before = await client.query("SELECT * FROM public.location_catalog WHERE id=$1 FOR UPDATE", [id]);
       if (!before.rows[0]) throw new AdminHttpError(404, "Место не найдено");
+      const problem = catalogChangeProblem(body, before.rows[0]);
+      if (problem) throw new AdminHttpError(400, problem);
 
       const values: unknown[] = [];
       const assignments: string[] = [];
@@ -215,10 +236,11 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       if (merged.duration_minutes != null && merged.duration_max_minutes != null && Number(merged.duration_max_minutes) < Number(merged.duration_minutes)) {
         throw new AdminHttpError(400, "Окончание длительности раньше начала");
       }
-      validateMergedCatalogRow(merged);
-      const photoRightsTouched = [
-        "photoSourceUrl", "photoAttribution", "photoLicenseCode", "photoLicenseUrl", "photoVerifiedAt", "photoApproved",
-      ].some((key) => Object.prototype.hasOwnProperty.call(body, key));
+      validateMergedCatalogRow(merged, before.rows[0]);
+      // The editor sends the whole card back. The stored photo has its own copy of the
+      // rights, which may be the only one, so only a real change is written to it.
+      const photoRightsTouched = PHOTO_RIGHTS_COLUMNS.some((column) =>
+        comparableRight(column, merged[column]) !== comparableRight(column, before.rows[0][column]));
       const taxonomyTouched = ["themeTags", "aliases", "unescoStatus", "protectedAreaTags", "alesyaEnabled"]
         .some((key) => Object.prototype.hasOwnProperty.call(body, key));
       if (taxonomyTouched) assignments.push("taxonomy_verified_at=now()", "catalog_version=2");
@@ -249,22 +271,8 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       return updated.rows[0];
     });
 
-    let rag: "updated" | "pending" = "pending";
-    try {
-      const token = process.env.SERVICE_TOKEN?.trim();
-      if (token) {
-        const response = await fetch(`${getBackendApiUrl()}/rag/reindex`, {
-          method: "POST", headers: { "x-service-token": token }, cache: "no-store", signal: AbortSignal.timeout(5000),
-        });
-        if (response.ok) {
-          rag = "updated";
-          await adminPool().query("UPDATE public.location_catalog SET rag_status='indexed', rag_indexed_at=now() WHERE id=$1", [id]);
-        }
-      }
-    } catch {
-      rag = "pending";
-    }
-    return Response.json({ ok: true, row: { ...row, rag_status: rag === "updated" ? "indexed" : "pending" }, rag });
+    const { rag, state } = await reindexCatalogPlace(id);
+    return Response.json({ ok: true, row: { ...row, ...state }, rag });
   } catch (error) {
     return adminErrorResponse(error);
   }

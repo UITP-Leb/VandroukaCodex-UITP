@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useField } from "@payloadcms/ui";
+import { uploadFailureText } from "../lib/uploadFailureText";
 import { AdminToast, useAdminToast } from "./AdminToast";
 
 type Props = {
@@ -46,7 +47,7 @@ export default function UploadableUrlField({ path, field, readOnly }: Props) {
       body.set("file", file);
       const response = await fetch("/api/admin/content/media-upload", { method: "POST", body });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || "Не удалось загрузить файл");
+      if (!response.ok) throw new Error(payload.error || uploadFailureText(response.status));
       setValue(String(payload.url || ""));
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";

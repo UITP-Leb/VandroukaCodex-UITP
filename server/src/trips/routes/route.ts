@@ -18,6 +18,12 @@ import { unnamedStopCopy, userMessageLocale, type PublicMessageLocale } from "..
 
 export const routeRouter = Router({ mergeParams: true });
 
+/** A stop may have no time or a note instead of it, but not a time that does not exist. */
+function isPossibleTime(time: string): boolean {
+  const clock = /^\s*(\d{1,2}):(\d{2})/.exec(time);
+  return !clock || (Number(clock[1]) < 24 && Number(clock[2]) < 60);
+}
+
 const stopSchema = z.object({
   id: z.string().optional(),
   type: z
@@ -27,7 +33,7 @@ const stopSchema = z.object({
   place_id: z.string().nullable().optional(),
   anchorId: z.string().nullable().optional(),
   day: z.number().int(),
-  time: z.string(),
+  time: z.string().refine(isPossibleTime, "Time does not exist"),
   name: z.string(),
   description: z.string().optional(),
   coordinates: z
@@ -48,8 +54,8 @@ const stopSchema = z.object({
   action_url: z.string().nullable().optional(),
   cost: z.unknown().optional(),
   cost_json: z.unknown().optional(),
-  estimatedDurationMinutes: z.number().int().nullable().optional(),
-  estimated_duration_minutes: z.number().int().nullable().optional(),
+  estimatedDurationMinutes: z.number().int().min(0).nullable().optional(),
+  estimated_duration_minutes: z.number().int().min(0).nullable().optional(),
   position: z.number().optional(),
 });
 

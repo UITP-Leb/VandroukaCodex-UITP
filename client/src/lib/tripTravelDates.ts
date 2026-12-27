@@ -17,20 +17,15 @@ export function resolveTravelDateString(value: string | null | undefined): strin
   return "";
 }
 
-/** A relative date of the wizard moves every day, so it is used only until the trip has its own date. */
-function resolveTripDate(trip: Trip | undefined, column?: string, creation?: string | null): string {
-  if (trip?.creationState?.onboardingCompleted && toDateInputValue(creation)) return toDateInputValue(creation);
-  return toDateInputValue(column) || resolveTravelDateString(creation);
-}
-
+/** The dates of the trip itself decide; the wizard's copy serves a trip that has none yet. */
 export function resolveTripStartDate(trip: Trip | undefined): string {
   const dates = trip?.creationState?.travelDates;
-  return resolveTripDate(trip, trip?.startDate, dates?.departureDate ?? dates?.startDate);
+  return toDateInputValue(trip?.startDate) || resolveTravelDateString(dates?.departureDate ?? dates?.startDate);
 }
 
 export function resolveTripEndDate(trip: Trip | undefined): string {
   const dates = trip?.creationState?.travelDates;
-  return resolveTripDate(trip, trip?.endDate, dates?.returnDate ?? dates?.endDate);
+  return toDateInputValue(trip?.endDate) || resolveTravelDateString(dates?.returnDate ?? dates?.endDate);
 }
 
 export function tripDurationDays(startDate: string, endDate: string): number {

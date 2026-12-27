@@ -107,7 +107,7 @@ async function main() {
       ({ startDate, creationState: { onboardingCompleted, travelDates: { departureDate } } }) as unknown as Trip;
     assert.equal(dates.resolveTripStartDate(trip(undefined, "auto +7 days")), day);
     assert.equal(dates.resolveTripStartDate(trip("2027-06-01", "auto +7 days", true)), "2027-06-01");
-    assert.equal(dates.resolveTripStartDate(trip("2027-06-01", "2027-07-01", true)), "2027-07-01");
+    assert.equal(dates.resolveTripStartDate(trip("2027-06-01", "2027-07-01", true)), "2027-06-01");
   });
 
   await test("the best road stays the first one after it was drawn on the map", async () => {

@@ -1,0 +1,136 @@
+/** Behaviour of the admin panel that needs neither a database nor a browser. */
+import assert from "node:assert/strict";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { generateImportMap } from "payload";
+import { catalogChangeProblem } from "../src/admin/catalogTaxonomy";
+import { csvLine } from "../src/admin/csv";
+import { adminRoleLabel } from "../src/admin/rolePolicy";
+import { changedTripFields, tripRefusalText } from "../src/admin/tripChange";
+import { publicCmsPage } from "../src/lib/publicCmsPage";
+import { auditActionLabel, auditSectionLabel } from "../src/payload/lib/auditLabels";
+import { formatJsonFieldText, parseJsonFieldText, validateJsonObjectField } from "../src/payload/lib/jsonObjectField";
+
+let passed = 0;
+async function test(name: string, run: () => void | Promise<void>) {
+  await run();
+  passed += 1;
+  console.log(`PASS ${name}`);
+}
+
+async function main() {
+  await test("the committed import map knows every custom component of the admin panel", async () => {
+    const { default: configPromise } = await import("../src/payload/payload.config");
+    const config = await configPromise;
+    const committed = path.resolve("src/app/(payload)/admin/importMap.js");
+    const folder = await mkdtemp(path.join(os.tmpdir(), "beltrip-import-map-"));
+    try {
+      const fresh = path.join(folder, "importMap.js");
+      await copyFile(committed, fresh);
+      config.admin.importMap.importMapFile = fresh;
+      await generateImportMap(config, { force: true, log: false });
+      const components = (text: string) =>
+        [...text.matchAll(/^ {2}"([^"]+)":/gm)].map((match) => match[1]).sort();
+      assert.deepEqual(
+        components(await readFile(committed, "utf8")),
+        components(await readFile(fresh, "utf8")),
+        "Run `npx payload generate:importmap` in client/ and commit the result",
+      );
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  await test("a JSON field keeps broken text on screen and refuses to save it", () => {
+    const versions = { en: { title: "Mir Castle" } };
+    assert.deepEqual(parseJsonFieldText(formatJsonFieldText(versions)), versions);
+    assert.equal(validateJsonObjectField(versions), true);
+
+    const broken = '{ "en": { "title": "Mir Castle" ';
+    assert.equal(formatJsonFieldText(parseJsonFieldText(broken)), broken);
+    assert.equal(typeof validateJsonObjectField(parseJsonFieldText(broken)), "string");
+    assert.equal(typeof validateJsonObjectField(parseJsonFieldText("[1, 2]")), "string");
+
+    assert.equal(parseJsonFieldText("  "), null, "an emptied field clears the value");
+    assert.equal(validateJsonObjectField(null), true);
+  });
+
+  await test("an imported place is saved with its own values; new values follow the form", () => {
+    const stored = {
+      category: "church",
+      city: "д. ".padEnd(183, "о"),
+      region: "Минская область",
+      theme_tags: ["calendar-event", "event"],
+      protected_area_tags: ["protected-area"],
+    };
+    const card = {
+      category: stored.category,
+      city: stored.city,
+      region: stored.region,
+      themeTags: [...stored.theme_tags],
+      protectedAreaTags: [...stored.protected_area_tags],
+    };
+    assert.equal(catalogChangeProblem(card, stored), null, "an unchanged card");
+    assert.equal(catalogChangeProblem({ ...card, category: "culture", themeTags: ["event", "sightseeing"] }, stored), null);
+    assert.match(catalogChangeProblem({ ...card, category: "hotel" }, stored)!, /hotel/);
+    assert.match(catalogChangeProblem({ ...card, themeTags: ["nature"] }, stored)!, /nature/);
+    assert.match(catalogChangeProblem({ ...card, protectedAreaTags: ["UNESCO-MAB"] }, stored)!, /UNESCO-MAB/);
+    assert.match(catalogChangeProblem({ ...card, city: `${stored.city}!` }, stored)!, /160/);
+    assert.equal(catalogChangeProblem({ city: null, themeTags: [] }, { ...stored, city: null, theme_tags: null }), null);
+  });
+
+  await test("the trip form sends on only what the administrator has changed", () => {
+    const stored = {
+      id: "trip", name: "Weekend", start_date: null, end_date: null,
+      total_budget: "500.00", currency: "BYN", workspace_mode: "group",
+    };
+    const form = { name: "Weekend", startDate: null, endDate: null, totalBudget: 500, currency: "BYN", workspaceMode: "group" };
+    assert.deepEqual(changedTripFields(form, stored), {});
+    assert.deepEqual(changedTripFields({ ...form, currency: "USD" }, stored), { currency: "USD" });
+    assert.deepEqual(
+      changedTripFields({ ...form, startDate: "2027-05-10", endDate: "2027-05-12" }, stored),
+      { startDate: "2027-05-10", endDate: "2027-05-12" },
+    );
+    assert.deepEqual(changedTripFields({ startDate: null }, { ...stored, start_date: "2027-05-10" }), { startDate: null });
+    assert.match(tripRefusalText("WORKSPACE_MODE_GROUP_REQUIRED"), /участник/);
+    assert.equal(tripRefusalText(undefined), "Не удалось изменить поездку");
+  });
+
+  await test("the audit log names roles, actions and sections in words", () => {
+    assert.equal(adminRoleLabel("content-manager"), "Менеджер контента");
+    assert.equal(adminRoleLabel("moderator"), "Модератор");
+    assert.equal(auditActionLabel("blog.delete"), "Удалил статью блога");
+    assert.equal(auditActionLabel("page-block.create"), "Создал блок страницы");
+    assert.equal(auditActionLabel("partner-request.status"), "Изменил статус партнёрской заявки");
+    assert.equal(auditActionLabel("catalog.photo-candidate.approve"), "Одобрил найденную фотографию места");
+    assert.equal(auditActionLabel("something.new"), "Действие: something.new", "an unknown code stays readable");
+    assert.equal(auditSectionLabel("blog_posts"), "статьи блога");
+  });
+
+  await test("an export line keeps dates plain and formulas harmless", () => {
+    assert.equal(
+      csvLine([new Date("2026-12-25T20:04:08.237Z"), null, { a: 1 }, 'say "hi"', "=1+1", 5]),
+      '"2026-12-25T20:04:08.237Z","","{""a"":1}","say ""hi""","\'=1+1","5"',
+    );
+  });
+
+  await test("a visitor receives the content of a page without its editorial fields", () => {
+    const editorial = { updatedBy: "editor@example.test", updated_by: "editor@example.test", createdAt: "2026-01-01" };
+    const page = publicCmsPage(
+      { id: 1, slug: "terms", title: "Условия", metaTitle: "Условия BELTRIP", ...editorial },
+      [{ id: 2, page_slug: "terms", kind: "faq", title: "Вопрос", ...editorial }],
+    );
+    assert.deepEqual(page, {
+      id: 1, slug: "terms", title: "Условия", metaTitle: "Условия BELTRIP",
+      blocks: [{ id: 2, page_slug: "terms", kind: "faq", title: "Вопрос" }],
+    });
+  });
+
+  console.log(`admin panel tests: ${passed} passed`);
+}
+
+main().then(() => process.exit(0)).catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

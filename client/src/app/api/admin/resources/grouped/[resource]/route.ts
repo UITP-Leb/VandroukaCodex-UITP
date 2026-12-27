@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 
+import { DELETED_BY_PARTICIPANT_SQL } from "@/admin/messageModeration";
 import { RESOURCE_ROLE_POLICY } from "@/admin/rolePolicy";
 import { AdminHttpError, adminErrorResponse, adminPool, requireAdmin } from "@/admin/server";
 
@@ -40,7 +41,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ resourc
         const values: (string | number)[] = [rawId];
         if (q) {
           values.push(`%${q}%`);
-          clauses.push(`(action ILIKE $2 OR resource ILIKE $2 OR resource_id ILIKE $2)`);
+          // The same fields as in the list of administrators: a group found by its address opens with its records.
+          clauses.push(`(admin_email ILIKE $2 OR action ILIKE $2 OR resource ILIKE $2 OR resource_id ILIKE $2)`);
         }
         const where = `WHERE ${clauses.join(" AND ")}`;
         const [data, total] = await Promise.all([
@@ -63,7 +65,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ resourc
       const [data, total] = await Promise.all([
         db.query(
           `SELECT admin_email AS id, admin_email AS title,
-                  max(admin_role) AS subtitle, count(*)::int AS count,
+                  (array_agg(admin_role ORDER BY created_at DESC, id DESC))[1] AS subtitle, count(*)::int AS count,
                   max(created_at) AS last_action_at
            FROM public.admin_audit_log ${where}
            GROUP BY admin_email ORDER BY last_action_at DESC, admin_email ASC
@@ -92,7 +94,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ resourc
         const [data, total] = await Promise.all([
           db.query(
             `SELECT m.id::text, m.trip_id::text, m.user_name AS author, u.email AS author_email,
-                    m.text, m.type, m.is_deleted, m.created_at, m.edited_at
+                    m.text, m.type, m.is_deleted, m.created_at, m.edited_at,
+                    ${DELETED_BY_PARTICIPANT_SQL} AS deleted_by_participant
              FROM public.messages m
              JOIN public.trips t ON t.id=m.trip_id
              LEFT JOIN public.users u ON u.id=m.user_id

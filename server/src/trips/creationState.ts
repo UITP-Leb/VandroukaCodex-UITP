@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { query, queryOne, withTransaction } from "../db.js";
 import { toDateKey } from "../lib/dates.js";
+import { strictIsoDate } from "../lib/strictTripDates.js";
+import { exceedsBudgetCap } from "./budgetCurrency.js";
 
 export const budgetAllocationSchema = z.object({
   transport: z.number(),
@@ -149,6 +151,28 @@ export class OnboardingAlreadyCompletedError extends Error {
   }
 }
 
+/** The trip cannot be planned with these answers. */
+export class ImpossibleTripAnswersError extends Error {
+  readonly code = "TRIP_ANSWERS_INVALID";
+
+  constructor() {
+    super("The dates or the budget of the trip are not possible");
+  }
+}
+
+/** Only what is sent now is judged: a trip saved earlier with an odd value still opens and can be edited. */
+function assertPossibleAnswers(sent: Record<string, unknown>, next: TripCreationState): void {
+  const sendsBudget = sent.budgetAmount !== undefined || sent.budgetCurrency !== undefined;
+  const { departureDate, returnDate } = next.travelDates;
+  const datesReversed = strictIsoDate(departureDate) && strictIsoDate(returnDate) && returnDate < departureDate;
+  if (
+    (sendsBudget && (next.budgetAmount < 0 || exceedsBudgetCap(next.budgetAmount, next.budgetCurrency))) ||
+    (sent.travelDates !== undefined && datesReversed)
+  ) {
+    throw new ImpossibleTripAnswersError();
+  }
+}
+
 export function mergeCreationState(
   current: TripCreationState,
   patch: Record<string, unknown>
@@ -204,6 +228,7 @@ export async function saveTripCreationState(
   state: TripCreationState
 ): Promise<TripCreationState> {
   const normalized = tripCreationStateSchema.parse(state);
+  assertPossibleAnswers(normalized, normalized);
   const updated = await query<{ id: string }>(
     `UPDATE trips SET creation_state_json = $1::jsonb, updated_at = now()
      WHERE id = $2 AND ($3 OR creation_state_json -> 'onboardingCompleted' IS DISTINCT FROM 'true'::jsonb)
@@ -231,6 +256,7 @@ export async function patchTripCreationState(
     if (!locked.rows[0]) throw new Error("Trip not found");
     const current = parseCreationState(locked.rows[0].creation_state_json) ?? defaultTripCreationState();
     const merged = mergeCreationState(current, patch);
+    assertPossibleAnswers(patch, merged);
     await client.query(
       "UPDATE trips SET creation_state_json = $1::jsonb, updated_at = now() WHERE id = $2",
       [JSON.stringify(merged), tripId]

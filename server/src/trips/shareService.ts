@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { query, queryOne } from "../db.js";
+import { query, queryOne, type DbClient } from "../db.js";
 import { uuid } from "../lib/ids.js";
 
 const SHARE_TTL_DAYS = 30;
@@ -29,6 +29,19 @@ export async function createTripReadonlyShareLink(tripId: string, actorId: strin
     url: shareUrl(rawToken),
     expiresAt: expiresAt.toISOString(),
   };
+}
+
+/** Public links end with the membership of the person who made them. Without a trip: in every trip. */
+export async function revokeShareLinksOfMemberInTx(
+  client: DbClient,
+  userId: string,
+  tripId: string | null = null
+): Promise<void> {
+  await client.query(
+    `UPDATE trip_readonly_share_links SET revoked_at = now()
+     WHERE created_by = $1 AND revoked_at IS NULL AND ($2::text IS NULL OR trip_id::text = $2::text)`,
+    [userId, tripId]
+  );
 }
 
 type SharedLinkRow = {
