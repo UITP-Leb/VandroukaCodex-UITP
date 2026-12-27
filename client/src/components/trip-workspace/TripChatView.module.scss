@@ -56,10 +56,11 @@
   }
 }
 
+// Shown wherever the trip sidebar is hidden: the chat has no other way to the sections.
 .menuBtn {
   display: none;
 
-  @media (max-width: $bp-md - 1) {
+  @media (max-width: $bp-lg) {
     display: flex;
     align-items: center;
     justify-content: center;

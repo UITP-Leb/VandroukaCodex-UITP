@@ -78,6 +78,7 @@ type InviteApiRow = {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+  deliveryFailed: boolean;
 };
 
 function mapInviteRow(r: TripInviteRow): InviteApiRow {
@@ -88,6 +89,7 @@ function mapInviteRow(r: TripInviteRow): InviteApiRow {
     expiresAt: r.expires_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    deliveryFailed: r.delivery_failed_at != null,
   };
 }
 
@@ -97,7 +99,8 @@ export async function tripInvitesByTripIds(tripIds: string[]): Promise<Map<strin
 
   const rows = await query<TripInviteRow>(
     `SELECT id, trip_id, email, role, token_hash, status, expires_at, created_by,
-            accepted_by, responded_by, accepted_at, responded_at, revoked_at, created_at, updated_at
+            accepted_by, responded_by, accepted_at, responded_at, revoked_at, created_at, updated_at,
+            delivery_failed_at
      FROM trip_group_invites WHERE trip_id = ANY($1)
      ORDER BY created_at DESC`,
     [tripIds]

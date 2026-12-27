@@ -70,6 +70,12 @@ export function findStopSlot(
   const morning = (previous: ScheduledStop | undefined) =>
     Math.min(roundUp(DAY_START + travel(previous, place)), DAY_END - VISIT_MINUTES);
   const slot = (index: number, day: number, minutes: number): StopSlot => ({ index, day, time: formatTime(minutes) });
+  /** A place that no longer fits into the day still gets a time of its own: with equal times neither can be edited. */
+  const eveningAfter = (previous: ScheduledStop) => {
+    const start = startOf(previous);
+    const evening = Math.min(earliestAfter(previous), LATEST_START);
+    return evening > start ? evening : Math.min(start + PAUSE_MINUTES, Math.floor((start + 24 * 60) / 2));
+  };
 
   /** Between two neighbours of the route: their order matters more than a free gap. */
   const between = (index: number): StopSlot => {
@@ -85,7 +91,7 @@ export function findStopSlot(
     const earliest = earliestAfter(previous);
     if (!next) {
       if (earliest + VISIT_MINUTES <= DAY_END || previous.day >= options.tripDays) {
-        return slot(index, previous.day, Math.max(startOf(previous), Math.min(earliest, LATEST_START)));
+        return slot(index, previous.day, eveningAfter(previous));
       }
       return slot(index, previous.day + 1, morning(previous));
     }
@@ -97,7 +103,7 @@ export function findStopSlot(
     if (next.day - previous.day > 1) return slot(index, previous.day + 1, morning(previous));
     const start = morning(previous);
     if (start <= latestBefore(next)) return slot(index, next.day, start);
-    return slot(index, previous.day, Math.max(startOf(previous), Math.min(earliest, LATEST_START)));
+    return slot(index, previous.day, eveningAfter(previous));
   };
 
   if (options.before !== undefined) return between(options.before);
@@ -147,7 +153,5 @@ export function findStopSlot(
   const day = days[0] ?? 1;
   const end = endOf(day);
   const previous = stops[end - 1];
-  return slot(end, day, previous?.day === day
-    ? Math.max(startOf(previous), Math.min(earliestAfter(previous), LATEST_START))
-    : DAY_START);
+  return slot(end, day, previous?.day === day ? eveningAfter(previous) : DAY_START);
 }

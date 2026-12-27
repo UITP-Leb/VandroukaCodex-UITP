@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
+import { useSubscriptionStore } from "@/store/subscriptionStore";
 import { useTripsStore } from "@/store/tripsStore";
 import { stripLocaleFromPath } from "@/i18n/locales";
 import { currentPath } from "@/lib/postAuthRedirect";
@@ -35,6 +36,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const initializeAuth = useAuthStore((s) => s.initializeAuth);
   const loginAsDevUser = useAuthStore((s) => s.loginAsDevUser);
   const fetchTrips = useTripsStore((s) => s.fetchTrips);
+  const userId = useAuthStore((s) => s.user?.id);
+  const loadSubscription = useSubscriptionStore((s) => s.loadSubscription);
+  const resetSubscription = useSubscriptionStore((s) => s.reset);
 
   useLayoutEffect(() => {
     checkSessionExpiry();
@@ -65,6 +69,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     if (!isHydrated || !isAuthenticated || isGuest) return;
     void fetchTrips();
   }, [isHydrated, isAuthenticated, isGuest, fetchTrips]);
+
+  // The other pages get the plan from AppShellNext, a trip asks for its own access.
+  const showsPlan = isPersonalDashboard && !normalizedPathname.startsWith("/dashboard/trip/");
+  useEffect(() => {
+    if (!isHydrated || !showsPlan) return;
+    if (!isAuthenticated || isGuest) {
+      resetSubscription();
+      return;
+    }
+    void loadSubscription().catch(() => undefined);
+  }, [isHydrated, showsPlan, isAuthenticated, isGuest, userId, loadSubscription, resetSubscription]);
 
   if (!isHydrated) {
     return <Loader fullPage />;

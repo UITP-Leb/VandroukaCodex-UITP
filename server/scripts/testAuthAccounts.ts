@@ -431,9 +431,22 @@ try {
     assert.equal((await call("PATCH", "/profile", { profile: { name: long } }, user.bearer)).status, 400);
     assert.equal((await call("PATCH", "/profile", { profile: { bio: "b".repeat(2001) } }, user.bearer)).status, 400);
     assert.equal((await call("PATCH", "/profile", { privacy: { friendDiscovery: "no" } }, user.bearer)).status, 400);
+    assert.equal((await call("PATCH", "/profile", { profile: { email: `${"n".repeat(255)}@example.test` } }, user.bearer)).body.code, "INVALID_EMAIL");
     assert.equal((await call("PATCH", "/auth/profile", { name: long }, user.bearer)).status, 400);
     assert.equal((await post("/auth/register", { email: address("long"), password: "long-password", name: long })).body.code, "NAME_TOO_LONG");
     assert.equal((await call("GET", "/profile", undefined, user.bearer)).body.profile.name, "New name");
+  });
+
+  await check("trip texts are bounded above what the interface lets a person type", async () => {
+    const user = await account("texts");
+    // The wizard names a trip "city — own wish"; the field of the wish takes 500 characters, like the one of a task.
+    const trip = await post("/trips", { name: `Minsk — ${"w".repeat(500)}`, description: "" }, user.bearer);
+    assert.equal(trip.status, 200, JSON.stringify(trip.body));
+    assert.equal((await call("PATCH", `/trips/${trip.body.id}`, { name: `Grodno — ${"w".repeat(500)}` }, user.bearer)).status, 200);
+    assert.equal((await post(`/trips/${trip.body.id}/tasks`, { title: "t".repeat(500) }, user.bearer)).status, 200);
+    assert.equal((await post(`/trips/${trip.body.id}/tasks`, { title: "t".repeat(1001) }, user.bearer)).status, 400);
+    assert.equal((await post("/trips", { name: "n".repeat(1001) }, user.bearer)).status, 400);
+    assert.equal((await call("PATCH", `/trips/${trip.body.id}`, { note: "n".repeat(10_001) }, user.bearer)).status, 400);
   });
 
   await check("a support request counts once the team's mailbox took it", async () => {
@@ -508,12 +521,16 @@ try {
     await call("GET", `/trips/${tripId}/budget`, undefined, organizer.bearer);
     const own = await post(`/trips/${tripId}/budget/expenses`, { title: "own", amount: 40, currency: "BYN", categoryId: "food" }, organizer.bearer);
     assert.ok(own.status < 300, JSON.stringify(own.body));
+    const stays = await post(`/trips/${tripId}/budget/expenses`, { title: "of the successor", amount: 15, currency: "BYN", categoryId: "food" }, member.bearer);
+    assert.ok(stays.status < 300, JSON.stringify(stays.body));
+    const room = await post(`/trips/${tripId}/bookings`, { type: "hotel", category: "accommodation", title: "room", amount: 300, currency: "BYN", status: "confirmed" }, organizer.bearer);
+    assert.ok(room.status < 300, JSON.stringify(room.body));
     await query(
       `INSERT INTO budget_expenses (id, trip_id, category_id, title, amount, currency, paid_by, split_with, created_at)
        VALUES ($1, $2, 'food', 'shared', 60, 'BYN', $3, ARRAY[$3, $4], now())`,
       [`expense-${randomUUID()}`, tripId, organizer.id, member.id]
     );
-    await query("UPDATE budget_categories SET spent_amount = 100 WHERE trip_id = $1 AND id = 'food'", [tripId]);
+    await query("UPDATE budget_categories SET spent_amount = 115 WHERE trip_id = $1 AND id = 'food'", [tripId]);
     await query("INSERT INTO trip_personal_budgets (trip_id, user_id, total_limit) VALUES ($1, $2, 100)", [tripId, organizer.id]);
     await query(
       "INSERT INTO messages (id, trip_id, user_id, user_name, user_avatar, text) VALUES ($1, $2, $3, 'Leaving', $4, 'hello')",
@@ -533,8 +550,15 @@ try {
     );
     assert.equal((await queryOne<{ owner_id: string }>("SELECT owner_id FROM trips WHERE id = $1", [tripId]))!.owner_id, member.id);
     const budget = await call("GET", `/trips/${tripId}/budget`, undefined, member.bearer);
-    assert.deepEqual(budget.body.expenses.map((item: { title: string }) => item.title), ["shared"]);
-    assert.equal(Number((await queryOne<{ spent_amount: string }>("SELECT spent_amount FROM budget_categories WHERE trip_id = $1 AND id = 'food'", [tripId]))!.spent_amount), 60);
+    assert.deepEqual(budget.body.expenses.map((item: { title: string }) => item.title), ["of the successor"]);
+    assert.equal(budget.body.total_spent, 15);
+    // The trip keeps the shared costs, but nobody who stays is said to have spent them.
+    assert.deepEqual(
+      await query("SELECT title, paid_by::text AS paid_by FROM budget_expenses WHERE trip_id = $1 ORDER BY amount", [tripId]),
+      ["of the successor", "shared", "room"].map((title) => ({ title, paid_by: member.id }))
+    );
+    assert.equal(Number((await queryOne<{ spent_amount: string }>("SELECT spent_amount FROM budget_categories WHERE trip_id = $1 AND id = 'food'", [tripId]))!.spent_amount), 75);
+    assert.equal((await query("SELECT 1 FROM trip_bookings WHERE trip_id = $1 AND paid_by = $2", [tripId, member.id])).length, 1);
     assert.equal(await count("messages WHERE trip_id = $1 AND user_avatar IS NOT NULL", [tripId]), 0);
     assert.equal(await count("friend_invites WHERE inviter_id = $1", [organizer.id]), 0);
     assert.equal(await count("user_notifications WHERE user_id = $1", [member.id]), 0);

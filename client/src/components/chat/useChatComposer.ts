@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ALESYA_ID, ALESYA_MENTION, ALESYA_NAME } from "../../lib/alesyaMentions";
+import { ApiError } from "../../lib/apiClient";
 import { showToast } from "../../lib/toast";
 import { useTripsStore, type GroupMessage } from "../../store/tripsStore";
 import type { AlesyaInChat } from "./useAlesyaInChat";
@@ -211,15 +212,17 @@ export function useChatComposer(
 
         if (asksAlesya) alesya.reply(text);
       }
-    } catch {
+    } catch (error) {
       if (asksAlesya) alesya.setTyping(false);
       // The server may have saved it: the same key keeps a second attempt from posting it twice.
       failedSend.current = { key: messageKey, content };
       drafts.set(draftKey, { text, replyTo: replyTarget, failed: failedSend.current });
       setInput(text);
       setReplyingTo(replyTarget);
-      setSendError(t("groupChatExtra.sendError"));
-      showToast.error(t("groupChatExtra.sendError"));
+      const planEnded = error instanceof ApiError && error.status === 402;
+      const reason = t(planEnded ? "subscription.chatPaidDesc" : "groupChatExtra.sendError");
+      setSendError(reason);
+      showToast.error(reason);
     } finally {
       setIsSending(false);
     }

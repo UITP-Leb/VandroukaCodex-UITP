@@ -8,6 +8,7 @@ import {
   syncTripRouteFromCalendar,
 } from "@/hooks/useTripWorkspaceSections";
 import { ensureTripOnServer } from "@/lib/ensureTripWorkspaceTrip";
+import { routeSaveErrorText } from "@/lib/routePointLimit";
 import { saveRouteEdit } from "@/lib/routeEdits";
 import { showToast } from "@/lib/toast";
 import { dispatchItineraryUpdated } from "@/lib/tripItineraryEvents";
@@ -43,6 +44,7 @@ export function useCreateCalendarEvent({
     preferredTransport,
     refetch,
     refetchRoute,
+    resetDays,
     routeStops,
     setDays,
     setSelectedDate,
@@ -162,9 +164,9 @@ export function useCreateCalendarEvent({
       dispatchItineraryUpdated(tripId);
       void refetch();
       showToast.success(t("tripWorkspace.calendar.eventCreated"));
-    } catch {
-      setDays(previousDays);
-      showToast.error(t("tripWorkspace.calendar.createEventError"));
+    } catch (error) {
+      resetDays();
+      showToast.error(routeSaveErrorText(error, t, "tripWorkspace.calendar.createEventError"));
       void Promise.all([refetch(), refetchRoute()]);
     } finally {
       setSavingEvent(false);
