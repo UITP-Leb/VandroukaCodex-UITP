@@ -1,12 +1,14 @@
 /** Recipient-facing transactional copy. User-authored names and trip titles stay verbatim. */
 export type PublicMessageLocale = "ru" | "be" | "en" | "zh";
 
-export function normalizePublicMessageLocale(value: unknown): PublicMessageLocale {
+/** Null when the request names none of the languages of the site. */
+export function statedMessageLocale(value: unknown): PublicMessageLocale | null {
   const first = typeof value === "string" ? value.split(",")[0]?.trim().toLowerCase() ?? "" : "";
-  if (/^be(?:-|$)/.test(first)) return "be";
-  if (/^zh(?:-|$)/.test(first)) return "zh";
-  if (/^en(?:-|$)/.test(first)) return "en";
-  return "ru";
+  return /^(ru|be|en|zh)(?:-|$)/.exec(first)?.[1] as PublicMessageLocale | undefined ?? null;
+}
+
+export function normalizePublicMessageLocale(value: unknown): PublicMessageLocale {
+  return statedMessageLocale(value) ?? "ru";
 }
 
 export function userMessageLocale(profile: unknown, requestLanguage?: unknown): PublicMessageLocale {

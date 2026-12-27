@@ -33,7 +33,7 @@ import { releaseMemberPlacesInTx } from "../trips/selectionChanges.js";
 import { hub } from "../ws/hub.js";
 import { isEmailDeliveryConfigured, sendMail } from "../lib/email.js";
 import { removeUnusedAvatarFile } from "../routes/uploads.js";
-import { emailVerificationCopy, passwordResetEmailCopy, normalizePublicMessageLocale, userMessageLocale, escapeMessageHtml, type PublicMessageLocale } from "../lib/publicMessageCopy.js";
+import { emailVerificationCopy, passwordResetEmailCopy, normalizePublicMessageLocale, statedMessageLocale, userMessageLocale, escapeMessageHtml, type PublicMessageLocale } from "../lib/publicMessageCopy.js";
 
 export const authRouter = Router();
 
@@ -190,7 +190,7 @@ authRouter.post("/register", authAttemptLimit, async (req, res) => {
 
     const id = uuid();
     const avatar = defaultAvatar(id);
-    const defaults = buildRegistrationDefaults(displayName, normalizedEmail, avatar);
+    const defaults = buildRegistrationDefaults(displayName, normalizedEmail, avatar, statedMessageLocale(req.get("accept-language")));
     await query(
       `INSERT INTO users (
          id, email, password_hash, name, avatar, is_verified,
@@ -873,7 +873,7 @@ authRouter.post("/oauth", requireOAuthService, async (req, res) => {
       } else {
         const id = uuid();
         const seedAvatar = avatar || defaultAvatar(id);
-        const defaults = buildRegistrationDefaults(name, email, seedAvatar);
+        const defaults = buildRegistrationDefaults(name, email, seedAvatar, statedMessageLocale(req.get("accept-language")));
         await query(
           `INSERT INTO users (
              id, email, password_hash, name, avatar, is_verified, oauth_provider, oauth_id,

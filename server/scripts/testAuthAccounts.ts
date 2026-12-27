@@ -23,7 +23,7 @@ process.env.EMAIL_VERIFICATION_TEMPORARY_BYPASS = "false";
 process.env.APP_ENV = "qa";
 process.env.QA_AUTH_ATTEMPTS = "10000";
 
-type Mail = { to: string; text: string; replyTo?: string };
+type Mail = { to: string; subject: string; text: string; replyTo?: string };
 const mails: Mail[] = [];
 let mailboxRejects = false;
 Object.assign(nodemailer, {
@@ -97,6 +97,8 @@ async function uploadAvatar(owner: Account, colour: string): Promise<string> {
 const avatarFileExists = (url: string) => fs.existsSync(path.resolve("uploads/avatars", path.basename(url)));
 const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
 
+const lastSubject = (email: string) => mails.filter((item) => item.to === email).at(-1)?.subject;
+
 let passed = 0;
 async function check(name: string, body: () => Promise<void>) {
   await body();
@@ -105,6 +107,26 @@ async function check(name: string, body: () => Promise<void>) {
 }
 
 try {
+  await check("letters, messages and the new profile use the language of the site", async () => {
+    const email = address("language");
+    const inLanguage = (language: string) => ({ "accept-language": language });
+    const created = await post("/auth/register", { email, password: "password-1", name: "Li" }, inLanguage("zh"));
+    assert.equal(created.status, 201);
+    assert.equal(lastSubject(email), "BELTRIP 邮箱验证码");
+    const profile = async () => (await queryOne<{ language: string }>("SELECT profile_json ->> 'language' AS language FROM users WHERE email = $1", [email]))?.language;
+    assert.equal(await profile(), "zh");
+
+    // The saved language wins over the browser that asks later.
+    await post("/auth/email-code", { email }, inLanguage("en-US,en;q=0.9"));
+    assert.equal(lastSubject(email), "BELTRIP 邮箱验证码");
+    const refused = await post("/auth/register", { email, password: "short", name: "Li" }, inLanguage("en-US,en;q=0.9"));
+    assert.equal(refused.body.error, "The password must be at least 8 characters long");
+
+    const unnamed = address("no-language");
+    await post("/auth/register", { email: unnamed, password: "password-1", name: "Li" }, inLanguage("*"));
+    assert.equal((await queryOne<{ language: string }>("SELECT profile_json ->> 'language' AS language FROM users WHERE email = $1", [unnamed]))?.language, "");
+  });
+
   await check("registration, confirmation by code and sign-in", async () => {
     const email = address("plain");
     const created = await register(email, "password-1");
