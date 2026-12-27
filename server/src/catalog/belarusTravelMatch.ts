@@ -10,7 +10,9 @@ export type BelarusTravelRow = {
   moderated_at: Date | string | null;
 };
 
-const COLUMNS = "id, lat::text, lng::text, city, moderated_at";
+// The record of a merged place is settled like a reviewed one: its own page must not bring it back to the catalog.
+const COLUMNS = `id, lat::text, lng::text, city,
+  COALESCE(moderated_at, CASE WHEN ${mergedCardSql("location_catalog")} THEN now() END) AS moderated_at`;
 const SAME_PLACE_KM = 3;
 
 function normalize(value: string | null | undefined): string {
